@@ -22,18 +22,23 @@ jobs:
         include:
           - name: Linux x86-64
             runner: ubuntu-24.04
+            c3_asset: c3-linux.tar.gz
             cmake_args: ''
           - name: Linux ARM64
             runner: ubuntu-24.04-arm
+            c3_asset: ''
             cmake_args: ''
           - name: Windows x86-64
             runner: windows-2022
+            c3_asset: c3-windows.zip
             cmake_args: '-A x64'
           - name: Windows ARM64
             runner: windows-11-arm
+            c3_asset: c3-windows-aarch64.zip
             cmake_args: '-A ARM64'
           - name: macOS ARM64
             runner: macos-15
+            c3_asset: c3-macos.zip
             cmake_args: ''
     steps:
       - uses: actions/checkout@v6
@@ -44,25 +49,34 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libasound2-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl1-mesa-dev libwayland-dev libxkbcommon-dev wayland-protocols
 
+      - name: Download C3 compiler
+        if: matrix.c3_asset != ''
+        shell: bash
+        env:
+          C3_ASSET: ${{ matrix.c3_asset }}
+        run: |
+          archive="$RUNNER_TEMP/$C3_ASSET"
+          curl -fsSL -o "$archive" "https://github.com/c3lang/c3c/releases/download/$C3_TAG/$C3_ASSET"
+          if [[ "$C3_ASSET" == *.tar.gz ]]; then
+            tar -xzf "$archive" -C "$RUNNER_TEMP"
+          elif command -v unzip >/dev/null 2>&1; then
+            unzip -q "$archive" -d "$RUNNER_TEMP"
+          else
+            7z x -y -o"$RUNNER_TEMP" "$archive" >/dev/null
+          fi
+          rm -f "$archive"
+
       - name: Cache native C3 compiler
         id: c3-cache
+        if: matrix.c3_asset == ''
         uses: actions/cache@v6
         with:
           path: ${{ runner.temp }}/c3
           key: c3-${{ matrix.runner }}-${{ runner.arch }}-${{ env.C3_TAG }}-${{ env.LLVM_TAG }}
 
-      - name: Set up MSVC for the C3 build
-        if: runner.os == 'Windows' && steps.c3-cache.outputs.cache-hit != 'true'
-        uses: TheMrMilchmann/setup-msvc-dev@v4
-        with:
-          arch: ${{ runner.arch == 'ARM64' && 'arm64' || 'x64' }}
-
       - name: Build native C3 compiler
-        if: steps.c3-cache.outputs.cache-hit != 'true'
+        if: matrix.c3_asset == '' && steps.c3-cache.outputs.cache-hit != 'true'
         shell: bash
-        env:
-          # MSVC 14.52 diagnoses pointer-to-bool returns in c3c 0.8.6, which enables /WX.
-          CFLAGS: ${{ runner.os == 'Windows' && runner.arch == 'ARM64' && '-wd4047' || '' }}
         run: |
           cd "$RUNNER_TEMP"
           git clone --depth 1 --branch "$C3_TAG" https://github.com/c3lang/c3c.git c3-src
@@ -71,35 +85,19 @@ jobs:
           cmake --build c3-build --config Release --parallel
           cmake --install c3-build --config Release --prefix "$RUNNER_TEMP/c3"
 
-      - name: Use native C3 compiler
+      - name: Use C3 compiler
         shell: bash
         run: |
-          "$RUNNER_TEMP/c3/bin/c3c" --version
-          echo "$RUNNER_TEMP/c3/bin" >> "$GITHUB_PATH"
-
-      - name: Diagnose ARM64 compiler exit
-        if: runner.os == 'Windows' && runner.arch == 'ARM64'
-        shell: pwsh
-        run: |
-          $compiler = (Get-Command c3c.exe).Source
-          $source = (Resolve-Path sources/glint/vfs/vfs.c3).Path
-          Set-Location $env:RUNNER_TEMP
-          $common = @('compile-only','--target','windows-aarch64','--single-module=yes','--no-entry','--reloc=pic')
-          foreach ($flags in @('-O0 --threads 1','-O0 --threads 1','-O1','-O0 --show-backtrace=no','-O0 --safe=no','-O0 --panic-msg=no')) {
-            $extra = $flags.Split(' ')
-            & $compiler @common @extra '-vvv' $source *> probe.log
-            Write-Host "$flags returned $LASTEXITCODE"
-            Get-Content probe.log -Tail 20
-          }
-          $debugger = Get-ChildItem "${env:ProgramFiles(x86)}/Windows Kits/10/Debuggers" -Filter cdb.exe -Recurse -ErrorAction SilentlyContinue |
-            Where-Object FullName -Match 'arm64' | Select-Object -First 1
-          $env:_NO_DEBUG_HEAP = '1'
-          if ($debugger) {
-            & $debugger.FullName -c 'sxe av; g; .ecxr; k; q' $compiler @common '-O0' $source
-          } elseif (Get-Command lldb -ErrorAction SilentlyContinue) {
-            lldb --batch -o run -k 'thread backtrace' -- $compiler @common '-O0' $source
-          }
-          exit 0
+          if [ -d "$RUNNER_TEMP/c3/bin" ]; then
+            c3_bin="$RUNNER_TEMP/c3/bin"
+          else
+            c3_bin="$RUNNER_TEMP/c3"
+          fi
+          if [ -f "$c3_bin/c3c" ]; then
+            chmod +x "$c3_bin/c3c"
+          fi
+          "$c3_bin/c3c" --version
+          echo "$c3_bin" >> "$GITHUB_PATH"
 
       - name: Configure
         run: cmake -S . -B build -DGLINT_BUILD_TESTS=ON -DCMAKE_BUILD_TYPE=Debug ${{ matrix.cmake_args }}
