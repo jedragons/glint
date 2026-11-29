@@ -1,4 +1,32 @@
 Follow [STYLEGUIDE.md](STYLEGUIDE.md) when writing C code.
+When changing a Lua binding, update its LuaLS stub under `definitions/` by hand for editor
+completion and type checking.
+
+## Working with C3
+
+Keep the public declaration in the C header. A companion `.c3` file can implement
+individual functions alongside the remaining definitions in `.c`. Use `extern fn`
+to call C and `@export("c_symbol_name")` to implement the symbol named in the header.
+Pass matching structs by value when the header does. Preserve field order, field types,
+and the caller's allocator and ownership rules. See [vfs.c3](sources/glint/vfs/vfs.c3)
+and its [C header](sources/glint/vfs/vfs.h).
+
+List companion files in `add_library()`, `add_executable()` or `target_sources()`.
+Call `glint_compile_c3(target)` once in the target's defining directory after its last
+source addition. CMake compiles the target's C3 modules together so they can import
+one another, then links or archives the resulting object. The engine and its test
+runner each list their engine C3 sources. See [the library](sources/CMakeLists.txt)
+and [the test runner](cmake/GlintTests.cmake).
+
+Engine C3 code builds without the C3 standard library. Keep C strings as pointers
+at the ABI boundary. A C3 slice carries a length as well as a pointer.
+Check platform-dependent integer widths when translating declarations. For example,
+C3 `long` is 64 bits, while C `long` is 32 bits on 64-bit Windows.
+See the [C interoperability reference](https://c3-lang.org/language-common/cinterop/)
+and [guide for C programmers](https://c3-lang.org/c-to-c3/a-guide-for-c-programmers/).
+
+Linux TinyCC presets require `llvm-objcopy`. The [C3 build driver](cmake/GlintCompileC3.cmake)
+uses it to set the ELF section type that TinyCC expects for `.note.GNU-stack`.
 
 ## Target platforms
 
