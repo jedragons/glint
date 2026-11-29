@@ -51,13 +51,19 @@ jobs:
           path: ${{ runner.temp }}/c3
           key: c3-${{ matrix.runner }}-${{ runner.arch }}-${{ env.C3_TAG }}-${{ env.LLVM_TAG }}
 
+      - name: Set up MSVC for the C3 build
+        if: runner.os == 'Windows' && steps.c3-cache.outputs.cache-hit != 'true'
+        uses: TheMrMilchmann/setup-msvc-dev@v4
+        with:
+          arch: ${{ runner.arch == 'ARM64' && 'arm64' || 'x64' }}
+
       - name: Build native C3 compiler
         if: steps.c3-cache.outputs.cache-hit != 'true'
         shell: bash
         run: |
           cd "$RUNNER_TEMP"
           git clone --depth 1 --branch "$C3_TAG" https://github.com/c3lang/c3c.git c3-src
-          cmake -S c3-src -B c3-build ${{ matrix.cmake_args }} -DCMAKE_BUILD_TYPE=Release \
+          cmake -S c3-src -B c3-build -G Ninja -DCMAKE_BUILD_TYPE=Release \
             -DC3_FETCH_LLVM=ON -DC3_LLVM_TAG="$LLVM_TAG"
           cmake --build c3-build --config Release --parallel
           cmake --install c3-build --config Release --prefix "$RUNNER_TEMP/c3"
