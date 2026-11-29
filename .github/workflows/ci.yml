@@ -31,6 +31,7 @@ jobs:
             cmake_args: '-A x64'
           - name: Windows ARM64
             runner: windows-11-arm
+            c3_msvc_toolset: '14.44'
             cmake_args: '-A ARM64'
           - name: macOS ARM64
             runner: macos-15
@@ -49,20 +50,18 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ${{ runner.temp }}/c3
-          key: c3-${{ matrix.runner }}-${{ runner.arch }}-${{ env.C3_TAG }}-${{ env.LLVM_TAG }}
+          key: c3-${{ matrix.runner }}-${{ runner.arch }}-${{ env.C3_TAG }}-${{ env.LLVM_TAG }}${{ matrix.c3_msvc_toolset && format('-msvc{0}', matrix.c3_msvc_toolset) || '' }}
 
       - name: Set up MSVC for the C3 build
         if: runner.os == 'Windows' && steps.c3-cache.outputs.cache-hit != 'true'
         uses: TheMrMilchmann/setup-msvc-dev@v4
         with:
+          toolset: ${{ matrix.c3_msvc_toolset }}
           arch: ${{ runner.arch == 'ARM64' && 'arm64' || 'x64' }}
 
       - name: Build native C3 compiler
         if: steps.c3-cache.outputs.cache-hit != 'true'
         shell: bash
-        env:
-          # MSVC 14.52 diagnoses pointer-to-bool returns in c3c 0.8.6, which enables /WX.
-          CFLAGS: ${{ runner.os == 'Windows' && runner.arch == 'ARM64' && '-wd4047' || '' }}
         run: |
           cd "$RUNNER_TEMP"
           git clone --depth 1 --branch "$C3_TAG" https://github.com/c3lang/c3c.git c3-src
