@@ -8,6 +8,7 @@ project(Glint VERSION 0.1.0 LANGUAGES C)
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
 include(cmake/GlintCompiler.cmake)
+include(cmake/GlintC3.cmake)
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     set(GLFW_BUILD_WAYLAND ON CACHE BOOL "Build the bundled GLFW with Wayland support" FORCE)
@@ -16,6 +17,13 @@ endif()
 
 add_subdirectory(vendor/lua)
 add_subdirectory(vendor/raylib)
+if(CMAKE_C_COMPILER_ID STREQUAL "TinyCC")
+    set_source_files_properties(
+        "${CMAKE_CURRENT_SOURCE_DIR}/vendor/raylib/src/raudio.c"
+        TARGET_DIRECTORY raylib
+        PROPERTIES COMPILE_OPTIONS "-include;${CMAKE_CURRENT_SOURCE_DIR}/cmake/GlintTinyCCRaylibAudio.h"
+    )
+endif()
 
 if(GLINT_BUILD_TESTS)
     enable_testing()

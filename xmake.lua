@@ -10,7 +10,7 @@
 -- The actual build is still owned by CMake; this only drives it with
 -- `import("package.tools.cmake")` and installs its outputs into the package
 -- dir. All of glint's dependencies (lua, raylib) are vendored under
--- ./vendor/ and built as part of the same C-only CMake tree, so nothing is
+-- ./vendor/ and built as part of the same mixed C/C3 CMake tree, so nothing is
 -- fetched from xmake-repo, and consumers don't need any add_deps() beyond
 -- "cmake" itself.
 --

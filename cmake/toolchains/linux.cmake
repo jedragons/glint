@@ -35,3 +35,7 @@ endif()
 if(GLINT_TOOLCHAIN_COMPILER STREQUAL "clang")
     set(CMAKE_C_COMPILER_TARGET "${target_processor}-linux-gnu")
 endif()
+
+if(GLINT_TOOLCHAIN_COMPILER STREQUAL "tcc")
+    set(CMAKE_USER_MAKE_RULES_OVERRIDE_C "${CMAKE_CURRENT_LIST_DIR}/../GlintTinyCCLink.cmake")
+endif()

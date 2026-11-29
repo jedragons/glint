@@ -6,7 +6,10 @@ Simple Game Engine with ECS and Lua Scripting
 
 ## Building
 
-Glint builds with CMake and Ninja. Lua and raylib are included under `vendor/`.
+Building Glint requires CMake, a C compiler and `c3c` (tested with 0.8.6).
+The presets use Ninja.
+
+Lua and raylib are included under `vendor/`.
 
 ```bash
 just configure
@@ -22,9 +25,6 @@ for example `build/default/tests/glint_suites_test allocator`.
 - On macOS, use Clang. The vendored Cocoa code uses Apple Blocks, which Homebrew GCC cannot compile.
 - Cross builds need the target SDK and libraries. The Windows ARM64 MinGW preset uses LLVM-MinGW.
   Set `CMAKE_CROSSCOMPILING_EMULATOR` to run cross-built tests with a custom runner.
-
-When changing a Lua binding, update its LuaLS stub under `definitions/` by hand for editor
-completion and type checking.
 
 ## Examples
 

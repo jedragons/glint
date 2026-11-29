@@ -21,8 +21,9 @@
         #define GUNIT_INITIALIZER(f) GUNIT_INITIALIZER_DETAIL(f, "_")
     #endif
 #else
+    // Some glibc headers define __attribute__ to an empty macro for TinyCC.
     #define GUNIT_INITIALIZER(f) \
-    static void f(void) __attribute__((constructor)); \
+    static void f(void) __attribute((constructor)); \
     static void f(void)
 #endif
 

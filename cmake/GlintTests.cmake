@@ -23,12 +23,14 @@ set(GLINT_TEST_GAME_SYMBOLS glint__RaylibState glint__WindowContext glint__test_
 
 # Keep the engine suites in five objects. The runner self-tests build separately.
 add_executable(glint_suites_test
+    "${PROJECT_SOURCE_DIR}/sources/glint/vfs/vfs.c3"
     engine.c
     "${CMAKE_CURRENT_BINARY_DIR}/core.c"
     "${CMAKE_CURRENT_BINARY_DIR}/modules.c"
     "${CMAKE_CURRENT_BINARY_DIR}/platform.c"
     "${CMAKE_CURRENT_BINARY_DIR}/examples.c"
 )
+glint_compile_c3(glint_suites_test)
 # These sources already form balanced unity batches; keep OS and raylib headers apart.
 set_target_properties(glint_suites_test PROPERTIES UNITY_BUILD OFF)
 glint_require_c11(glint_suites_test PRIVATE)
