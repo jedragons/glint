@@ -31,7 +31,6 @@ jobs:
             cmake_args: '-A x64'
           - name: Windows ARM64
             runner: windows-11-arm
-            c3_cc: clang-cl
             cmake_args: '-A ARM64'
           - name: macOS ARM64
             runner: macos-15
@@ -50,7 +49,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ${{ runner.temp }}/c3
-          key: c3-${{ matrix.runner }}-${{ runner.arch }}-${{ env.C3_TAG }}-${{ env.LLVM_TAG }}${{ matrix.c3_cc && format('-{0}', matrix.c3_cc) || '' }}
+          key: c3-${{ matrix.runner }}-${{ runner.arch }}-${{ env.C3_TAG }}-${{ env.LLVM_TAG }}
 
       - name: Set up MSVC for the C3 build
         if: runner.os == 'Windows' && steps.c3-cache.outputs.cache-hit != 'true'
@@ -62,8 +61,8 @@ jobs:
         if: steps.c3-cache.outputs.cache-hit != 'true'
         shell: bash
         env:
-          CC: ${{ matrix.c3_cc }}
-          CXX: ${{ matrix.c3_cc }}
+          # MSVC 14.52 diagnoses pointer-to-bool returns in c3c 0.8.6, which enables /WX.
+          CFLAGS: ${{ runner.os == 'Windows' && runner.arch == 'ARM64' && '-wd4047' || '' }}
         run: |
           cd "$RUNNER_TEMP"
           git clone --depth 1 --branch "$C3_TAG" https://github.com/c3lang/c3c.git c3-src
@@ -77,6 +76,29 @@ jobs:
         run: |
           "$RUNNER_TEMP/c3/bin/c3c" --version
           echo "$RUNNER_TEMP/c3/bin" >> "$GITHUB_PATH"
+
+      - name: Diagnose ARM64 compiler exit
+        if: runner.os == 'Windows' && runner.arch == 'ARM64'
+        shell: pwsh
+        run: |
+          $compiler = (Get-Command c3c.exe).Source
+          $source = (Resolve-Path sources/glint/vfs/vfs.c3).Path
+          Set-Location $env:RUNNER_TEMP
+          $common = @('compile-only','--target','windows-aarch64','--single-module=yes','--no-entry','--reloc=pic')
+          foreach ($flags in @('-O0','-O2','-O0 -g0','-O0 --win-debug=dwarf','-O0 --threads=1')) {
+            $extra = $flags.Split(' ')
+            & $compiler @common @extra '-vvv' $source *> probe.log
+            Write-Host "$flags returned $LASTEXITCODE"
+            Get-Content probe.log -Tail 20
+          }
+          $debugger = Get-ChildItem "${env:ProgramFiles(x86)}/Windows Kits/10/Debuggers" -Filter cdb.exe -Recurse -ErrorAction SilentlyContinue |
+            Where-Object FullName -Match 'arm64' | Select-Object -First 1
+          if ($debugger) {
+            & $debugger.FullName -c 'sxe av; g; .ecxr; k; q' $compiler @common '-O0' $source
+          } elseif (Get-Command lldb -ErrorAction SilentlyContinue) {
+            lldb --batch -o run -k 'thread backtrace' -- $compiler @common '-O0' $source
+          }
+          exit 0
 
       - name: Configure
         run: cmake -S . -B build -DGLINT_BUILD_TESTS=ON -DCMAKE_BUILD_TYPE=Debug ${{ matrix.cmake_args }}
