@@ -63,6 +63,7 @@ jobs:
         shell: bash
         env:
           CC: ${{ matrix.c3_cc }}
+          CXX: ${{ matrix.c3_cc }}
         run: |
           cd "$RUNNER_TEMP"
           git clone --depth 1 --branch "$C3_TAG" https://github.com/c3lang/c3c.git c3-src

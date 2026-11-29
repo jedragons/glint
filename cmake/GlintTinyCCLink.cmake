@@ -18,9 +18,5 @@ endif()
 
 # TinyCC objects may have overlapping frame descriptions. Keep .eh_frame
 # itself but omit the optional lookup table that GNU ld cannot construct.
-set(tcc_link "\"${GLINT_TCC_LINK_DRIVER}\" -Wl,--no-eh-frame-hdr")
-set(CMAKE_C_LINK_EXECUTABLE
-    "${tcc_link} <FLAGS> <LINK_FLAGS> <OBJECTS> -o <TARGET> <LINK_LIBRARIES> \"${tcc_runtime}\"")
-set(CMAKE_C_CREATE_SHARED_LIBRARY
-    "${tcc_link} <CMAKE_SHARED_LIBRARY_C_FLAGS> <LANGUAGE_COMPILE_FLAGS> <LINK_FLAGS> <SONAME_FLAG><TARGET_SONAME> -o <TARGET> <OBJECTS> <LINK_LIBRARIES> \"${tcc_runtime}\"")
-set(CMAKE_C_CREATE_SHARED_MODULE "${CMAKE_C_CREATE_SHARED_LIBRARY}")
+set(CMAKE_C_LINKER_LAUNCHER sh "${CMAKE_CURRENT_LIST_DIR}/GlintTinyCCLink.sh"
+    "${GLINT_TCC_LINK_DRIVER}" "${tcc_runtime}")

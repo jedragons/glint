@@ -156,10 +156,13 @@ typedef struct tagBITMAPINFOHEADER {
 #endif
 #endif
 
-// TinyCC on ARM64 has no NEON intrinsic headers. Use the scalar audio paths.
+// Use TinyCC's C11 atomics and the scalar audio paths on ARM64.
 #if defined(__TINYC__) && defined(__aarch64__)
+    #include <stdatomic.h>
+    #define MA_ATOMIC_MODERN_GCC
+    #define __atomic_exchange_n atomic_exchange_explicit
     #define MA_NO_NEON
-    #define DR_FLAC_NO_NEON
+    #define DRFLAC_NO_NEON
     #define DR_MP3_NO_SIMD
 #endif
 
