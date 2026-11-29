@@ -34,7 +34,7 @@ jobs:
             cmake_args: '-A x64'
           - name: Windows ARM64
             runner: windows-11-arm
-            c3_asset: c3-windows-aarch64.zip
+            c3_asset: c3-windows-aarch64-debug.zip
             cmake_args: '-A ARM64'
           - name: macOS ARM64
             runner: macos-15
