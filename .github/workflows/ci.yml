@@ -85,7 +85,7 @@ jobs:
           $source = (Resolve-Path sources/glint/vfs/vfs.c3).Path
           Set-Location $env:RUNNER_TEMP
           $common = @('compile-only','--target','windows-aarch64','--single-module=yes','--no-entry','--reloc=pic')
-          foreach ($flags in @('-O0','-O2','-O0 -g0','-O0 --win-debug=dwarf','-O0 --threads=1')) {
+          foreach ($flags in @('-O0 --threads 1','-O0 --threads 1','-O1','-O0 --show-backtrace=no','-O0 --safe=no','-O0 --panic-msg=no')) {
             $extra = $flags.Split(' ')
             & $compiler @common @extra '-vvv' $source *> probe.log
             Write-Host "$flags returned $LASTEXITCODE"
@@ -93,6 +93,7 @@ jobs:
           }
           $debugger = Get-ChildItem "${env:ProgramFiles(x86)}/Windows Kits/10/Debuggers" -Filter cdb.exe -Recurse -ErrorAction SilentlyContinue |
             Where-Object FullName -Match 'arm64' | Select-Object -First 1
+          $env:_NO_DEBUG_HEAP = '1'
           if ($debugger) {
             & $debugger.FullName -c 'sxe av; g; .ecxr; k; q' $compiler @common '-O0' $source
           } elseif (Get-Command lldb -ErrorAction SilentlyContinue) {
