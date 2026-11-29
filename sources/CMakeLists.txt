@@ -1,8 +1,10 @@
 add_library(glint STATIC
+    glint/vfs/vfs.c3
     glint/lib.c
     glint/platform/lib.c
     glint/platform/native.c
 )
+glint_compile_c3(glint)
 add_library(Glint::glint ALIAS glint)
 
 glint_require_c11(glint PUBLIC)

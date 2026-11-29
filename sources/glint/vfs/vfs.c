@@ -39,10 +39,6 @@ static int32_t gvfs__visit_entry(
 static bool gvfs__visit_native_entry(const char* name, void* user);
 static bool gvfs__visit_backend_entry(const char* name, void* user);
 
-char* gvfs_get_working_directory(galloc_Allocator alloc) {
-    return gfs_working_directory(alloc);
-}
-
 gvfs_Vfs* gvfs_create(galloc_Allocator alloc) {
     return galloc_calloc(alloc, 1, sizeof(gvfs_Vfs));
 }

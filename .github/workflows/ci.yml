@@ -41,6 +41,32 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libasound2-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl1-mesa-dev libwayland-dev libxkbcommon-dev wayland-protocols
 
+      - name: Install C3 compiler
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP"
+          case "$RUNNER_OS-$RUNNER_ARCH" in
+            Linux-*) asset=c3-linux-static.tar.gz ;;
+            macOS-ARM64) asset=c3-macos.zip ;;
+            Windows-X64) asset=c3-windows.zip ;;
+            Windows-ARM64) asset=c3-windows-aarch64.zip ;;
+            *) exit 1 ;;
+          esac
+          curl --fail --location --retry 3 -o "$asset" "https://github.com/c3lang/c3c/releases/download/v0.8.6/$asset"
+          case "$asset" in
+            *.zip) unzip -q "$asset" ;;
+            *) tar -xzf "$asset" ;;
+          esac
+          if [[ "$RUNNER_OS-$RUNNER_ARCH" == Linux-ARM64 ]]; then
+            # The upstream static Linux compiler runs on x86-64 and emits ARM64 objects.
+            sudo apt-get install -y qemu-user
+            mv c3/c3c c3/c3c-x64
+            printf '%s\n' '#!/bin/sh' 'exec qemu-x86_64 "$(dirname "$0")/c3c-x64" "$@"' > c3/c3c
+            chmod +x c3/c3c
+          fi
+          ./c3/c3c --version
+          echo "$RUNNER_TEMP/c3" >> "$GITHUB_PATH"
+
       - name: Configure
         run: cmake -S . -B build -DGLINT_BUILD_TESTS=ON -DCMAKE_BUILD_TYPE=Debug ${{ matrix.cmake_args }}
 
