@@ -43,9 +43,11 @@ function(glint_compile_c3 target)
         message(FATAL_ERROR "Unsupported C3 system: ${CMAKE_SYSTEM_NAME}")
     endif()
 
-    if(CMAKE_C_COMPILER_ID STREQUAL "TinyCC" AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
-        find_program(C3_LLVM_OBJCOPY NAMES llvm-objcopy REQUIRED NO_CMAKE_FIND_ROOT_PATH)
-        set(objcopy "${C3_LLVM_OBJCOPY}")
+    if(WIN32)
+        # The C3 standard library uses DbgHelp to resolve debug backtraces.
+        target_link_libraries(${target} PRIVATE dbghelp)
+    elseif(CMAKE_DL_LIBS)
+        target_link_libraries(${target} PRIVATE ${CMAKE_DL_LIBS})
     endif()
     set(dir "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/${target}-c3/$<CONFIG>")
     set(object "${dir}/${target}-c3${CMAKE_C_OUTPUT_EXTENSION}")
@@ -53,7 +55,7 @@ function(glint_compile_c3 target)
     add_custom_command(OUTPUT "${object}"
         COMMAND "${CMAKE_COMMAND}"
             "-Dcompiler=${C3_COMPILER}" "-Dtriple=${triple}" "-Dobject=${object}"
-            "-Dobjcopy=${objcopy}" "-Dinputs=${inputs}" "-Dconfig=$<CONFIG>" -P "${driver}"
+            "-Dinputs=${inputs}" "-Dconfig=$<CONFIG>" -P "${driver}"
         DEPENDS ${inputs} "${driver}" "${C3_COMPILER}"
         COMMENT "Compiling ${target} C3 sources for ${triple}"
         VERBATIM)

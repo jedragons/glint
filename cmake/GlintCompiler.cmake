@@ -1,3 +1,7 @@
+if(CMAKE_C_COMPILER_ID STREQUAL "TinyCC" AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    include("${CMAKE_CURRENT_LIST_DIR}/GlintTinyCCLink.cmake")
+endif()
+
 if(CMAKE_C_COMPILER_ID STREQUAL "TinyCC" AND NOT CMAKE_DEPFILE_FLAGS_C)
     # CMake omits TCC's dependency flags; TCC does not support GCC's -MT.
     set(CMAKE_DEPFILE_FLAGS_C "-MD -MF <DEP_FILE>")

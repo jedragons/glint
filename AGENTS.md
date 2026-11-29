@@ -18,15 +18,15 @@ one another, then links or archives the resulting object. The engine and its tes
 runner each list their engine C3 sources. See [the library](sources/CMakeLists.txt)
 and [the test runner](cmake/GlintTests.cmake).
 
-Engine C3 code builds without the C3 standard library. Keep C strings as pointers
+Engine C3 code can use the C3 standard library. Keep C strings as pointers
 at the ABI boundary. A C3 slice carries a length as well as a pointer.
 Check platform-dependent integer widths when translating declarations. For example,
 C3 `long` is 64 bits, while C `long` is 32 bits on 64-bit Windows.
 See the [C interoperability reference](https://c3-lang.org/language-common/cinterop/)
 and [guide for C programmers](https://c3-lang.org/c-to-c3/a-guide-for-c-programmers/).
 
-Linux TinyCC presets require `llvm-objcopy`. The [C3 build driver](cmake/GlintCompileC3.cmake)
-uses it to set the ELF section type that TinyCC expects for `.note.GNU-stack`.
+Linux TinyCC presets compile C with TinyCC and link with the target GCC driver.
+The system linker handles the C3 runtime's thread-local storage and the target libc.
 
 ## Target platforms
 
