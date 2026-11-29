@@ -62,7 +62,7 @@ jobs:
         shell: bash
         env:
           # MSVC 14.52 diagnoses pointer-to-bool returns in c3c 0.8.6, which enables /WX.
-          CL: ${{ runner.os == 'Windows' && runner.arch == 'ARM64' && '/wd4047' || '' }}
+          CFLAGS: ${{ runner.os == 'Windows' && runner.arch == 'ARM64' && '-wd4047' || '' }}
         run: |
           cd "$RUNNER_TEMP"
           git clone --depth 1 --branch "$C3_TAG" https://github.com/c3lang/c3c.git c3-src
