@@ -4,49 +4,78 @@ on:
   push:
     branches: [repro/windows-arm64-c3c-crash]
   workflow_dispatch:
-    inputs:
-      c3_tag:
-        description: c3c release tag to test
-        default: v0.8.6
-        required: false
 
 permissions:
   contents: read
 
 jobs:
   repro:
-    name: Windows ARM64 c3c repro
+    name: Windows ARM64 / ${{ matrix.compiler }}
     runs-on: windows-11-arm
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [v0.8.6, latest-prerelease-tag, source]
     steps:
-      - name: Download c3c and compile repro.c3
+      - uses: actions/checkout@v4
+
+      - name: Check out pinned current C3 master
+        if: matrix.compiler == 'source'
+        uses: actions/checkout@v4
+        with:
+          repository: c3lang/c3c
+          ref: 73c7789bd490c0dec76a49130e00b00a5122660e
+          path: c3-source
+
+      - name: Set up native ARM64 MSVC
+        if: matrix.compiler == 'source'
+        uses: TheMrMilchmann/setup-msvc-dev@v4
+        with:
+          arch: arm64
+
+      - name: Build Release compiler from source
+        if: matrix.compiler == 'source'
+        working-directory: c3-source
+        shell: pwsh
+        run: |
+          cmake -B build-release -G Ninja -DCMAKE_BUILD_TYPE=Release -DC3_FETCH_LLVM=ON
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build build-release --config Release --parallel 4
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Download published Release compiler
+        if: matrix.compiler != 'source'
         shell: pwsh
         env:
-          C3_TAG: ${{ inputs.c3_tag || 'v0.8.6' }}
+          C3_TAG: ${{ matrix.compiler }}
         run: |
           $url = "https://github.com/c3lang/c3c/releases/download/$env:C3_TAG/c3-windows-aarch64.zip"
           Invoke-WebRequest -Uri $url -OutFile c3.zip
           Expand-Archive -Path c3.zip -DestinationPath . -Force
 
-          .\c3\c3c.exe --version
+      - name: Compile original repro at O0 and O2
+        shell: pwsh
+        env:
+          COMPILER_KIND: ${{ matrix.compiler }}
+        run: |
+          $compiler = if ($env:COMPILER_KIND -eq 'source') { '.\c3-source\build-release\c3c.exe' } else { '.\c3\c3c.exe' }
+          $expectedO0 = if ($env:COMPILER_KIND -eq 'v0.8.6') { -1073741819 } else { 0 }
+          & .\repro\windows-arm64-c3c.ps1 -Compiler $compiler -ExpectedO0 $expectedO0
 
-          @'
-          module repro;
+      - name: Upload repro evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-arm64-repro-${{ matrix.compiler }}
+          path: repro-results/
+          if-no-files-found: ignore
 
-          struct Allocator
-          {
-              void* data;
-              void* ftable;
-          }
-
-          extern fn char* gfs_working_directory(Allocator alloc);
-
-          fn char* gvfs_get_working_directory(Allocator alloc) @export("gvfs_get_working_directory")
-          {
-              return gfs_working_directory(alloc);
-          }
-          '@ | Set-Content -Path repro.c3 -NoNewline
-
-          .\c3\c3c.exe compile-only --target windows-aarch64 -O0 --obj-out . --single-module=yes --no-entry --reloc=pic repro.c3
-          $code = $LASTEXITCODE
-          Write-Host ("c3c.exe exited with {0} (0x{1:X8})" -f $code, [uint32]([BitConverter]::ToUInt32([BitConverter]::GetBytes([int]$code), 0)))
-          exit $code
+      - name: Upload fresh Release compiler
+        if: success() && matrix.compiler == 'source'
+        uses: actions/upload-artifact@v4
+        with:
+          name: c3-windows-aarch64-source-release
+          path: |
+            c3-source/build-release/c3c.exe
+            c3-source/build-release/lib/
