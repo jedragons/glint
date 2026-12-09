@@ -10,7 +10,6 @@ function m.setup(e)
 	local animated = spawn()
 	Transform2D.set(animated, Vec2.new(224, 64), Vec2.new(1, 1), Vec2.new(), 0)
 	AnimatedSprite.set(animated, "/atlas.json", "walk")
-
 end
 
 return m
