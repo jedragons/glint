@@ -11,4 +11,5 @@ glint_Config glint_main(int argc, char** argv) {
         .height = 600,
         .title = "Basic",
     };
+    
 }
