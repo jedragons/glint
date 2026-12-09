@@ -57,7 +57,7 @@ gdim2_Dim2* gdim2_new(gecs_World* world, gvfs_Vfs* vfs, gasset_Cache* assets) {
     dim2->animated = GECS_COMPONENT(world, gdim2__AnimatedSprite);
     dim2->emitter = GECS_COMPONENT(world, gdim2_ParticleEmitter);
 
-    bool components_registered = dim2->transform != 0 && dim2->sprite != 0 && dim2->animated != 0;
+    bool components_registered = dim2->transform != 0 && dim2->sprite != 0 && dim2->animated != 0 && dim2->emitter != 0;
     bool resources_ready = dim2->cache != NULL && dim2->textures != NULL;
     bool atlas_registered =
         components_registered && resources_ready
