@@ -55,9 +55,7 @@ gdim2_Dim2* gdim2_new(gecs_World* world, gvfs_Vfs* vfs, gasset_Cache* assets) {
     dim2->transform = GECS_COMPONENT(world, gdim2_Transform2D);
     dim2->sprite = GECS_COMPONENT(world, gdim2__Sprite);
     dim2->animated = GECS_COMPONENT(world, gdim2__AnimatedSprite);
-    dim2->emitter = GECS_COMPONENT(world, gdim2_ParticleEmitter);
-
-    bool components_registered = dim2->transform != 0 && dim2->sprite != 0 && dim2->animated != 0 && dim2->emitter != 0;
+    bool components_registered = dim2->transform != 0 && dim2->sprite != 0 && dim2->animated != 0;
     bool resources_ready = dim2->cache != NULL && dim2->textures != NULL;
     bool atlas_registered =
         components_registered && resources_ready
@@ -111,13 +109,6 @@ bool gdim2_destroy(galloc_Allocator alloc, gdim2_Dim2* dim2) {
         gecs_Component_remove(e, dim2->animated);
     }
 
-    while (gecs_Component_count(dim2->world, dim2->emitter) > 0) {
-        gecs_Entity e = gecs_Component_entity(dim2->world, dim2->emitter, 0);
-        gdim2_ParticleEmitter* em = gecs_Component_get(e, dim2->emitter);
-        if (em && em->items) galloc_free(alloc, em->items);
-        gecs_Component_remove(e, dim2->emitter);
-    }
-
     if (dim2->owns_textures) {
         gtexture_destroy(alloc, dim2->textures);
     }
@@ -155,13 +146,6 @@ void gdim2_update(galloc_Allocator alloc, gdim2_Dim2* dim2, float delta) {
         gdim2__AnimatedSprite* animated = gecs_Component_get(entity, dim2->animated);
         gdim2_atlas_AnimationPlayer_update(&animated->player, delta);
     }
-    count = gecs_Component_count(dim2->world, dim2->emitter);
-    for (size_t i = 0; i < count; i++) {
-        gecs_Entity e = gecs_Component_entity(dim2->world, dim2->emitter, i);
-        gdim2_ParticleEmitter* em = gecs_Component_get(e, dim2->emitter);
-        gdim2_Transform2D* transform = gecs_Component_get(e, dim2->transform);
-        if (em && transform) gdim2__particle_update(em, transform, delta);
-    }
 }
 
 void gdim2_render(gdim2_Dim2* dim2) {
@@ -183,13 +167,6 @@ void gdim2_render(gdim2_Dim2* dim2) {
         gdim2__AnimatedSprite* animated = gecs_Component_get(entity, dim2->animated);
         gdim2_Transform2D* transform = gecs_Component_get(entity, dim2->transform);
         gdim2__draw_frame(animated->asset, gdim2_atlas_AnimationPlayer_frame(&animated->player), transform);
-    }
-    count = gecs_Component_count(dim2->world, dim2->emitter);
-    for (size_t i = 0; i < count; i++) {
-        gecs_Entity e = gecs_Component_entity(dim2->world, dim2->emitter, i);
-        gdim2_ParticleEmitter* em = gecs_Component_get(e, dim2->emitter);
-        gdim2_Transform2D* transform = gecs_Component_get(e, dim2->transform);
-        if (em && transform) gdim2__particle_render(em, transform->position);
     }
 }
 
