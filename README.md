@@ -2,14 +2,24 @@
 
 > /ɡlɪnt/ \[*noun*] &mdash; a small, bright flash of light
 
-Simple Game Engine with ECS and Lua Scripting
+Simple Game Engine with ECS and Luau Scripting
 
 ## Building
 
-Building Glint requires CMake, a C compiler and `c3c` (tested with 0.8.6).
+Building Glint requires CMake, a C compiler, a C++17 compiler for Luau and `c3c` (tested with 0.8.6).
 The presets use Ninja.
 
-Lua and raylib are included under `vendor/`.
+Luau and raylib are included under `vendor/`. Lua 5.4 is disabled. The engine
+bindings still use the Lua 5.4 API, so the full build will fail until they are
+ported. To build and test just the Luau compiler and VM from C, run
+
+```bash
+just configure luau
+just build luau
+just test luau
+```
+
+The full engine commands are
 
 ```bash
 just configure
@@ -45,7 +55,7 @@ just run-example glint_basic
 
 ### CMake
 
-Add glint as a subdirectory of your project and link against the `glint` target.
+Enable C and C++ in your project, add glint as a subdirectory and link against the `glint` target.
 
 ```cmake
 add_subdirectory(path/to/glint)

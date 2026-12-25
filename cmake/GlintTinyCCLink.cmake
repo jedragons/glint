@@ -20,3 +20,6 @@ endif()
 # itself but omit the optional lookup table that GNU ld cannot construct.
 set(CMAKE_C_LINKER_LAUNCHER sh "${CMAKE_CURRENT_LIST_DIR}/GlintTinyCCLink.sh"
     "${GLINT_TCC_LINK_DRIVER}" "${tcc_runtime}")
+# Targets that link Luau use the C++ driver and still contain TinyCC objects.
+set(CMAKE_CXX_LINKER_LAUNCHER sh "${CMAKE_CURRENT_LIST_DIR}/GlintTinyCCLink.sh"
+    "${CMAKE_CXX_COMPILER}" "${tcc_runtime}")

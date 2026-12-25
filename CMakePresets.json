@@ -30,6 +30,7 @@
         {"name": "default-release", "inherits": "default", "cacheVariables": {"CMAKE_BUILD_TYPE": "RelWithDebInfo"}},
         {"name": "debug", "inherits": "default-debug"},
         {"name": "release", "inherits": "default-release"},
+        {"name": "luau", "inherits": "default", "description": "Test Luau independently of the engine."},
         {
             "name": "linux-gcc-x86_64",
             "inherits": "linux",
@@ -151,7 +152,8 @@
             "toolchainFile": "${sourceDir}/cmake/toolchains/mingw.cmake",
             "cacheVariables": {
                 "GLINT_TARGET_ARCH": "x86_64",
-                "CMAKE_C_COMPILER": "x86_64-w64-mingw32-gcc"
+                "CMAKE_C_COMPILER": "x86_64-w64-mingw32-gcc",
+                "CMAKE_CXX_COMPILER": "x86_64-w64-mingw32-g++"
             }
         },
         {"name": "windows-mingw-x86_64-debug", "inherits": "windows-mingw-x86_64"},
@@ -172,7 +174,8 @@
             "toolchainFile": "${sourceDir}/cmake/toolchains/mingw.cmake",
             "cacheVariables": {
                 "GLINT_TARGET_ARCH": "arm64",
-                "CMAKE_C_COMPILER": "aarch64-w64-mingw32-clang"
+                "CMAKE_C_COMPILER": "aarch64-w64-mingw32-clang",
+                "CMAKE_CXX_COMPILER": "aarch64-w64-mingw32-clang++"
             }
         },
         {"name": "windows-mingw-arm64-debug", "inherits": "windows-mingw-arm64"},
@@ -200,7 +203,8 @@
             "toolchainFile": "${sourceDir}/cmake/toolchains/mingw.cmake",
             "cacheVariables": {
                 "GLINT_TARGET_ARCH": "x86_64",
-                "CMAKE_C_COMPILER": "x86_64-w64-mingw32-gcc"
+                "CMAKE_C_COMPILER": "x86_64-w64-mingw32-gcc",
+                "CMAKE_CXX_COMPILER": "x86_64-w64-mingw32-g++"
             }
         },
         {"name": "windows-gcc-x86_64-debug", "inherits": "windows-gcc-x86_64"},
@@ -228,7 +232,8 @@
             "toolchainFile": "${sourceDir}/cmake/toolchains/mingw.cmake",
             "cacheVariables": {
                 "GLINT_TARGET_ARCH": "arm64",
-                "CMAKE_C_COMPILER": "aarch64-w64-mingw32-gcc"
+                "CMAKE_C_COMPILER": "aarch64-w64-mingw32-gcc",
+                "CMAKE_CXX_COMPILER": "aarch64-w64-mingw32-g++"
             }
         },
         {"name": "windows-gcc-arm64-debug", "inherits": "windows-gcc-arm64"},
@@ -256,6 +261,7 @@
         {"name": "default-release", "configurePreset": "default-release"},
         {"name": "debug", "configurePreset": "debug"},
         {"name": "release", "configurePreset": "release"},
+        {"name": "luau", "configurePreset": "luau", "targets": ["glint_luau_test"]},
         {"name": "linux-gcc-x86_64", "configurePreset": "linux-gcc-x86_64"},
         {"name": "linux-gcc-x86_64-debug", "configurePreset": "linux-gcc-x86_64-debug"},
         {"name": "linux-gcc-x86_64-release", "configurePreset": "linux-gcc-x86_64-release"},
@@ -312,6 +318,7 @@
         {"name": "default-release", "inherits": "test-base", "configurePreset": "default-release"},
         {"name": "debug", "inherits": "test-base", "configurePreset": "debug"},
         {"name": "release", "inherits": "test-base", "configurePreset": "release"},
+        {"name": "luau", "inherits": "test-base", "configurePreset": "luau", "filter": {"include": {"name": "^glint_luau$"}}},
         {"name": "linux-gcc-x86_64", "inherits": "test-base", "configurePreset": "linux-gcc-x86_64"},
         {"name": "linux-gcc-x86_64-debug", "inherits": "test-base", "configurePreset": "linux-gcc-x86_64-debug"},
         {"name": "linux-gcc-x86_64-release", "inherits": "test-base", "configurePreset": "linux-gcc-x86_64-release"},

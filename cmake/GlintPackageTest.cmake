@@ -17,12 +17,15 @@ function(glint_package_test name script)
         CMAKE_BUILD_TYPE
         CMAKE_MSVC_RUNTIME_LIBRARY
         CMAKE_C_FLAGS
+        CMAKE_CXX_FLAGS
         CMAKE_EXE_LINKER_FLAGS
         CMAKE_SHARED_LINKER_FLAGS
         CMAKE_MODULE_LINKER_FLAGS
         CMAKE_STATIC_LINKER_FLAGS
         CMAKE_C_COMPILER_TARGET
         CMAKE_C_COMPILER_EXTERNAL_TOOLCHAIN
+        CMAKE_CXX_COMPILER_TARGET
+        CMAKE_CXX_COMPILER_EXTERNAL_TOOLCHAIN
         CMAKE_SYSROOT
         CMAKE_SYSROOT_COMPILE
         CMAKE_SYSROOT_LINK
@@ -48,6 +51,7 @@ function(glint_package_test name script)
         string(TOUPPER "${config}" config_upper)
         foreach(flag
             CMAKE_C_FLAGS
+            CMAKE_CXX_FLAGS
             CMAKE_EXE_LINKER_FLAGS
             CMAKE_SHARED_LINKER_FLAGS
             CMAKE_MODULE_LINKER_FLAGS
@@ -60,7 +64,7 @@ function(glint_package_test name script)
     list(REMOVE_DUPLICATES package_cache_vars)
 
     if(NOT CMAKE_GENERATOR MATCHES "^(Visual Studio|Xcode)")
-        list(APPEND package_cache_vars CMAKE_C_COMPILER)
+        list(APPEND package_cache_vars CMAKE_C_COMPILER CMAKE_CXX_COMPILER)
     endif()
 
     if(CMAKE_CROSSCOMPILING)

@@ -1,5 +1,10 @@
 include(${PROJECT_SOURCE_DIR}/cmake/GlintTests.cmake)
 
+add_executable(glint_luau_test modules/script/luau_test.c)
+glint_require_c11(glint_luau_test PRIVATE)
+target_link_libraries(glint_luau_test PRIVATE Glint::luau)
+add_test(NAME glint_luau COMMAND glint_luau_test)
+
 glint_unit_runner_test(unit_runner unit/runner_test.c unit/fatal_test.c unit/check_runner.cmake)
 
 glint_add_test(allocator core/allocator_test.c)

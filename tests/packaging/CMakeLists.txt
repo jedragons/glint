@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(GlintConsumer LANGUAGES C)
+project(GlintConsumer LANGUAGES C CXX)
 foreach(var CMAKE_GENERATOR_PLATFORM CMAKE_GENERATOR_TOOLSET CMAKE_VS_PLATFORM_NAME CMAKE_OSX_ARCHITECTURES)
     if(DEFINED GLINT_OUTER_${var} AND NOT "${${var}}" STREQUAL "${GLINT_OUTER_${var}}")
         message(FATAL_ERROR "Consumer ${var} '${${var}}' differs from outer build '${GLINT_OUTER_${var}}'")

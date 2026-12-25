@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.25)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 option(GLINT_BUILD_TESTS "Build Glint tests" OFF)
 
-project(Glint VERSION 0.1.0 LANGUAGES C)
+project(Glint VERSION 0.1.0 LANGUAGES C CXX)
 
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
@@ -15,7 +15,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     set(GLFW_BUILD_X11 ON CACHE BOOL "Build the bundled GLFW with X11 support" FORCE)
 endif()
 
-add_subdirectory(vendor/lua)
+add_subdirectory(vendor/luau)
 add_subdirectory(vendor/raylib)
 if(CMAKE_C_COMPILER_ID STREQUAL "TinyCC")
     set_source_files_properties(

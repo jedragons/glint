@@ -9,8 +9,8 @@
 --
 -- The actual build is still owned by CMake; this only drives it with
 -- `import("package.tools.cmake")` and installs its outputs into the package
--- dir. All of glint's dependencies (lua, raylib) are vendored under
--- ./vendor/ and built as part of the same mixed C/C3 CMake tree, so nothing is
+-- dir. All of glint's dependencies (Luau, raylib) are vendored under
+-- ./vendor/ and built as part of the same C/C++/C3 CMake tree, so nothing is
 -- fetched from xmake-repo, and consumers don't need any add_deps() beyond
 -- "cmake" itself.
 --
@@ -27,7 +27,7 @@ package("glint")
     add_syslinks(
         "glint",
         "raylib",
-        "lua",
+        "luau",
         {group = true}
     )
 
@@ -36,10 +36,14 @@ package("glint")
     -- redeclare it here for platforms where raylib actually needs it.
     -- libm is linked PUBLICly by the engine's CMake target.
     if is_plat("linux") then
-        add_syslinks("X11", "GL", "pthread", "dl", "m")
+        add_syslinks("stdc++", "X11", "GL", "pthread", "dl", "m")
     elseif is_plat("macosx") then
+        add_syslinks("c++")
         add_frameworks("Cocoa", "IOKit", "CoreFoundation", "OpenGL")
     elseif is_plat("windows", "mingw") then
+        if is_plat("mingw") then
+            add_syslinks("stdc++")
+        end
         add_syslinks("opengl32", "gdi32", "winmm")
     end
 
