@@ -16,7 +16,7 @@ gmod_Module gaudio_module(void) {
 static bool gaudio__module_audio_load(gecs_World* world, void* user, char* error, size_t error_size) {
     (void)error;
     (void)error_size;
-    galloc_Allocator alloc = glint_allocator(world);
+    galloc_Allocator* alloc = glint_allocator(world);
     (void)user;
     gecs_Component type = GECS_CONTEXT(world, gaudio_Service);
     if (type == 0) {

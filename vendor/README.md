@@ -3,19 +3,28 @@
 Please keep categories (`##` level) listed alphabetically and matching their
 respective folder names.
 
-## Lua
+## Luau
 
-- Upstream: https://www.lua.org/
-- Version: [5.4.8](https://www.lua.org/ftp/lua-5.4.8.tar.gz)
+- Upstream: https://github.com/luau-lang/luau
+- Version: [0.751](https://github.com/luau-lang/luau/releases/tag/0.751) (`658989e5a686c2983fc47bbf28c20a4733aef232`)
 - License: MIT
 
 Files extracted:
 
-- src/
+- Ast/
+- Bytecode/
+- Common/
+- Compiler/
+- VM/
+- LICENSE.txt
+- lua_LICENSE.txt
 
 Files added:
 
 - CMakeLists.txt
+
+Keep the C linkage guards in `VM/include/luaconf.h` and `Compiler/include/luacode.h`
+when updating Luau. Check the [C3 bindings](luau.c3/raw.c3) against the new headers.
 
 ## Raylib
 

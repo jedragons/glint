@@ -1,0 +1,10 @@
+{
+    "luau-lsp.platform.type": "standard",
+    "luau-lsp.fflags.override": {
+        "LuauSolverV2": "true"
+    },
+    "luau-lsp.sourcemap.enabled": false,
+    "luau-lsp.types.definitionFiles": {
+        "glint": "definitions/glint.d.luau"
+    }
+}

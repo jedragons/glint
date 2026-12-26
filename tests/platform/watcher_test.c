@@ -1,3 +1,5 @@
+#include "../core/test_allocator.h"
+
 #include <glint/platform/watcher.h>
 #include <glint/unit/unit.h>
 
@@ -5,29 +7,11 @@
 #include <stdlib.h>
 #include <string.h>
 
-typedef struct gwatch_test__Allocator {
-    size_t live;
-    size_t calls;
-    size_t fail_call;
-    bool denied;
-} gwatch_test__Allocator;
-
-static void* gwatch_test__alloc(void* data, size_t bytes);
-static void gwatch_test__free(void* data, void* ptr);
-static void* gwatch_test__calloc(void* data, size_t count, size_t bytes);
-static void* gwatch_test__realloc(void* data, void* ptr, size_t old_size, size_t new_size);
 static void gwatch_test__on_change(const char* path, void* user);
 
-static const galloc_FunctionTable gwatch_test__table = {
-    .alloc = gwatch_test__alloc,
-    .free = gwatch_test__free,
-    .calloc = gwatch_test__calloc,
-    .realloc = gwatch_test__realloc
-};
-
 typedef struct gwatch_test__Context {
-    gwatch_test__Allocator state;
-    galloc_Allocator alloc;
+    gtest_Allocations state;
+    galloc_Allocator* alloc;
     gwatch_Watcher* watcher;
     FILE* file;
     const char* path;
@@ -134,67 +118,6 @@ GUNIT_TEST(watcher_allocation_failures_allow_retry,
 
 gunit_main();
 
-static void* gwatch_test__alloc(void* data, size_t bytes) {
-    gwatch_test__Allocator* state = data;
-    state->calls += 1;
-    if (state->calls == state->fail_call) {
-        state->denied = true;
-        return NULL;
-    }
-
-    void* ptr = malloc(bytes);
-    if (ptr != NULL) {
-        state->live += 1;
-    }
-
-    return ptr;
-}
-
-static void gwatch_test__free(void* data, void* ptr) {
-    gwatch_test__Allocator* state = data;
-    if (ptr != NULL) {
-        if (!gunit_check("free has a live allocation", state->live > 0)) {
-            return;
-        }
-        state->live -= 1;
-        free(ptr);
-    }
-}
-
-static void* gwatch_test__calloc(void* data, size_t count, size_t bytes) {
-    gwatch_test__Allocator* state = data;
-    state->calls += 1;
-    if (state->calls == state->fail_call) {
-        state->denied = true;
-        return NULL;
-    }
-
-    void* ptr = calloc(count, bytes);
-    if (ptr != NULL) {
-        state->live += 1;
-    }
-
-    return ptr;
-}
-
-static void* gwatch_test__realloc(void* data, void* ptr, size_t old_size, size_t new_size) {
-    gwatch_test__Allocator* state = data;
-    (void)old_size;
-    state->calls += 1;
-    if (state->calls == state->fail_call) {
-        state->denied = true;
-        return NULL;
-    }
-
-    bool is_new = ptr == NULL;
-    void* result = realloc(ptr, new_size);
-    if (result != NULL && is_new) {
-        state->live += 1;
-    }
-
-    return result;
-}
-
 static void gwatch_test__on_change(const char* path, void* user) {
     gwatch_test__Context* context = user;
     if (!gunit_check("callback receives watched path", strcmp(path, context->path) == 0)) {
@@ -219,7 +142,7 @@ static bool gwatch_test__write_file(gwatch_test__Context* context, const char* c
 
 static void gwatch_test__context_allocator(gwatch_test__Context* context) {
     context->path = "glint-watcher-test.tmp";
-    context->alloc = (galloc_Allocator) {.data = &context->state, .ftable = &gwatch_test__table};
+    context->alloc = gtest_allocator_new(&context->state);
     remove(context->path);
 }
 
@@ -242,6 +165,8 @@ static void gwatch_test__context_free(void* user) {
         gwatch_destroy(context->alloc, context->watcher);
         context->watcher = NULL;
     }
+    gunit_check("test allocator has no leaks", gtest_allocator_free(context->alloc) == 0);
+    context->alloc = NULL;
     if (context->path != NULL) {
         remove(context->path);
     }
@@ -249,7 +174,7 @@ static void gwatch_test__context_free(void* user) {
 
 static bool gwatch_test__failed_registration(gwatch_test__Context* context, size_t fail_call) {
     gwatch_test__context_allocator(context);
-    context->state.fail_call = fail_call;
+    context->state.fail_at = fail_call;
     context->watcher = gwatch_create(context->alloc);
     bool registered = false;
     if (context->watcher != NULL) {
@@ -258,7 +183,7 @@ static bool gwatch_test__failed_registration(gwatch_test__Context* context, size
     if (!gunit_check("injected allocation denial reached", context->state.denied)) {
         return false;
     }
-    context->state.fail_call = 0;
+    context->state.fail_at = 0;
     if (context->watcher == NULL) {
         context->watcher = gwatch_create(context->alloc);
         if (!gunit_check("creation can retry after allocation denial", context->watcher != NULL)) {

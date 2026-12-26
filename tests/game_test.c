@@ -35,7 +35,7 @@ typedef struct ggame_test__Counts {
 } ggame_test__Counts;
 
 typedef struct ggame_test__LifetimeProbe {
-    galloc_Allocator alloc;
+    galloc_Allocator* alloc;
     gvfs_Vfs* vfs;
     gscript_lua_Runtime* script;
     ggame_test__Counts* counts;
@@ -49,11 +49,17 @@ static bool ggame_test__on_load(gecs_World* world, void* user, char* error, size
 static void ggame_test__on_unload(gecs_World* world, void* user);
 static bool ggame_test__on_update(gecs_World* world, void* user, char* error, size_t error_size);
 static bool ggame_test__on_render(gecs_World* world, void* user, char* error, size_t error_size);
-static int ggame_test__finalizer_result(lua_State* lua);
+
+typedef struct ggame_test__Finalizer {
+    gecs_World* world;
+    int* result;
+} ggame_test__Finalizer;
+
+static void ggame_test__finalizer_result(lua_State* lua, void* data);
 static bool ggame_test__can_unload(gecs_World* world, void* user);
 
 typedef struct ggame_test__Context {
-    galloc_Allocator alloc;
+    galloc_Allocator* alloc;
     glint_Game* game;
     ggame_test__Counts counts;
     gmod_ModuleConfigEntry value;
@@ -167,7 +173,7 @@ GUNIT_TEST(default_mount_snapshots_working_directory,
 
     gunit_assert("leave asset directory", GLINT_TEST_CHDIR("..") == 0);
     size_t size = 0;
-    context.source = gvfs_read(context.alloc, glint_vfs(context.game), "/game.lua", &size);
+    context.source = gvfs_read(context.alloc, glint_vfs(context.game), "/game.luau", &size);
     gunit_assert("default mount resolves the file after chdir", context.source != NULL);
     gunit_assert("mounted file contains data", size > 0);
     gunit_assert("restore working directory", GLINT_TEST_CHDIR(context.original_directory) == 0);
@@ -180,7 +186,7 @@ GUNIT_TEST(script_entity_lifetime,
         gunit_defer(ggame_test__context_free, &context);
         const glint_Config config = {
             .asset_root = ggame_test__asset_root,
-            .initial_script = "/game.lua",
+            .initial_script = "/game.luau",
             .headless = true
         };
         gunit_assert("create headless game with script", ggame_test__context_create(&context, &config));
@@ -214,15 +220,10 @@ GUNIT_TEST(script_entity_lifetime,
     GUNIT_SECTION("a shutdown finalizer cannot spawn entities", {
         gscript_lua_Runtime* script = glint_script(context.game);
         lua_State* lua = gscript_lua_state(script);
-        lua_pushlightuserdata(lua, &context.finalizer_result);
-        lua_pushcclosure(lua, ggame_test__finalizer_result, 1);
-        lua_setglobal(lua, "record_finalizer_result");
-        const char* source =
-            "finalizer = setmetatable({}, {__gc = function() record_finalizer_result(pcall(spawn)) end})";
-        gunit_assert(
-            "register Lua finalizer",
-            gscript_lua_run(context.alloc, script, source, strlen(source), "finalizer")
-        );
+        ggame_test__Finalizer* probe = lua_newuserdatadtor(lua, sizeof(*probe), ggame_test__finalizer_result);
+        probe->world = glint_world(context.game);
+        probe->result = &context.finalizer_result;
+        lua_setglobal(lua, "finalizer");
         ggame_test__context_free(&context);
         gunit_assert("finalizer cannot create entities during shutdown", context.finalizer_result == -1);
     })
@@ -279,7 +280,7 @@ static bool ggame_test__on_import(gmod_Modules* modules, gecs_World* world, void
 static void ggame_test__destroy_probe(void* value) {
     ggame_test__LifetimeProbe* probe = value;
     size_t length = 0;
-    void* source = gvfs_read(probe->alloc, probe->vfs, "/game.lua", &length);
+    void* source = gvfs_read(probe->alloc, probe->vfs, "/game.luau", &length);
     gunit_check("VFS must outlive world contexts", (source != NULL) && (length != 0));
     lua_State* lua = gscript_lua_state(probe->script);
     lua_getglobal(lua, "Timer");
@@ -292,7 +293,7 @@ static void ggame_test__destroy_probe(void* value) {
 static bool ggame_test__on_load(gecs_World* world, void* user, char* error, size_t error_size) {
     (void)error;
     (void)error_size;
-    galloc_Allocator alloc = glint_allocator(world);
+    galloc_Allocator* alloc = glint_allocator(world);
     gvfsmod_Service* vfs = gecs_context_get(world, GECS_CONTEXT(world, gvfsmod_Service));
     gscript_Service* script = gecs_context_get(world, GECS_CONTEXT(world, gscript_Service));
     if (!gunit_check("game provides the filesystem", vfs != NULL && vfs->vfs != NULL)) {
@@ -354,10 +355,11 @@ static bool ggame_test__on_render(gecs_World* world, void* user, char* error, si
     return true;
 }
 
-static int ggame_test__finalizer_result(lua_State* lua) {
-    int* result = lua_touserdata(lua, lua_upvalueindex(1));
-    *result = lua_toboolean(lua, 1) != 0 ? 1 : -1;
-    return 0;
+static void ggame_test__finalizer_result(lua_State* lua, void* data) {
+    (void)lua;
+    // Luau destructors must not reenter the VM. Exercise the same native spawn path directly.
+    ggame_test__Finalizer* probe = data;
+    *probe->result = gecs_spawn(probe->world).id != 0 ? 1 : -1;
 }
 
 static bool ggame_test__can_unload(gecs_World* world, void* user) {
@@ -386,7 +388,7 @@ static bool ggame_test__lifecycle_create(ggame_test__Context* context) {
     };
     const glint_Config config = {
         .asset_root = ggame_test__asset_root,
-        .initial_script = "/game.lua",
+        .initial_script = "/game.luau",
         .modules = &context->module,
         .module_count = 1,
         .headless = true

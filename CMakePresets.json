@@ -151,7 +151,8 @@
             "toolchainFile": "${sourceDir}/cmake/toolchains/mingw.cmake",
             "cacheVariables": {
                 "GLINT_TARGET_ARCH": "x86_64",
-                "CMAKE_C_COMPILER": "x86_64-w64-mingw32-gcc"
+                "CMAKE_C_COMPILER": "x86_64-w64-mingw32-gcc",
+                "CMAKE_CXX_COMPILER": "x86_64-w64-mingw32-g++"
             }
         },
         {"name": "windows-mingw-x86_64-debug", "inherits": "windows-mingw-x86_64"},
@@ -172,7 +173,8 @@
             "toolchainFile": "${sourceDir}/cmake/toolchains/mingw.cmake",
             "cacheVariables": {
                 "GLINT_TARGET_ARCH": "arm64",
-                "CMAKE_C_COMPILER": "aarch64-w64-mingw32-clang"
+                "CMAKE_C_COMPILER": "aarch64-w64-mingw32-clang",
+                "CMAKE_CXX_COMPILER": "aarch64-w64-mingw32-clang++"
             }
         },
         {"name": "windows-mingw-arm64-debug", "inherits": "windows-mingw-arm64"},
@@ -200,7 +202,8 @@
             "toolchainFile": "${sourceDir}/cmake/toolchains/mingw.cmake",
             "cacheVariables": {
                 "GLINT_TARGET_ARCH": "x86_64",
-                "CMAKE_C_COMPILER": "x86_64-w64-mingw32-gcc"
+                "CMAKE_C_COMPILER": "x86_64-w64-mingw32-gcc",
+                "CMAKE_CXX_COMPILER": "x86_64-w64-mingw32-g++"
             }
         },
         {"name": "windows-gcc-x86_64-debug", "inherits": "windows-gcc-x86_64"},
@@ -228,7 +231,8 @@
             "toolchainFile": "${sourceDir}/cmake/toolchains/mingw.cmake",
             "cacheVariables": {
                 "GLINT_TARGET_ARCH": "arm64",
-                "CMAKE_C_COMPILER": "aarch64-w64-mingw32-gcc"
+                "CMAKE_C_COMPILER": "aarch64-w64-mingw32-gcc",
+                "CMAKE_CXX_COMPILER": "aarch64-w64-mingw32-g++"
             }
         },
         {"name": "windows-gcc-arm64-debug", "inherits": "windows-gcc-arm64"},

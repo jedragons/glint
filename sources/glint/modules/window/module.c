@@ -34,7 +34,7 @@ static bool gwindow__import(gmod_Modules* modules, gecs_World* world, void* user
     (void)world;
     (void)user;
 
-    galloc_Allocator alloc = glint_allocator(world);
+    galloc_Allocator* alloc = glint_allocator(world);
     return gmod_Modules_import(alloc, modules, gscript_module());
 }
 
@@ -43,7 +43,7 @@ static bool gwindow__load(gecs_World* world, void* user, char* error, size_t err
     (void)error_size;
     (void)user;
 
-    galloc_Allocator alloc = glint_allocator(world);
+    galloc_Allocator* alloc = glint_allocator(world);
     gecs_Component script_type = GECS_CONTEXT(world, gscript_Service);
     gecs_Component lua_type = GECS_CONTEXT(world, gtypes_LuaService);
     gecs_Component time_type = GECS_CONTEXT(world, gtime_Host);

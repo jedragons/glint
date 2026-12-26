@@ -23,7 +23,9 @@ set(GLINT_TEST_GAME_SYMBOLS glint__RaylibState glint__WindowContext glint__test_
 
 # Keep the engine suites in five objects. The runner self-tests build separately.
 add_executable(glint_suites_test
-    "${PROJECT_SOURCE_DIR}/sources/glint/vfs/vfs.c3"
+    ${GLINT_C3_SOURCES}
+    core/test_allocator.c3
+    modules/script/luau_raw_test.c3
     engine.c
     "${CMAKE_CURRENT_BINARY_DIR}/core.c"
     "${CMAKE_CURRENT_BINARY_DIR}/modules.c"
@@ -40,7 +42,7 @@ target_include_directories(glint_suites_test PRIVATE
     ${PROJECT_SOURCE_DIR}/tests/platform/web_stub
     ${PROJECT_SOURCE_DIR}/tests
 )
-target_link_libraries(glint_suites_test PRIVATE lua ${CMAKE_DL_LIBS})
+target_link_libraries(glint_suites_test PRIVATE Glint::luau ${CMAKE_DL_LIBS})
 if(NOT WIN32)
     target_link_libraries(glint_suites_test PRIVATE m)
 endif()

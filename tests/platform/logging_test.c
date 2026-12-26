@@ -19,7 +19,7 @@ static void glog_test__capture(glog_Level level, const char* format, va_list arg
 typedef struct glog_test__Context {
     glog_test__Sink sink;
     glog_Level previous_level;
-    galloc_Allocator alloc;
+    galloc_Allocator* alloc;
     gscript_lua_Runtime* script;
     gecs_World* world;
 } glog_test__Context;

@@ -1,4 +1,7 @@
 #include <glint/glint.h>
+#include <lualib.h>
+
+extern int gtest_load_chunk(lua_State* lua);
 
 int main(int argc, char** argv) {
     (void)argv;
@@ -8,11 +11,15 @@ int main(int argc, char** argv) {
     (void)value;
     // Exercise the full static link without opening a window when run normally.
     if (argc > 1) {
-        galloc_Allocator alloc = galloc_malloc_allocator();
+        galloc_Allocator* alloc = galloc_malloc_allocator();
         glint_Config config = {0};
         glint_Game* game = glint_new(alloc, &config);
         glint_destroy(alloc, game);
     }
 
-    return 0;
+    lua_State* lua = luaL_newstate();
+    if (lua == NULL) return 1;
+    const int status = gtest_load_chunk(lua);
+    lua_close(lua);
+    return status;
 }

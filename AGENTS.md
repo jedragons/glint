@@ -1,6 +1,6 @@
 Follow [STYLEGUIDE.md](STYLEGUIDE.md) when writing C code.
-When changing a Lua binding, update its LuaLS stub under `definitions/` by hand for editor
-completion and type checking.
+When changing a Luau binding, update `definitions/glint.d.luau` by hand for editor
+completion and type checking. Run `just luau-check` to check the examples.
 
 ## Working with C3
 
@@ -11,12 +11,10 @@ Pass matching structs by value when the header does. Preserve field order, field
 and the caller's allocator and ownership rules. See [vfs.c3](sources/glint/vfs/vfs.c3)
 and its [C header](sources/glint/vfs/vfs.h).
 
-List companion files in `add_library()`, `add_executable()` or `target_sources()`.
-Call `glint_compile_c3(target)` once in the target's defining directory after its last
-source addition. CMake compiles the target's C3 modules together so they can import
-one another, then links or archives the resulting object. The engine and its test
-runner each list their engine C3 sources. See [the library](sources/CMakeLists.txt)
-and [the test runner](cmake/GlintTests.cmake).
+List engine C3 files once in `GLINT_C3_SOURCES` in the root [CMakeLists.txt](CMakeLists.txt).
+The library and [test runner](cmake/GlintTests.cmake) share that list. Add test-only
+sources to the runner. Call `glint_compile_c3(target)` once in the target's defining
+directory after its last source addition so the modules can import one another.
 
 Engine C3 code can use the C3 standard library. Keep C strings as pointers
 at the ABI boundary. A C3 slice carries a length as well as a pointer.

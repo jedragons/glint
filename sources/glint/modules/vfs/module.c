@@ -18,7 +18,7 @@ static bool gvfsmod__module_load(gecs_World* world, void* user, char* error, siz
     (void)error_size;
     (void)user;
 
-    galloc_Allocator alloc = glint_allocator(world);
+    galloc_Allocator* alloc = glint_allocator(world);
     gecs_Component type = GECS_CONTEXT(world, gvfsmod_Service);
     if (type == 0) {
         return false;
@@ -91,7 +91,7 @@ error:
 static void gvfsmod__module_unload(gecs_World* world, void* user) {
     (void)user;
 
-    galloc_Allocator alloc = glint_allocator(world);
+    galloc_Allocator* alloc = glint_allocator(world);
     gecs_Component type = gecs_context_find(world, "gvfsmod_Service");
     gvfsmod_Service* service = type != 0 ? gecs_context_get(world, type) : NULL;
     if (service != NULL && service->module_owned) {

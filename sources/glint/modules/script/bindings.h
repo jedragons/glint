@@ -6,7 +6,7 @@
 extern "C" {
 #endif
 
-void gscript_bindings_register_entity(galloc_Allocator alloc, lua_State* lua);
+void gscript_bindings_register_entity(galloc_Allocator* alloc, lua_State* lua);
 
 /// Bind `log_*` globals. Call under Lua protection to catch allocation errors.
 void gscript_bindings_register_logging(lua_State* lua);

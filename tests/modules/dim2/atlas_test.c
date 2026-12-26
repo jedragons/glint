@@ -1,27 +1,15 @@
+#include "../../core/test_allocator.h"
+
 #include <glint/modules/dim2/atlas.h>
 #include <glint/unit/unit.h>
 
 #include <stdlib.h>
 #include <string.h>
 
-typedef struct gdim2_atlas__TestAllocator {
-    size_t calls;
-    size_t fail;
-    size_t live;
-} gdim2_atlas__TestAllocator;
-
-static void* gdim2_atlas__test_alloc(void* data, size_t size);
-static void gdim2_atlas__test_free(void* data, void* ptr);
-static void* gdim2_atlas__test_calloc(void* data, size_t count, size_t size);
-static void* gdim2_atlas__test_realloc(void* data, void* ptr, size_t old_size, size_t size);
-
-static const galloc_FunctionTable gdim2_atlas__test_table =
-    {gdim2_atlas__test_alloc, gdim2_atlas__test_free, gdim2_atlas__test_calloc, gdim2_atlas__test_realloc};
-
 typedef struct gdim2_atlas__TestContext {
-    galloc_Allocator alloc;
+    galloc_Allocator* alloc;
     gdim2_atlas_Atlas atlas;
-    gdim2_atlas__TestAllocator allocations;
+    gtest_Allocations allocations;
 } gdim2_atlas__TestContext;
 
 static bool gdim2_atlas__test_parse(gdim2_atlas__TestContext* ctx, const char* text);
@@ -139,7 +127,7 @@ GUNIT_TEST(atlas_allocation_failures_release_partial_state,
     const size_t allocation_count = ctx.allocations.calls;
 
     for (size_t fail_at = 1; fail_at <= allocation_count; fail_at++) {
-        ctx.allocations = (gdim2_atlas__TestAllocator) {.fail = fail_at};
+        ctx.allocations = (gtest_Allocations) {.fail_at = fail_at};
         gunit_assert(
             "allocation failure reported",
             !gdim2_atlas__test_parse(&ctx, gdim2_atlas__test_document)
@@ -151,7 +139,9 @@ GUNIT_TEST(atlas_allocation_failures_release_partial_state,
 gunit_main();
 
 static bool gdim2_atlas__test_parse(gdim2_atlas__TestContext* ctx, const char* text) {
-    ctx->alloc = (galloc_Allocator) {.data = &ctx->allocations, .ftable = &gdim2_atlas__test_table};
+    if (ctx->alloc == NULL) {
+        ctx->alloc = gtest_allocator_new(&ctx->allocations);
+    }
     return gdim2_atlas_parse(ctx->alloc, text, strlen(text), &ctx->atlas);
 }
 
@@ -168,62 +158,6 @@ static bool gdim2_atlas__test_rejects(gdim2_atlas__TestContext* ctx, const char*
 static void gdim2_atlas__test_destroy(void* user) {
     gdim2_atlas__TestContext* ctx = user;
     gdim2_atlas_destroy(ctx->alloc, &ctx->atlas);
-}
-
-static void* gdim2_atlas__test_alloc(void* data, size_t size) {
-    gdim2_atlas__TestAllocator* test = data;
-    test->calls += 1;
-    if (test->calls == test->fail) {
-        return NULL;
-    }
-
-    void* ptr = malloc(size);
-    if (ptr != NULL) {
-        test->live += 1;
-    }
-
-    return ptr;
-}
-
-static void gdim2_atlas__test_free(void* data, void* ptr) {
-    gdim2_atlas__TestAllocator* test = data;
-    if (ptr != NULL) {
-        if (!gunit_check("free has a live allocation", test->live != 0)) {
-            return;
-        }
-        test->live -= 1;
-        free(ptr);
-    }
-}
-
-static void* gdim2_atlas__test_calloc(void* data, size_t count, size_t size) {
-    gdim2_atlas__TestAllocator* test = data;
-    test->calls += 1;
-    if (test->calls == test->fail) {
-        return NULL;
-    }
-
-    void* ptr = calloc(count, size);
-    if (ptr != NULL) {
-        test->live += 1;
-    }
-
-    return ptr;
-}
-
-static void* gdim2_atlas__test_realloc(void* data, void* ptr, size_t old_size, size_t size) {
-    gdim2_atlas__TestAllocator* test = data;
-    (void)old_size;
-    test->calls += 1;
-    if (test->calls == test->fail) {
-        return NULL;
-    }
-
-    bool fresh = ptr == NULL;
-    void* result = realloc(ptr, size);
-    if (result != NULL && fresh) {
-        test->live += 1;
-    }
-
-    return result;
+    gunit_check("test allocator has no leaks", gtest_allocator_free(ctx->alloc) == 0);
+    ctx->alloc = NULL;
 }

@@ -1,5 +1,5 @@
 add_library(glint STATIC
-    glint/vfs/vfs.c3
+    ${GLINT_C3_SOURCES}
     glint/lib.c
     glint/platform/lib.c
     glint/platform/native.c
@@ -14,10 +14,7 @@ target_include_directories(glint PUBLIC
     "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>"
 )
 
-target_link_libraries(glint PUBLIC
-    $<BUILD_INTERFACE:lua>
-    $<INSTALL_INTERFACE:Glint::lua>
-)
+target_link_libraries(glint PUBLIC Glint::luau)
 
 target_link_libraries(glint PRIVATE
     $<BUILD_INTERFACE:raylib>
@@ -34,7 +31,6 @@ install(TARGETS glint
 
 install(DIRECTORY glint/ DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/glint"
     FILES_MATCHING PATTERN "*.h"
-    PATTERN "script_internal.h" EXCLUDE
     PATTERN "dim2_internal.h" EXCLUDE
     PATTERN "names_internal.h" EXCLUDE
     PATTERN "raylib_internal.h" EXCLUDE

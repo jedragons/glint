@@ -17,7 +17,7 @@ gmod_Module gtypes_module(void) {
 static bool gtypes__module_types_import(gmod_Modules* modules, gecs_World* world, void* user) {
     (void)user;
 
-    galloc_Allocator alloc = glint_allocator(world);
+    galloc_Allocator* alloc = glint_allocator(world);
     gecs_Component type = gecs_context_find(world, "gtypes_LuaService");
     if (type > 0 && gecs_context_get(world, type) != NULL) {
         return true;
@@ -31,7 +31,7 @@ static bool gtypes__module_types_load(gecs_World* world, void* user, char* error
     (void)error_size;
     (void)user;
 
-    galloc_Allocator alloc = glint_allocator(world);
+    galloc_Allocator* alloc = glint_allocator(world);
     gecs_Component type = GECS_CONTEXT(world, gtypes_LuaService);
     gtypes_LuaService* service = type != 0 ? gecs_context_get(world, type) : NULL;
     if (service == NULL || service->lua == NULL) {

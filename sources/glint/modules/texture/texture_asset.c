@@ -5,11 +5,11 @@ struct gtexture_Assets {
     gvfs_Vfs* vfs;
 };
 
-static bool gtexture__load(galloc_Allocator alloc, void* instance, const char* path, void* user);
-static bool gtexture__reload(galloc_Allocator alloc, void* instance, const char* path, void* user);
-static void gtexture__unload(galloc_Allocator alloc, void* instance, void* user);
+static bool gtexture__load(galloc_Allocator* alloc, void* instance, const char* path, void* user);
+static bool gtexture__reload(galloc_Allocator* alloc, void* instance, const char* path, void* user);
+static void gtexture__unload(galloc_Allocator* alloc, void* instance, void* user);
 
-gtexture_Assets* gtexture_new(galloc_Allocator alloc, gasset_Cache* cache, gvfs_Vfs* vfs) {
+gtexture_Assets* gtexture_new(galloc_Allocator* alloc, gasset_Cache* cache, gvfs_Vfs* vfs) {
     if (cache == NULL || vfs == NULL) {
         return NULL;
     }
@@ -37,7 +37,7 @@ gtexture_Assets* gtexture_new(galloc_Allocator alloc, gasset_Cache* cache, gvfs_
     return assets;
 }
 
-bool gtexture_destroy(galloc_Allocator alloc, gtexture_Assets* assets) {
+bool gtexture_destroy(galloc_Allocator* alloc, gtexture_Assets* assets) {
     if (assets == NULL) {
         return true;
     }
@@ -50,7 +50,7 @@ bool gtexture_destroy(galloc_Allocator alloc, gtexture_Assets* assets) {
     return true;
 }
 
-gtexture_Asset* gtexture_load(galloc_Allocator alloc, gtexture_Assets* assets, const char* path) {
+gtexture_Asset* gtexture_load(galloc_Allocator* alloc, gtexture_Assets* assets, const char* path) {
     return assets != NULL ? gasset_Cache_load(alloc, assets->cache, GTEXTURE_ASSET_TYPE, path) : NULL;
 }
 
@@ -58,7 +58,7 @@ bool gtexture_matches(const gtexture_Assets* assets, gasset_Cache* cache, gvfs_V
     return assets != NULL && assets->cache == cache && assets->vfs == vfs;
 }
 
-static bool gtexture__load(galloc_Allocator alloc, void* instance, const char* path, void* user) {
+static bool gtexture__load(galloc_Allocator* alloc, void* instance, const char* path, void* user) {
     gtexture_Assets* assets = user;
     gtexture_Asset* asset = instance;
     asset->texture = grender_Texture_load_vfs(alloc, assets->vfs, path);
@@ -76,7 +76,7 @@ static bool gtexture__load(galloc_Allocator alloc, void* instance, const char* p
     return ok;
 }
 
-static bool gtexture__reload(galloc_Allocator alloc, void* instance, const char* path, void* user) {
+static bool gtexture__reload(galloc_Allocator* alloc, void* instance, const char* path, void* user) {
     gtexture_Assets* assets = user;
     gtexture_Asset* asset = instance;
     grender_Texture texture = grender_Texture_load_vfs(alloc, assets->vfs, path);
@@ -89,7 +89,7 @@ static bool gtexture__reload(galloc_Allocator alloc, void* instance, const char*
     return true;
 }
 
-static void gtexture__unload(galloc_Allocator alloc, void* instance, void* user) {
+static void gtexture__unload(galloc_Allocator* alloc, void* instance, void* user) {
     (void)alloc;
     (void)user;
 

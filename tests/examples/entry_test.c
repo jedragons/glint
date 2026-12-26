@@ -18,7 +18,7 @@ typedef struct glint__EntryContext {
     bool fail_run;
 #if GLINT_PLATFORM_EMSCRIPTEN
     glint_RunEndFn end;
-    galloc_Allocator alloc;
+    galloc_Allocator* alloc;
     void* end_user;
 #endif
 } glint__EntryContext;
@@ -28,12 +28,12 @@ static glint__EntryContext* glint__test_context;
 static void glint__test_context_create(glint__EntryContext* context);
 static void glint__test_context_free(void* user);
 
-galloc_Allocator galloc_malloc_allocator(void) {
-    return (galloc_Allocator) {.data = &glint__test_context->allocator_state};
+galloc_Allocator* galloc_malloc_allocator(void) {
+    return (galloc_Allocator*)&glint__test_context->allocator_state;
 }
 
-glint_Game* glint_new(galloc_Allocator alloc, const glint_Config* config) {
-    if (!gunit_check("entry uses supplied allocator", alloc.data == &glint__test_context->allocator_state)) {
+glint_Game* glint_new(galloc_Allocator* alloc, const glint_Config* config) {
+    if (!gunit_check("entry uses supplied allocator", alloc == galloc_malloc_allocator())) {
         return NULL;
     }
     if (!gunit_check(
@@ -44,7 +44,7 @@ glint_Game* glint_new(galloc_Allocator alloc, const glint_Config* config) {
     }
     if (!gunit_check(
             "example initial script forwarded",
-            config != NULL && config->initial_script != NULL && strcmp(config->initial_script, "/game.lua") == 0
+            config != NULL && config->initial_script != NULL && strcmp(config->initial_script, "/game.luau") == 0
         )) {
         return NULL;
     }
@@ -56,8 +56,8 @@ glint_Game* glint_new(galloc_Allocator alloc, const glint_Config* config) {
     return &glint__test_context->game;
 }
 
-bool glint_destroy(galloc_Allocator alloc, glint_Game* value) {
-    if (!gunit_check("destroy receives allocator", alloc.data == &glint__test_context->allocator_state)) {
+bool glint_destroy(galloc_Allocator* alloc, glint_Game* value) {
+    if (!gunit_check("destroy receives allocator", alloc == galloc_malloc_allocator())) {
         return false;
     }
     if (!gunit_check("destroy receives live game", value == &glint__test_context->game && value->alive)) {
@@ -75,7 +75,7 @@ const char* glint_error(const glint_Game* value) {
     return "test run error";
 }
 
-bool glint_run_with_completion(galloc_Allocator alloc, glint_Game* game, glint_RunEndFn end, void* user) {
+bool glint_run_with_completion(galloc_Allocator* alloc, glint_Game* game, glint_RunEndFn end, void* user) {
 #if GLINT_PLATFORM_EMSCRIPTEN
     if (!gunit_check(
             "schedule receives unscheduled game",

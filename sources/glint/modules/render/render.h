@@ -43,7 +43,7 @@ grender_Texture grender_Texture_load_memory(const char* filetype, const void* da
 /// # Errors
 ///
 /// Returns an invalid texture if the image cannot be read or decoded.
-grender_Texture grender_Texture_load_vfs(galloc_Allocator alloc, const gvfs_Vfs* vfs, const char* path);
+grender_Texture grender_Texture_load_vfs(galloc_Allocator* alloc, const gvfs_Vfs* vfs, const char* path);
 
 bool grender_Texture_valid(const grender_Texture* texture);
 

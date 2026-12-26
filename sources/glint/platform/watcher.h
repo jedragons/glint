@@ -13,16 +13,16 @@ extern "C" {
 typedef struct gwatch_Watcher gwatch_Watcher;
 typedef void (*gwatch_ChangedFn)(const char* path, void* user);
 
-gwatch_Watcher* gwatch_create(galloc_Allocator alloc);
+gwatch_Watcher* gwatch_create(galloc_Allocator* alloc);
 
-void gwatch_destroy(galloc_Allocator alloc, gwatch_Watcher* watcher);
+void gwatch_destroy(galloc_Allocator* alloc, gwatch_Watcher* watcher);
 
 /// Watch a UTF-8 path; duplicate paths are ignored.
 ///
 /// # Errors
 ///
 /// Returns false on failure.
-bool gwatch_add(galloc_Allocator alloc, gwatch_Watcher* watcher, const char* path);
+bool gwatch_add(galloc_Allocator* alloc, gwatch_Watcher* watcher, const char* path);
 
 /// Report modification, deletion and reappearance on the polling thread.
 /// Changes between polls may be missed.

@@ -44,9 +44,9 @@ struct gjson_Value {
 };
 
 /// Parse a JSON value from a byte range
-gjson_Value* gjson_parse(galloc_Allocator alloc, const char* input, size_t length, size_t* error_offset);
+gjson_Value* gjson_parse(galloc_Allocator* alloc, const char* input, size_t length, size_t* error_offset);
 
-void gjson_Value_free(galloc_Allocator alloc, gjson_Value* value);
+void gjson_Value_free(galloc_Allocator* alloc, gjson_Value* value);
 
 /// Find an object member by a byte-range key
 const gjson_Value* gjson_Value_get_n(const gjson_Value* object, const char* key, size_t length);

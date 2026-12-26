@@ -7,9 +7,9 @@
 extern "C" {
 #endif
 
-char* gdim2__asset_texture_path(galloc_Allocator alloc, const char* path);
+char* gdim2__asset_texture_path(galloc_Allocator* alloc, const char* path);
 
-bool gdim2__asset_read(galloc_Allocator alloc, gvfs_Vfs* vfs, const char* path, gdim2_atlas_Atlas* atlas);
+bool gdim2__asset_read(galloc_Allocator* alloc, gvfs_Vfs* vfs, const char* path, gdim2_atlas_Atlas* atlas);
 
 #ifdef __cplusplus
 }

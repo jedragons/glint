@@ -1,12 +1,14 @@
+#include "../../core/test_allocator.h"
+
 #include <glint/core/alloc.h>
 #include <glint/ecs/ecs.h>
 #include <glint/modules/script/bindings.h>
 #include <glint/modules/script/script.h>
 #include <glint/unit/unit.h>
 
-#include <lauxlib.h>
 #include <lua.h>
 
+#include <stdint.h>
 #include <string.h>
 
 typedef struct gscript__TestDestroy {
@@ -14,10 +16,12 @@ typedef struct gscript__TestDestroy {
     int calls;
     bool fail;
     bool recurse;
+    bool raise_error;
 } gscript__TestDestroy;
 
 typedef struct gscript__TestContext {
-    galloc_Allocator alloc;
+    galloc_Allocator* alloc;
+    gtest_Allocations allocations;
     gecs_World* world;
     gscript_lua_Runtime* script;
     lua_State* lua;
@@ -72,6 +76,18 @@ GUNIT_TEST(entity_destroy_callback,
         gunit_assert("veto leaves the native entity alive", gecs_Entity_alive(context.entity));
     })
 
+    GUNIT_SECTION("a VM error in a native callback allows a later destroy", {
+        context.destroy.raise_error = true;
+        gunit_assert(
+            "catch the callback error",
+            gscript__test_run(&context, "local ok, err = pcall(function() e:destroy() end)\n"
+                                       "assert(not ok and err == 'native error' and e:valid())")
+        );
+        context.destroy.raise_error = false;
+        gunit_assert("retry destruction", gscript__test_run(&context, "e:destroy(); assert(not e:valid())"));
+        gunit_assert("the recursion guard was restored", context.destroy.calls == 2);
+    })
+
     GUNIT_SECTION("recursive destruction invalidates every handle", {
         gscript_bindings_push_entity(context.lua, context.entity);
         lua_setglobal(context.lua, "other");
@@ -108,6 +124,28 @@ GUNIT_TEST(entity_slots_do_not_retain_destroyed_lua_fields,
     );
 )
 
+GUNIT_TEST(delayed_cleanup_preserves_reused_entity_slot,
+    gscript__TestContext context = {0};
+    gunit_defer(gscript__test_free, &context);
+    gunit_assert("create bound entity", gscript__test_create(&context));
+    gunit_assert("set original fields", gscript__test_run(&context, "e.number = 42"));
+    const gecs_Entity old = context.entity;
+    gecs_Entity_destroy(old);
+    context.entity = gecs_spawn(context.world);
+    gunit_assert("reuse entity slot", (uint32_t)context.entity.id == (uint32_t)old.id && context.entity.id != old.id);
+    gscript_bindings_push_entity(context.lua, context.entity);
+    lua_setglobal(context.lua, "replacement");
+    gunit_assert(
+        "the replacement has independent fields",
+        gscript__test_run(&context, "assert(replacement.number == nil); replacement.number = 7")
+    );
+    gscript_bindings_forget_entity(context.script, old);
+    gunit_assert(
+        "cleanup affects only the old generation",
+        gscript__test_run(&context, "assert(replacement.number == 7)")
+    );
+)
+
 GUNIT_TEST(native_destroy_forgets_lua_handle,
     gscript__TestContext context = {0};
     gunit_defer(gscript__test_free, &context);
@@ -124,7 +162,7 @@ GUNIT_TEST(native_destroy_forgets_lua_handle,
 gunit_main();
 
 static bool gscript__test_create(gscript__TestContext* context) {
-    context->alloc = galloc_malloc_allocator();
+    context->alloc = gtest_allocator_new(&context->allocations);
     context->world = gecs_World_new(context->alloc);
     if (!gunit_check("create world", context->world != NULL)) {
         return false;
@@ -156,12 +194,19 @@ static void gscript__test_free(void* user) {
     if (context->world != NULL) {
         gecs_World_free(context->world);
     }
+    if (context->alloc != NULL) {
+        gunit_check("test allocator has no leaks", gtest_allocator_free(context->alloc) == 0);
+    }
 }
 
 static bool gscript__test_on_destroy(gecs_Entity handle, void* user) {
     gscript__TestDestroy* test = user;
     lua_State* lua = gscript_lua_state(test->script);
     test->calls += 1;
+    if (test->raise_error) {
+        lua_pushliteral(lua, "native error");
+        lua_error(lua);
+    }
     if (test->fail) {
         lua_pushliteral(lua, "destroy rejected");
         return false;
@@ -171,7 +216,7 @@ static bool gscript__test_on_destroy(gecs_Entity handle, void* user) {
         const char* source =
             "e:destroy()\n"
             "assert(e:valid())\n";
-        galloc_Allocator alloc = glint_allocator(handle.world);
+        galloc_Allocator* alloc = glint_allocator(handle.world);
         return gscript_lua_run(alloc, test->script, source, strlen(source), "reentrant destroy");
     }
 

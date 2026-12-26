@@ -1,3 +1,7 @@
+#include "../core/test_allocator.h"
+
+#include "../modules/script/luau_test.h"
+
 #include <glint/modules/core/core_modules.h>
 #include <glint/modules/names/names.h>
 #include <glint/modules/render/module.h>
@@ -11,8 +15,6 @@
 #include <glint/runtime/config.h>
 #include <glint/runtime/modules.h>
 #include <glint/unit/unit.h>
-
-#include <lauxlib.h>
 
 #include <string.h>
 
@@ -39,13 +41,6 @@ typedef struct gmod__TestReentrantData {
     size_t calls;
 } gmod__TestReentrantData;
 
-typedef struct gmod__TestConfigFailAlloc {
-    galloc_Allocator backing;
-    size_t calls;
-    size_t fail_at;
-    size_t live;
-} gmod__TestConfigFailAlloc;
-
 static void gmod__test_event(gmod__TestData* data, char c);
 static bool gmod__test_import_dependency(gmod_Modules* modules, gecs_World* world, void* user);
 static bool gmod__test_load_a(gecs_World* world, void* user, char* error, size_t error_size);
@@ -60,14 +55,10 @@ static bool gmod__test_stage(gecs_World* world, void* user, char* error, size_t 
 static bool gmod__test_config_import(gmod_Modules* modules, gecs_World* world, void* user);
 static bool gmod__test_config_dependency_import(gmod_Modules* modules, gecs_World* world, void* user);
 static bool gmod__test_reentrant_update(gecs_World* world, void* user, char* error, size_t error_size);
-static void* gmod__test_config_alloc(void* data, size_t size);
-static void* gmod__test_config_calloc(void* data, size_t count, size_t size);
-static void* gmod__test_config_realloc(void* data, void* ptr, size_t old_size, size_t size);
-static void gmod__test_config_free(void* data, void* ptr);
 static float gmod__test_core_delta(void* user);
 
 typedef struct gmod__TestContext {
-    galloc_Allocator alloc;
+    galloc_Allocator* alloc;
     gecs_World* world;
     gmod_Modules* modules;
     gmod__TestData data;
@@ -80,7 +71,7 @@ typedef struct gmod__TestContext {
     char config_text[6];
     gmod_ModuleConfigEntry config_values[5];
     gmod_Module configured;
-    gmod__TestConfigFailAlloc allocations;
+    gtest_Allocations allocations;
     float delta;
     gecs_Component host_type;
 } gmod__TestContext;
@@ -140,7 +131,7 @@ GUNIT_TEST(frame_hook_failures,
     })
 
     GUNIT_SECTION("failed update stops dispatch and permits later scratch allocations", {
-        galloc_Allocator temp = glint_temp_allocator(context.world);
+        galloc_Allocator* temp = glint_temp_allocator(context.world);
         void* scratch = galloc_alloc(temp, 64);
         gunit_assert("temporary allocation", scratch != NULL);
 
@@ -596,12 +587,12 @@ GUNIT_TEST(core_module_installs_lua_bindings,
     gtypes_LuaService* lua = gecs_context_get(context.world, GECS_CONTEXT(context.world, gtypes_LuaService));
     gunit_assert("Lua service available", lua != NULL);
     gunit_assert("Lua state available", lua->lua != NULL);
-    gunit_assert("window binding exposes the host delta", luaL_dostring(lua->lua, "assert(window.dt == 0.25)") == 0);
+    gunit_assert("window binding exposes the host delta", gtest_luau_run_chunk(lua->lua, "assert(window.dt == 0.25)"));
     gunit_assert(
         "Vec2 binding constructs a vector",
-        luaL_dostring(lua->lua, "local v = Vec2.new(2, 3); assert(v.x == 2 and v.y == 3)") == 0
+        gtest_luau_run_chunk(lua->lua, "local v = Vec2.new(2, 3); assert(v.x == 2 and v.y == 3)")
     );
-    gunit_assert("Timer binding installed", luaL_dostring(lua->lua, "assert(Timer ~= nil)") == 0);
+    gunit_assert("Timer binding installed", gtest_luau_run_chunk(lua->lua, "assert(Timer ~= nil)"));
 )
 
 GUNIT_TEST(core_unload_removes_owned_contexts,
@@ -638,16 +629,7 @@ GUNIT_TEST(core_unload_preserves_host_services_and_names,
 gunit_main();
 
 static bool gmod__test_create(gmod__TestContext* context, bool fail_allocator) {
-    static const galloc_FunctionTable functions = {
-        .alloc = gmod__test_config_alloc,
-        .calloc = gmod__test_config_calloc,
-        .realloc = gmod__test_config_realloc,
-        .free = gmod__test_config_free
-    };
-    context->allocations.backing = galloc_malloc_allocator();
-    context->alloc = fail_allocator
-        ? (galloc_Allocator) {.data = &context->allocations, .ftable = &functions}
-        : context->allocations.backing;
+    context->alloc = fail_allocator ? gtest_allocator_new(&context->allocations) : galloc_malloc_allocator();
     context->world = gecs_World_new(context->alloc);
     if (!gunit_check("create world", context->world != NULL)) {
         return false;
@@ -667,6 +649,10 @@ static void gmod__test_free(void* user) {
     if (context->world != NULL) {
         gecs_World_free(context->world);
         context->world = NULL;
+    }
+    if (context->alloc != NULL && context->alloc != galloc_malloc_allocator()) {
+        gunit_check("test allocator has no leaks", gtest_allocator_free(context->alloc) == 0);
+        context->alloc = NULL;
     }
 }
 
@@ -799,7 +785,7 @@ static bool gmod__test_binding(gmod__TestContext* context, gmod_Module module, c
     if (!gunit_check("Lua service available", service != NULL && service->lua != NULL)) {
         return false;
     }
-    return gunit_check("binding available", luaL_dostring(service->lua, source) == 0);
+    return gunit_check("binding available", gtest_luau_run_chunk(service->lua, source));
 }
 
 static bool gmod__test_core(gmod__TestContext* context) {
@@ -836,7 +822,7 @@ static void gmod__test_event(gmod__TestData* data, char c) {
 }
 
 static bool gmod__test_import_dependency(gmod_Modules* modules, gecs_World* world, void* user) {
-    galloc_Allocator alloc = glint_allocator(world);
+    galloc_Allocator* alloc = glint_allocator(world);
     gmod__TestData* data = user;
     (void)world;
     return gmod_Modules_import(alloc, modules, *data->dependency);
@@ -940,7 +926,7 @@ static bool gmod__test_config_import(gmod_Modules* modules, gecs_World* world, v
 }
 
 static bool gmod__test_config_dependency_import(gmod_Modules* modules, gecs_World* world, void* user) {
-    galloc_Allocator alloc = glint_allocator(world);
+    galloc_Allocator* alloc = glint_allocator(world);
     (void)world;
     bool fail = *(bool*)user;
     const gmod_ModuleConfig* config = gmod_Modules_config(modules, "parent");
@@ -968,7 +954,7 @@ static bool gmod__test_config_dependency_import(gmod_Modules* modules, gecs_Worl
 static bool gmod__test_reentrant_update(gecs_World* world, void* user, char* error, size_t error_size) {
     (void)error;
     (void)error_size;
-    galloc_Allocator alloc = glint_allocator(world);
+    galloc_Allocator* alloc = glint_allocator(world);
     (void)world;
     gmod__TestReentrantData* data = user;
     data->calls += 1;
@@ -977,61 +963,6 @@ static bool gmod__test_reentrant_update(gecs_World* world, void* user, char* err
     gmod_Modules_update(alloc, data->modules);
     gmod_Modules_frame(alloc, data->modules);
     return true;
-}
-
-static void* gmod__test_config_alloc(void* data, size_t size) {
-    gmod__TestConfigFailAlloc* state = data;
-    state->calls += 1;
-    if (state->calls == state->fail_at) {
-        return NULL;
-    }
-
-    void* ptr = galloc_alloc(state->backing, size);
-    if (ptr != NULL) {
-        state->live += 1;
-    }
-
-    return ptr;
-}
-
-static void* gmod__test_config_calloc(void* data, size_t count, size_t size) {
-    gmod__TestConfigFailAlloc* state = data;
-    state->calls += 1;
-    if (state->calls == state->fail_at) {
-        return NULL;
-    }
-
-    void* ptr = galloc_calloc(state->backing, count, size);
-    if (ptr != NULL) {
-        state->live += 1;
-    }
-
-    return ptr;
-}
-
-static void* gmod__test_config_realloc(void* data, void* ptr, size_t old_size, size_t size) {
-    gmod__TestConfigFailAlloc* state = data;
-    state->calls += 1;
-    if (state->calls == state->fail_at) {
-        return NULL;
-    }
-
-    bool fresh = ptr == NULL;
-    void* result = galloc_realloc(state->backing, ptr, old_size, size);
-    if (result != NULL && fresh) {
-        state->live += 1;
-    }
-
-    return result;
-}
-
-static void gmod__test_config_free(void* data, void* ptr) {
-    gmod__TestConfigFailAlloc* state = data;
-    if (ptr != NULL) {
-        state->live -= 1;
-    }
-
-    galloc_free(state->backing, ptr);
 }
 
 static float gmod__test_core_delta(void* user) {

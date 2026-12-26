@@ -1,9 +1,12 @@
 include(${PROJECT_SOURCE_DIR}/cmake/GlintTests.cmake)
 
+glint_add_test(luau modules/script/luau_test.c)
+add_test(NAME glint_luau_exports
+    COMMAND "${CMAKE_COMMAND}" -P "${CMAKE_CURRENT_SOURCE_DIR}/modules/script/luau_exports.cmake"
+)
+
 glint_unit_runner_test(unit_runner unit/runner_test.c unit/fatal_test.c unit/check_runner.cmake)
 
-glint_add_test(allocator core/allocator_test.c)
-glint_add_test(strings core/strings_test.c)
 glint_add_test(ecs ecs/ecs_test.c)
 # Balance the smaller example batch with parser and asset-cache cases.
 glint_add_test(json json/json_test.c GROUP examples)

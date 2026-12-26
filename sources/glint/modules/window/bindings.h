@@ -17,10 +17,10 @@ extern "C" {
 /// # Errors
 ///
 /// Call under Lua protection to catch allocation errors.
-bool gwindow_bindings_bind(galloc_Allocator alloc, lua_State* lua, gwindow_FrameTimeFn frame_time, void* user);
+bool gwindow_bindings_bind(galloc_Allocator* alloc, lua_State* lua, gwindow_FrameTimeFn frame_time, void* user);
 
 /// Install bindings under Lua protection. On failure, leave the error on the stack.
-bool gwindow_bindings_install(galloc_Allocator alloc, lua_State* lua, gwindow_FrameTimeFn frame_time, void* user);
+bool gwindow_bindings_install(galloc_Allocator* alloc, lua_State* lua, gwindow_FrameTimeFn frame_time, void* user);
 
 #ifdef __cplusplus
 }

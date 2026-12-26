@@ -2,8 +2,8 @@
 #include <glint/modules/script/bindings.h>
 #include <glint/modules/time/time.h>
 
-#include <lauxlib.h>
 #include <lua.h>
+#include <lualib.h>
 
 #include <string.h>
 
@@ -11,7 +11,7 @@
 #define GTIME_BINDINGS_STOPWATCH_META "glint.Stopwatch"
 
 typedef struct gtime_bindings__TimeBindings {
-    galloc_Allocator alloc;
+    galloc_Allocator* alloc;
     gecs_World* world;
     gecs_Component timer;
     gecs_Component stopwatch;
@@ -22,7 +22,7 @@ typedef struct gtime_bindings__TimeBindings {
 typedef struct gtime_bindings__TimeObject {
     gecs_ID entity;
     gecs_World* world;
-    gtime_bindings__TimeBindings* bindings;
+    gtime_bindings__TimeBindings bindings;
 
     union {
         gtime_Timer timer;
@@ -41,7 +41,7 @@ static gtime_bindings__TimeBindings* gtime_bindings__bindings(lua_State* lua);
 static gtime_Timer* gtime_bindings__get_timer(lua_State* lua, gtime_bindings__TimeBindings* ctx, int index);
 static gtime_Stopwatch* gtime_bindings__get_stopwatch(lua_State* lua, gtime_bindings__TimeBindings* ctx, int index);
 static gtime_bindings__TimeObject* gtime_bindings__push_object(
-    galloc_Allocator alloc,
+    galloc_Allocator* alloc,
     lua_State* lua,
     const char* metatable
 );
@@ -69,14 +69,14 @@ static int gtime_bindings__timer_tick(lua_State* lua);
 static int gtime_bindings__stopwatch_tick(lua_State* lua);
 static int gtime_bindings__stopwatch_is_paused(lua_State* lua);
 static void gtime_bindings__set_function(
-    galloc_Allocator alloc,
+    galloc_Allocator* alloc,
     lua_State* lua,
     int context,
     const char* name,
     lua_CFunction function
 );
-static void gtime_bindings__register_timer(galloc_Allocator alloc, lua_State* lua, int context);
-static void gtime_bindings__register_stopwatch(galloc_Allocator alloc, lua_State* lua, int context);
+static void gtime_bindings__register_timer(galloc_Allocator* alloc, lua_State* lua, int context);
+static void gtime_bindings__register_stopwatch(galloc_Allocator* alloc, lua_State* lua, int context);
 
 static int gtime_bindings__lua_timer_reset(lua_State* lua);
 static int gtime_bindings__lua_timer_pause(lua_State* lua);
@@ -92,7 +92,7 @@ bool gtime_bindings_bind(lua_State* lua, gecs_World* world, gtime_FrameTimeFn fr
         return false;
     }
 
-    galloc_Allocator alloc = glint_allocator(world);
+    galloc_Allocator* alloc = glint_allocator(world);
 
     gecs_Component timer = GECS_COMPONENT(world, gtime_Timer);
     gecs_Component stopwatch = GECS_COMPONENT(world, gtime_Stopwatch);
@@ -100,7 +100,7 @@ bool gtime_bindings_bind(lua_State* lua, gecs_World* world, gtime_FrameTimeFn fr
         return false;
     }
 
-    gtime_bindings__TimeBindings* ctx = lua_newuserdatauv(lua, sizeof(*ctx), 0);
+    gtime_bindings__TimeBindings* ctx = lua_newuserdata(lua, sizeof(*ctx));
     *ctx = (gtime_bindings__TimeBindings) {
         .alloc = alloc,
         .world = world,
@@ -119,6 +119,7 @@ bool gtime_bindings_bind(lua_State* lua, gecs_World* world, gtime_FrameTimeFn fr
     lua_setfield(lua, -2, "repeating");
     lua_setglobal(lua, "TimerMode");
     lua_pop(lua, 1);
+
     return true;
 }
 
@@ -128,7 +129,7 @@ bool gtime_bindings_install(lua_State* lua, gecs_World* world, gtime_FrameTimeFn
     }
 
     gtime_bindings__BindArgs args = {.world = world, .frame_time = frame_time, .user = user};
-    lua_pushcfunction(lua, gtime_bindings__install);
+    lua_pushcfunction(lua, gtime_bindings__install, "gtime_bindings__install");
     lua_pushlightuserdata(lua, &args);
     return lua_pcall(lua, 1, 0, 0) == LUA_OK;
 }
@@ -136,7 +137,7 @@ bool gtime_bindings_install(lua_State* lua, gecs_World* world, gtime_FrameTimeFn
 static int gtime_bindings__install(lua_State* lua) {
     gtime_bindings__BindArgs* args = lua_touserdata(lua, 1);
     if (!gtime_bindings_bind(lua, args->world, args->frame_time, args->user)) {
-        return luaL_error(lua, "could not register time components");
+        luaL_error(lua, "could not register time components");
     }
 
     return 0;
@@ -155,7 +156,7 @@ static gtime_Timer* gtime_bindings__get_timer(lua_State* lua, gtime_bindings__Ti
     (void)ctx;
 
     gtime_Timer* timer =
-        gecs_Component_get((gecs_Entity) {.world = object->world, .id = object->entity}, object->bindings->timer);
+        gecs_Component_get((gecs_Entity) {.world = object->world, .id = object->entity}, object->bindings.timer);
     if (timer == NULL) {
         luaL_error(lua, "Timer component no longer exists");
     }
@@ -172,7 +173,7 @@ static gtime_Stopwatch* gtime_bindings__get_stopwatch(lua_State* lua, gtime_bind
     (void)ctx;
 
     gtime_Stopwatch* stopwatch =
-        gecs_Component_get((gecs_Entity) {.world = object->world, .id = object->entity}, object->bindings->stopwatch);
+        gecs_Component_get((gecs_Entity) {.world = object->world, .id = object->entity}, object->bindings.stopwatch);
     if (stopwatch == NULL) {
         luaL_error(lua, "Stopwatch component no longer exists");
     }
@@ -181,19 +182,18 @@ static gtime_Stopwatch* gtime_bindings__get_stopwatch(lua_State* lua, gtime_bind
 }
 
 static gtime_bindings__TimeObject* gtime_bindings__push_object(
-    galloc_Allocator alloc,
+    galloc_Allocator* alloc,
     lua_State* lua,
     const char* metatable
 ) {
     (void)alloc;
-    gtime_bindings__TimeObject* object = lua_newuserdatauv(lua, sizeof(*object), 1);
+    gtime_bindings__TimeObject* object = lua_newuserdata(lua, sizeof(*object));
     memset(object, 0, sizeof(*object));
     // Keep the original binding alive even if a later bind replaces the
     // shared metatable's closures and the global constructor tables.
-    object->bindings = gtime_bindings__bindings(lua);
-    lua_pushvalue(lua, lua_upvalueindex(1));
-    lua_setiuservalue(lua, -2, 1);
-    luaL_setmetatable(lua, metatable);
+    object->bindings = *gtime_bindings__bindings(lua);
+    luaL_getmetatable(lua, metatable);
+    lua_setmetatable(lua, -2);
     return object;
 }
 
@@ -243,14 +243,14 @@ static int gtime_bindings__timer_set(lua_State* lua) {
     gtime_bindings__TimeBindings* ctx = gtime_bindings__bindings(lua);
     gecs_ID entity = gtime_bindings__check_entity(lua, ctx, 1);
     gtime_Timer value;
-    if (luaL_testudata(lua, 2, GTIME_BINDINGS_TIMER_META) != NULL) {
+    if (lua_type(lua, 2) == LUA_TUSERDATA) {
         value = *gtime_bindings__get_timer(lua, ctx, 2);
     } else {
         value = gtime_Timer_new((float)luaL_checknumber(lua, 2), gtime_bindings__check_mode(lua, 3));
     }
 
     if (gecs_Component_set((gecs_Entity) {.world = ctx->world, .id = entity}, ctx->timer, &value) == NULL) {
-        return luaL_error(lua, "could not allocate Timer component");
+        luaL_error(lua, "could not allocate Timer component");
     }
 
     gtime_bindings__TimeObject* object = gtime_bindings__push_object(ctx->alloc, lua, GTIME_BINDINGS_TIMER_META);
@@ -268,7 +268,7 @@ static int gtime_bindings__stopwatch_set(lua_State* lua) {
     }
 
     if (gecs_Component_set((gecs_Entity) {.world = ctx->world, .id = entity}, ctx->stopwatch, &value) == NULL) {
-        return luaL_error(lua, "could not allocate Stopwatch component");
+        luaL_error(lua, "could not allocate Stopwatch component");
     }
 
     gtime_bindings__TimeObject* object = gtime_bindings__push_object(ctx->alloc, lua, GTIME_BINDINGS_STOPWATCH_META);
@@ -282,7 +282,7 @@ static int gtime_bindings__component_get(lua_State* lua, bool timer) {
     gecs_ID entity = gtime_bindings__check_entity(lua, ctx, 1);
     gecs_Component component = timer ? ctx->timer : ctx->stopwatch;
     if (gecs_Component_get((gecs_Entity) {.world = ctx->world, .id = entity}, component) == NULL) {
-        return luaL_error(lua, "%s component does not exist", timer ? "Timer" : "Stopwatch");
+        luaL_error(lua, "%s component does not exist", timer ? "Timer" : "Stopwatch");
     }
 
     gtime_bindings__TimeObject* object =
@@ -371,7 +371,7 @@ static int gtime_bindings__timer_newindex(lua_State* lua) {
     } else if (strcmp(key, "elapsed") == 0) {
         timer->stopwatch.elapsed = (float)luaL_checknumber(lua, 3);
     } else {
-        return luaL_error(lua, "Timer field '%s' is read-only or unknown", key);
+        luaL_error(lua, "Timer field '%s' is read-only or unknown", key);
     }
 
     return 0;
@@ -394,7 +394,7 @@ static int gtime_bindings__stopwatch_newindex(lua_State* lua) {
     gtime_Stopwatch* stopwatch = gtime_bindings__get_stopwatch(lua, gtime_bindings__bindings(lua), 1);
     const char* key = luaL_checkstring(lua, 2);
     if (strcmp(key, "elapsed") != 0) {
-        return luaL_error(lua, "unknown Stopwatch field '%s'", key);
+        luaL_error(lua, "unknown Stopwatch field '%s'", key);
     }
 
     stopwatch->elapsed = (float)luaL_checknumber(lua, 3);
@@ -403,7 +403,7 @@ static int gtime_bindings__stopwatch_newindex(lua_State* lua) {
 
 static int gtime_bindings__timer_tick(lua_State* lua) {
     gtime_bindings__TimeObject* object = luaL_checkudata(lua, 1, GTIME_BINDINGS_TIMER_META);
-    gtime_bindings__TimeBindings* ctx = object->bindings;
+    gtime_bindings__TimeBindings* ctx = &object->bindings;
     gtime_Timer* timer = gtime_bindings__get_timer(lua, ctx, 1);
     gtime_Timer_tick(timer, gtime_bindings__delta_time(lua, ctx));
     lua_settop(lua, 1);
@@ -412,7 +412,7 @@ static int gtime_bindings__timer_tick(lua_State* lua) {
 
 static int gtime_bindings__stopwatch_tick(lua_State* lua) {
     gtime_bindings__TimeObject* object = luaL_checkudata(lua, 1, GTIME_BINDINGS_STOPWATCH_META);
-    gtime_bindings__TimeBindings* ctx = object->bindings;
+    gtime_bindings__TimeBindings* ctx = &object->bindings;
     gtime_Stopwatch* stopwatch = gtime_bindings__get_stopwatch(lua, ctx, 1);
     gtime_Stopwatch_tick(stopwatch, gtime_bindings__delta_time(lua, ctx));
     lua_settop(lua, 1);
@@ -425,7 +425,7 @@ static int gtime_bindings__stopwatch_is_paused(lua_State* lua) {
 }
 
 static void gtime_bindings__set_function(
-    galloc_Allocator alloc,
+    galloc_Allocator* alloc,
     lua_State* lua,
     int context,
     const char* name,
@@ -433,11 +433,11 @@ static void gtime_bindings__set_function(
 ) {
     (void)alloc;
     lua_pushvalue(lua, context);
-    lua_pushcclosure(lua, function, 1);
+    lua_pushcclosure(lua, function, name, 1);
     lua_setfield(lua, -2, name);
 }
 
-static void gtime_bindings__register_timer(galloc_Allocator alloc, lua_State* lua, int context) {
+static void gtime_bindings__register_timer(galloc_Allocator* alloc, lua_State* lua, int context) {
     luaL_newmetatable(lua, GTIME_BINDINGS_TIMER_META);
     gtime_bindings__set_function(alloc, lua, context, "__index", gtime_bindings__timer_index);
     gtime_bindings__set_function(alloc, lua, context, "__newindex", gtime_bindings__timer_newindex);
@@ -457,7 +457,7 @@ static void gtime_bindings__register_timer(galloc_Allocator alloc, lua_State* lu
     lua_setglobal(lua, "Timer");
 }
 
-static void gtime_bindings__register_stopwatch(galloc_Allocator alloc, lua_State* lua, int context) {
+static void gtime_bindings__register_stopwatch(galloc_Allocator* alloc, lua_State* lua, int context) {
     luaL_newmetatable(lua, GTIME_BINDINGS_STOPWATCH_META);
     gtime_bindings__set_function(alloc, lua, context, "__index", gtime_bindings__stopwatch_index);
     gtime_bindings__set_function(alloc, lua, context, "__newindex", gtime_bindings__stopwatch_newindex);

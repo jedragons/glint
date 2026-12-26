@@ -16,13 +16,13 @@ static void gjson__json_space(gjson__Parser* p);
 static bool gjson__json_hex4(gjson__Parser* p, uint32_t* out);
 static bool gjson__json_utf8(gjson__Parser* p, char* s, size_t* n, uint8_t c);
 static void gjson__json_encode(char* s, size_t* n, uint32_t cp);
-static char* gjson__json_string(galloc_Allocator alloc, gjson__Parser* p, size_t* length);
+static char* gjson__json_string(galloc_Allocator* alloc, gjson__Parser* p, size_t* length);
 static bool gjson__json_digit(gjson__Parser* p);
-static bool gjson__json_number(galloc_Allocator alloc, gjson__Parser* p, double* out);
-static gjson_Value* gjson__json_value(galloc_Allocator alloc, gjson__Parser* p, uint32_t depth);
+static bool gjson__json_number(galloc_Allocator* alloc, gjson__Parser* p, double* out);
+static gjson_Value* gjson__json_value(galloc_Allocator* alloc, gjson__Parser* p, uint32_t depth);
 static bool gjson__json_literal(gjson__Parser* p, const char* literal, size_t length);
 
-void gjson_Value_free(galloc_Allocator alloc, gjson_Value* v) {
+void gjson_Value_free(galloc_Allocator* alloc, gjson_Value* v) {
     while (v != NULL) {
         gjson_Value* next = v->next;
         galloc_free(alloc, v->key);
@@ -39,7 +39,7 @@ void gjson_Value_free(galloc_Allocator alloc, gjson_Value* v) {
     }
 }
 
-gjson_Value* gjson_parse(galloc_Allocator alloc, const char* input, size_t length, size_t* error_offset) {
+gjson_Value* gjson_parse(galloc_Allocator* alloc, const char* input, size_t length, size_t* error_offset) {
     if (error_offset != NULL) {
         *error_offset = 0;
     }
@@ -204,7 +204,7 @@ static void gjson__json_encode(char* s, size_t* n, uint32_t cp) {
     }
 }
 
-static char* gjson__json_string(galloc_Allocator alloc, gjson__Parser* p, size_t* length) {
+static char* gjson__json_string(galloc_Allocator* alloc, gjson__Parser* p, size_t* length) {
     bool has_opening_quote = p->pos < p->length && p->input[p->pos++] == '"';
     if (!has_opening_quote) {
         return NULL;
@@ -326,7 +326,7 @@ static bool gjson__json_digit(gjson__Parser* p) {
     return p->pos < p->length && p->input[p->pos] >= '0' && p->input[p->pos] <= '9';
 }
 
-static bool gjson__json_number(galloc_Allocator alloc, gjson__Parser* p, double* out) {
+static bool gjson__json_number(galloc_Allocator* alloc, gjson__Parser* p, double* out) {
     size_t start = p->pos;
     if (p->input[p->pos] == '-') {
         p->pos += 1;
@@ -410,7 +410,7 @@ static bool gjson__json_number(galloc_Allocator alloc, gjson__Parser* p, double*
     return true;
 }
 
-static gjson_Value* gjson__json_value(galloc_Allocator alloc, gjson__Parser* p, uint32_t depth) {
+static gjson_Value* gjson__json_value(galloc_Allocator* alloc, gjson__Parser* p, uint32_t depth) {
     gjson__json_space(p);
     bool too_deep = depth > 128;
     bool no_input = p->pos >= p->length;

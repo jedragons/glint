@@ -47,9 +47,9 @@ typedef struct gdim2_atlas_AnimationPlayer {
 /// # Errors
 ///
 /// Returns false and zeroes the output on failure.
-bool gdim2_atlas_parse(galloc_Allocator alloc, const char* json, size_t length, gdim2_atlas_Atlas* out);
+bool gdim2_atlas_parse(galloc_Allocator* alloc, const char* json, size_t length, gdim2_atlas_Atlas* out);
 
-void gdim2_atlas_destroy(galloc_Allocator alloc, gdim2_atlas_Atlas* atlas);
+void gdim2_atlas_destroy(galloc_Allocator* alloc, gdim2_atlas_Atlas* atlas);
 
 const gdim2_atlas_Frame* gdim2_atlas_frame(const gdim2_atlas_Atlas* atlas, const char* name);
 

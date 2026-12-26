@@ -110,7 +110,7 @@ typedef const gmod_Module* (*gmod_DescriptorFn)(void);
 /// The world must outlive the manager. Use its allocator for manager operations.
 gmod_Modules* gmod_Modules_new(gecs_World* world);
 
-bool gmod_Modules_free(galloc_Allocator alloc, gmod_Modules* modules);
+bool gmod_Modules_free(galloc_Allocator* alloc, gmod_Modules* modules);
 
 /// Import a module and its dependencies once per name.
 ///
@@ -123,7 +123,7 @@ bool gmod_Modules_free(galloc_Allocator alloc, gmod_Modules* modules);
 ///
 /// Rejects cycles and imports during lifecycle hooks. Successfully imported
 /// dependencies remain available if a later import fails.
-bool gmod_Modules_import(galloc_Allocator alloc, gmod_Modules* modules, gmod_Module module);
+bool gmod_Modules_import(galloc_Allocator* alloc, gmod_Modules* modules, gmod_Module module);
 
 /// Look up a module's configuration; NULL if the module is absent.
 ///
@@ -142,57 +142,62 @@ const gmod_ModuleConfigEntry* gmod_ModuleConfig_get(const gmod_ModuleConfig* con
 ///
 /// On failure, rolls back loaded modules and retains the diagnostic in
 /// `gmod_Modules_error`. A failing load hook must clean up its own resources.
-bool gmod_Modules_load(galloc_Allocator alloc, gmod_Modules* modules);
+bool gmod_Modules_load(galloc_Allocator* alloc, gmod_Modules* modules);
 
 /// Check unload vetoes without unloading anything.
 ///
 /// # Errors
 ///
 /// Returns false during callbacks or when a module vetoes unloading.
-bool gmod_Modules_can_unload(galloc_Allocator alloc, gmod_Modules* modules);
+bool gmod_Modules_can_unload(galloc_Allocator* alloc, gmod_Modules* modules);
 
-bool gmod_Modules_unload(galloc_Allocator alloc, gmod_Modules* modules);
+bool gmod_Modules_unload(galloc_Allocator* alloc, gmod_Modules* modules);
 
 /// Clear entities, freeze the world, then unload modules in reverse order.
 /// Contexts remain available until world destruction; the world cannot be reused.
-bool gmod_Modules_shutdown(galloc_Allocator alloc, gmod_Modules* modules);
+bool gmod_Modules_shutdown(galloc_Allocator* alloc, gmod_Modules* modules);
 
 /// Queue an import for `gmod_Modules_load_pending`. Call outside lifecycle hooks.
-bool gmod_Modules_import_active(galloc_Allocator alloc, gmod_Modules* modules, gmod_Module module);
+bool gmod_Modules_import_active(galloc_Allocator* alloc, gmod_Modules* modules, gmod_Module module);
 
 /// Load queued modules while keeping existing modules active.
 ///
 /// # Errors
 ///
 /// A failed load rolls back only the newly loaded modules.
-bool gmod_Modules_load_pending(galloc_Allocator alloc, gmod_Modules* modules);
+bool gmod_Modules_load_pending(galloc_Allocator* alloc, gmod_Modules* modules);
 
 /// Unload everything except `name`. Its dependencies must remain loaded too.
-bool gmod_Modules_unload_except(galloc_Allocator alloc, gmod_Modules* modules, const char* name);
+bool gmod_Modules_unload_except(galloc_Allocator* alloc, gmod_Modules* modules, const char* name);
 
 /// Retained modules must have all their dependencies retained too.
 bool gmod_Modules_unload_except_many(
-    galloc_Allocator alloc,
+    galloc_Allocator* alloc,
     gmod_Modules* modules,
     const char* const* names,
     size_t count
 );
 
-bool gmod_Modules_unload_except_two(galloc_Allocator alloc, gmod_Modules* modules, const char* name, const char* other);
+bool gmod_Modules_unload_except_two(
+    galloc_Allocator* alloc,
+    gmod_Modules* modules,
+    const char* name,
+    const char* other
+);
 
 /// Run update hooks until one fails.
 ///
 /// # Errors
 ///
 /// Returns false on hook failure or invalid manager state. See `gmod_Modules_error`.
-bool gmod_Modules_update(galloc_Allocator alloc, gmod_Modules* modules);
+bool gmod_Modules_update(galloc_Allocator* alloc, gmod_Modules* modules);
 
 /// Run render hooks until one fails. Uses the same error contract as update.
-bool gmod_Modules_render(galloc_Allocator alloc, gmod_Modules* modules);
+bool gmod_Modules_render(galloc_Allocator* alloc, gmod_Modules* modules);
 
 /// Update, render, then reset temporary memory, including on failure.
 /// A failed update skips rendering.
-bool gmod_Modules_frame(galloc_Allocator alloc, gmod_Modules* modules);
+bool gmod_Modules_frame(galloc_Allocator* alloc, gmod_Modules* modules);
 
 /// Last load/update/render error; empty after success.
 ///

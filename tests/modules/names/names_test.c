@@ -4,7 +4,7 @@
 #include <string.h>
 
 typedef struct gname__TestContext {
-    galloc_Allocator alloc;
+    galloc_Allocator* alloc;
     gecs_World* world;
     gecs_Entity first;
     gecs_Entity second;

@@ -3,7 +3,7 @@
 #include <stdint.h>
 #include <string.h>
 
-char* gdim2__asset_texture_path(galloc_Allocator alloc, const char* path) {
+char* gdim2__asset_texture_path(galloc_Allocator* alloc, const char* path) {
     size_t length = strlen(path);
     const char* slash = strrchr(path, '/');
     const char* dot = strrchr(path, '.');
@@ -23,7 +23,7 @@ char* gdim2__asset_texture_path(galloc_Allocator alloc, const char* path) {
     return result;
 }
 
-bool gdim2__asset_read(galloc_Allocator alloc, gvfs_Vfs* vfs, const char* path, gdim2_atlas_Atlas* atlas) {
+bool gdim2__asset_read(galloc_Allocator* alloc, gvfs_Vfs* vfs, const char* path, gdim2_atlas_Atlas* atlas) {
     size_t size = 0;
     char* json = gvfs_read(alloc, vfs, path, &size);
     if (json == NULL) {

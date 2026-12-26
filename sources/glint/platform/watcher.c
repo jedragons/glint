@@ -39,11 +39,11 @@ struct gwatch_Watcher {
 static gwatch__FileState gwatch__file_watcher_read_state(const gwatch__WatchedFile* file);
 static bool gwatch__file_watcher_state_changed(gwatch__FileState a, gwatch__FileState b);
 
-gwatch_Watcher* gwatch_create(galloc_Allocator alloc) {
+gwatch_Watcher* gwatch_create(galloc_Allocator* alloc) {
     return galloc_calloc(alloc, 1, sizeof(gwatch_Watcher));
 }
 
-void gwatch_destroy(galloc_Allocator alloc, gwatch_Watcher* watcher) {
+void gwatch_destroy(galloc_Allocator* alloc, gwatch_Watcher* watcher) {
     if (watcher == NULL) {
         return;
     }
@@ -59,7 +59,7 @@ void gwatch_destroy(galloc_Allocator alloc, gwatch_Watcher* watcher) {
     galloc_free(alloc, watcher);
 }
 
-bool gwatch_add(galloc_Allocator alloc, gwatch_Watcher* watcher, const char* path) {
+bool gwatch_add(galloc_Allocator* alloc, gwatch_Watcher* watcher, const char* path) {
     if (watcher == NULL || path == NULL) {
         return false;
     }
@@ -106,8 +106,7 @@ bool gwatch_add(galloc_Allocator alloc, gwatch_Watcher* watcher, const char* pat
         size_t capacity = watcher->capacity != 0 ? watcher->capacity * 2 : 8;
         gwatch__WatchedFile* files = NULL;
         if (capacity >= watcher->capacity && capacity <= SIZE_MAX / sizeof(*files)) {
-            files =
-                galloc_realloc(alloc, watcher->files, watcher->capacity * sizeof(*files), capacity * sizeof(*files));
+            files = galloc_realloc(alloc, watcher->files, capacity * sizeof(*files));
         }
 
         if (files == NULL) {

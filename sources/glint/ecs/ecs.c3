@@ -1,0 +1,865 @@
+module glint::ecs;
+import std::collections::list;
+import std::core::mem, std::core::mem::alloc;
+
+<*
+ A world-local entity ID. The high 32 bits hold the generation and the low 32 bits hold the slot index.
+ Zero is reserved for invalid handles.
+*>
+typedef Id = ulong;
+
+<*
+ One-based index into a world's component or context registry. The two registries assign IDs independently.
+*>
+typedef Component = uint;
+
+<*
+ Release resources owned by one value before replacement or removal. The ECS owns the storage at value.
+*>
+alias DestroyFn = fn void(void* value);
+
+<*
+ Called while the entity and its components are still accessible, before component destructors run.
+*>
+alias EntityPredestroyFn = fn void(Entity entity, void* user);
+
+<*
+ Owns entity slots, component pools, singleton contexts and a resettable frame allocator.
+ Create the world with new_world and keep it at a stable address until free.
+*>
+struct World
+{
+    Allocator allocator;
+    DynamicArenaAllocator temp_allocator;
+    Allocator temp_handle;
+
+    List{Slot} slots;
+    List{Pool} pools;
+    List{Context} contexts;
+
+    uint free_head;
+
+    bool frozen;
+    bool clearing;
+
+    sz destroying;
+    EntityPredestroyFn predestroy;
+    void* predestroy_user;
+}
+
+<*
+ A borrowed world pointer and a generation-checked ID. The world must outlive every use of this handle.
+*>
+struct Entity
+{
+    World* world;
+    Id id;
+}
+
+<*
+ Create an empty world with slot zero reserved. Release it with World.free.
+
+ @param allocator : "The backing allocator must remain usable until the world is freed."
+ @return "An owned world, or null if the world or its initial slots could not be allocated."
+ @require allocator != null : "Pass a pointer to an allocator handle."
+ @require *allocator != null : "Initialize the backing allocator before creating a world."
+*>
+fn World* new_world(Allocator* allocator) @export("gecs_World_new")
+{
+    World* w = alloc::new_try(*allocator, World) ?? null;
+    if (!w) return null;
+
+    w.allocator = *allocator;
+    w.temp_allocator.init(w.allocator, 4096);
+    w.temp_handle = &w.temp_allocator;
+    w.slots.init(w.allocator, 0);
+    w.pools.init(w.allocator, 0);
+    w.contexts.init(w.allocator, 0);
+
+    // Keep slot zero invalid, including after the first clear.
+    if (!try_push{Slot}(&w.slots, {}))
+    {
+        alloc::free(w.allocator, w);
+        return null;
+    }
+    return w;
+}
+
+<*
+ Borrow the world's persistent allocator handle. The handle expires when the world is freed.
+
+ @require self != null : "A world is required to borrow its allocator."
+ @require self.allocator != null : "The world has no backing allocator."
+*>
+fn Allocator* World.mem(World* self) @export("glint_allocator")
+{
+    return &self.allocator;
+}
+
+<*
+ Borrow the frame allocator. Its handle survives resets, but its allocations expire at reset or world teardown.
+
+ @require self != null : "A world is required to borrow its frame allocator."
+ @require self.temp_handle != null : "The frame allocator has not been initialized."
+*>
+fn Allocator* World.tmem(World* self) @export("glint_temp_allocator")
+{
+    return &self.temp_handle;
+}
+
+<*
+ Invalidate all outstanding frame allocations and make their storage available for reuse.
+
+ @require self != null : "A world is required to reset frame storage."
+ @require self.temp_handle != null : "Initialize the frame allocator before resetting it."
+*>
+fn void World.reset_tmem(World* self) @export("gecs_World_reset_temp")
+{
+    self.temp_allocator.reset();
+}
+
+<*
+ Destroy entities first, then remove all context values outside the retained set.
+ Registrations survive. Recursive clears during teardown have no effect.
+
+ @param contexts : "An array of count context IDs to retain, or null for an empty set."
+ @require self != null : "A world is required for staged shutdown."
+ @require count == 0 || contexts != null : "A nonempty retention list requires a context array."
+*>
+fn void World.clear_except_many(World* self, Component* contexts, usz count) @export("gecs_World_clear_except_many")
+{
+    if (self.clearing || self.destroying > 0 || (count && !contexts))
+    {
+        return;
+    }
+
+    self.clear_entities();
+
+    self.clearing = true;
+    defer self.clearing = false;
+    for (sz i = 0; i < self.contexts.len(); i++)
+    {
+        bool retained = false;
+        Component comp = (Component)(i + 1);
+
+        for (usz j = 0; j < count; j++)
+        {
+            if (comp == contexts[j])
+            {
+                retained = true;
+                break;
+            }
+        }
+
+        if (!retained)
+        {
+            self.remove_context(comp);
+        }
+    }
+}
+
+<*
+ Destroy entities and remove all context values except the selected singleton.
+
+ @require self != null : "A world is required for staged shutdown."
+*>
+fn void World.clear_except(World* self, Component context) @export("gecs_World_clear_except")
+{
+    self.clear_except_many(&context, 1);
+}
+
+<*
+ Destroy every live entity while keeping all context values available to callbacks.
+ Calls during clearing or entity destruction have no effect.
+
+ @require self != null : "A world is required to clear entities."
+ @require self.slots.len() > 0 : "The world must reserve slot zero."
+*>
+fn void World.clear_entities(World* self) @export("gecs_World_clear_entities")
+{
+    if (self.clearing || self.destroying > 0)
+    {
+        return;
+    }
+
+    self.clearing = true;
+    defer self.clearing = false;
+    for (sz i = 1; i < self.slots.len(); i++)
+    {
+        if (self.slots[i].alive)
+        {
+            Id id = make_entity((uint)i, self.slots[i].generation);
+            Entity entity = { .id = id, .world = self };
+            entity.destroy();
+        }
+    }
+}
+
+<*
+ Destroy entities and context values, retaining registered types and the world's frozen state.
+
+ @require self != null : "A world is required to clear its contents."
+*>
+fn void World.clear(World* self) @export("gecs_World_clear")
+{
+    self.clear_except_many(null, 0);
+}
+
+<*
+ Permanently prevent spawning, new registrations and value writes.
+ Reads, compatible registrations, removals and teardown remain available.
+
+ @require self != null : "A world is required to freeze the registry."
+ @ensure self.frozen : "The world must stay frozen."
+*>
+fn void World.freeze(World* self) @export("gecs_World_freeze")
+{
+    self.frozen = true;
+}
+
+<*
+ Destroy all values and release the world, including its frame storage and allocator handles.
+ Passing null or calling free during a clear or entity destruction has no effect.
+
+ @require self == null || self.allocator != null : "A world must retain its backing allocator until teardown."
+*>
+fn void World.free(World* self) @export("gecs_World_free")
+{
+    if (self == null)
+    {
+        return;
+    }
+
+    if (self.clearing || self.destroying > 0)
+    {
+        return;
+    }
+
+    Allocator allocator = self.allocator;
+    self.clear();
+
+    foreach (&pool : self.pools)
+    {
+        alloc::free(allocator, pool.name);
+        alloc::free(allocator, pool.sparse.ptr);
+        alloc::free(allocator, pool.entities.ptr);
+        alloc::free(allocator, pool.data.ptr);
+    }
+    foreach (&context : self.contexts)
+    {
+        alloc::free(allocator, context.name);
+    }
+
+    self.pools.free();
+    self.contexts.free();
+    self.slots.free();
+    self.temp_allocator.free();
+    alloc::free(allocator, self);
+}
+
+<*
+ Reuse a free slot or allocate a new one. Recycled slots carry a new generation.
+
+ @return "A live entity, or a zero handle if frozen, clearing, out of slots or out of memory."
+ @require self != null : "A world is required to spawn an entity."
+ @require self.slots.len() > 0 : "The world must reserve slot zero."
+ @require self.free_head < (usz)self.slots.len() : "The free list points outside the slot array."
+ @require !self.slots[(sz)self.free_head].alive : "A live entity cannot be on the free list."
+ @ensure return.id == (Id)0 || return.alive() : "A successful spawn must return a live entity."
+*>
+fn Entity World.spawn(World* self) @export("gecs_spawn")
+{
+    if (self.frozen || self.clearing)
+    {
+        return {};
+    }
+
+    uint index = self.free_head;
+    if (index)
+    {
+        self.free_head = self.slots[(sz)index].next;
+    }
+    else
+    {
+        if ((usz)self.slots.len() >= uint::max) return {};
+        index = (uint)self.slots.len();
+        if (!try_push{Slot}(&self.slots, { .generation = 1 })) return {};
+    }
+
+    Slot* slot = &self.slots[(sz)index];
+    slot.alive = true;
+    return { self, make_entity(index, slot.generation) };
+}
+
+<*
+ Tracks a slot's generation and lifetime. A reusable dead slot links to the next free slot through next.
+ The destroying flag prevents recursive destruction of the same entity.
+*>
+struct Slot @private
+{
+    uint generation;
+    uint next;
+    bool alive;
+    bool destroying;
+}
+
+<*
+ Stores one registered component type. Each live dense row pairs an entity ID with size bytes of data.
+ For a live row i, sparse[entities[i].index()] equals i + 1. Zero marks an absent component.
+*>
+struct Pool @private
+{
+    ZString name;
+    sz size;
+    DestroyFn destroy;
+
+    // Slot to dense index plus one. Zero means absent.
+    uint[] sparse;
+    // These slices span capacity. Only the first count rows are live.
+    Id[] entities;
+    char[] data;
+
+    sz count;
+}
+
+<*
+ A registered singleton type. The world owns the name even when the value has been removed.
+*>
+struct Context @private
+{
+    ZString name;
+    sz size;
+    DestroyFn destroy;
+    void* value;
+}
+
+<*
+ Pack a slot and its generation into a world-local ID.
+
+ @require index != 0 : "Slot zero is reserved for invalid entities."
+ @require generation != 0 : "A slot with a wrapped generation must never be reused."
+*>
+fn Id make_entity(uint index, uint generation) @private
+{
+    return (Id)(((ulong)generation << 32) | index);
+}
+
+<*
+ Extract the slot index without checking whether the entity is alive.
+*>
+fn uint Id.index(self) => (uint)self;
+
+<*
+ Extract the generation used to reject handles from earlier uses of the same slot.
+*>
+fn uint Id.generation(self) => (uint)((ulong)self >> 32);
+
+<*
+ Check the world, slot and generation. Empty handles and stale IDs return false.
+ An entity remains live while its pre-destroy observer runs.
+*>
+fn bool Entity.alive(self) @export("gecs_Entity_alive")
+{
+    uint index = self.id.index();
+    if (!self.world || !index || index >= (usz)self.world.slots.len()) return false;
+    Slot* slot = &self.world.slots[(sz)index];
+    return slot.alive && slot.generation == self.id.generation();
+}
+
+<*
+ Install the world's single pre-destroy observer. Keep user data alive until the observer is removed.
+
+ @return "False if the callback is null or an observer is already registered."
+ @require self != null : "A world is required to install an observer."
+ @ensure !return || self.predestroy == callback : "A successful registration must install the supplied callback."
+*>
+fn bool World.observe_destroy(&self, EntityPredestroyFn callback, void* user) @export("gecs_World_observe_destroy")
+{
+    if (!callback || self.predestroy) return false;
+    self.predestroy = callback;
+    self.predestroy_user = user;
+    return true;
+}
+
+<*
+ Remove the observer only if both its callback and user pointer match.
+
+ @require self != null : "A world is required to remove an observer."
+*>
+fn void World.unobserve_destroy(&self, EntityPredestroyFn callback, void* user) @export("gecs_World_unobserve_destroy")
+{
+    if (self.predestroy == callback && self.predestroy_user == user)
+    {
+        self.predestroy = null;
+        self.predestroy_user = null;
+    }
+}
+
+<*
+ Notify the observer, remove components and invalidate the handle before recycling its slot.
+ Stale handles and recursive calls for the same entity have no effect.
+*>
+fn void Entity.destroy(self) @export("gecs_Entity_destroy")
+{
+    World* w = self.world;
+    uint index = self.id.index();
+    if (!self.alive() || w.slots[(sz)index].destroying) return;
+
+    w.slots[(sz)index].destroying = true;
+    w.destroying++;
+    if (w.predestroy) w.predestroy(self, w.predestroy_user);
+    for (sz i = 0; i < w.pools.len(); i++)
+    {
+        self.remove((Component)(i + 1));
+    }
+
+    // Callbacks can spawn entities and relocate the slot array.
+    Slot* slot = &w.slots[(sz)index];
+    slot.alive = false;
+    slot.destroying = false;
+    w.destroying--;
+
+    // Retire the slot permanently if its generation wraps.
+    slot.generation++;
+    if (slot.generation)
+    {
+        slot.next = w.free_head;
+        w.free_head = index;
+    }
+}
+
+<*
+ Look up a component by name, including in a frozen world. Return zero if it is absent.
+
+ @require self != null : "A world is required for component lookup."
+ @require name != null : "Pass a null-terminated component name."
+*>
+fn Component World.find_component(&self, ZString name) @export("gecs_Component_find")
+{
+    return find_type{Pool}(&self.pools, name);
+}
+
+<*
+ Register a component type by copying its name. Repeated registrations must match the size and destructor.
+
+ @param size : "Number of bytes in one component value."
+ @param destroy : "Optional callback that releases resources held by each stored value."
+ @return "The component ID, or zero if registration fails. Existing types still resolve after freezing."
+ @require self != null : "A world is required to register a component."
+ @require name != null : "Pass a null-terminated component name."
+*>
+fn Component World.register_component(&self, ZString name, usz size, DestroyFn destroy) @export("gecs_Component_register")
+{
+    return register_type{Pool}(&self.pools, self.frozen, name, size, destroy);
+}
+
+<*
+ Borrow a component until removal, pool relocation or world teardown.
+ Return null for a stale handle, unknown component or absent value.
+*>
+fn void* Entity.get(self, Component component) @export("gecs_Component_get")
+{
+    if (!self.alive()) return null;
+    Pool* pool = self.world.pool(component);
+    if (!pool) return null;
+    uint pos = pool.position(self.id.index());
+    return pos ? pool.at((sz)pos - 1) : null;
+}
+
+<*
+ Insert or replace a component. Self-assignment leaves the value intact.
+ An allocation failure preserves any existing value.
+
+ @param value : "A full component to copy, including from the same pool, or null to zero-initialize."
+ @return "The stored value, or null for a stale handle, unknown type, frozen world or allocation failure."
+ @ensure return == null || return == self.get(component) : "The stored component must be reachable by its owner."
+*>
+fn void* Entity.set(self, Component component, void* value) @export("gecs_Component_set")
+{
+    if (!self.alive() || self.world.frozen) return null;
+    Pool* pool = self.world.pool(component);
+    if (!pool) return null;
+
+    Allocator allocator = self.world.allocator;
+    uint index = self.id.index();
+    uint pos = pool.position(index);
+    if (pos) return pool.replace(allocator, (sz)pos - 1, value);
+
+    if (!pool.ensure_slot(allocator, index)) return null;
+    return pool.append(allocator, self.id, value);
+}
+
+<*
+ Destroy the component and fill its row with the last live row. This can change iteration order.
+
+ @return "False if the handle is stale or the entity has no such component."
+ @ensure !return || self.get(component) == null : "A removed component must no longer be reachable."
+*>
+fn bool Entity.remove(self, Component component) @export("gecs_Component_remove")
+{
+    if (!self.alive()) return false;
+    Pool* pool = self.world.pool(component);
+    if (!pool) return false;
+
+    uint index = self.id.index();
+    uint pos = pool.position(index);
+    if (!pos) return false;
+
+    sz row = (sz)pos - 1;
+    sz last = --pool.count;
+    if (pool.destroy)
+    {
+        pool.destroy(pool.at(row));
+        // A destructor can register a new type and relocate the registry.
+        pool = self.world.pool(component);
+    }
+    if (row != last)
+    {
+        mem::copy(pool.at(row), pool.at(last), pool.size);
+        Id moved = pool.entities[last];
+        pool.entities[row] = moved;
+        pool.sparse[moved.index()] = pos;
+    }
+    pool.sparse[index] = 0;
+    return true;
+}
+
+<*
+ Count the live rows of a component pool. An unknown type has zero rows.
+
+ @require self != null : "A world is required to count components."
+*>
+fn usz World.component_count(&self, Component component) @export("gecs_Component_count")
+{
+    Pool* pool = self.pool(component);
+    return pool ? (usz)pool.count : 0;
+}
+
+<*
+ Get the owner of a zero-based dense row. Removal can change which entity occupies a row.
+
+ @return "A world-bound entity, or a zero handle for an unknown type or out-of-range row."
+ @require self != null : "A world is required to enumerate a component pool."
+*>
+fn Entity World.component_entity(&self, Component component, usz row) @export("gecs_Component_entity")
+{
+    Pool* pool = self.pool(component);
+    if (!pool || row >= (usz)pool.count) return {};
+    return { self, pool.entities[row] };
+}
+
+<*
+ Look up a context type by name even if it has no stored value. Return zero if unregistered.
+
+ @require self != null : "A world is required for context lookup."
+ @require name != null : "Pass a null-terminated context name."
+*>
+fn Component World.find_context(&self, ZString name) @export("gecs_context_find")
+{
+    return find_type{Context}(&self.contexts, name);
+}
+
+<*
+ Register a singleton independently of entity components. The registry owns a copy of the name.
+ Repeated registrations must match the size and destructor.
+
+ @return "The context ID, or zero if registration fails. Existing types still resolve after freezing."
+ @require self != null : "A world is required to register a context."
+ @require name != null : "Pass a null-terminated context name."
+*>
+fn Component World.register_context(&self, ZString name, usz size, DestroyFn destroy) @export("gecs_context_register")
+{
+    return register_type{Context}(&self.contexts, self.frozen, name, size, destroy);
+}
+
+<*
+ Store a singleton, copying the input before destroying any previous value.
+ Self-assignment and allocation failure preserve the original value.
+
+ @param value : "A complete context value to copy, or null to zero-initialize."
+ @return "The stored value, or null for an unknown type, frozen world or allocation failure."
+ @require self != null : "A world is required to store a context."
+ @ensure return == null || return == self.get_context(id) : "The context must expose the stored value."
+*>
+fn void* World.set_context(&self, Component id, void* value) @export("gecs_context_set")
+{
+    Context* context = self.context(id);
+    if (!context || self.frozen) return null;
+    if (value && context.value == value) return value;
+
+    void* copy = alloc::malloc_try(self.allocator, context.size) ?? null;
+    if (!copy) return null;
+    copy_value(copy, value, context.size);
+    self.remove_context(id);
+    self.context(id).value = copy;
+    return copy;
+}
+
+<*
+ Borrow a singleton until replacement, removal or world teardown. An unset or unknown context returns null.
+
+ @require self != null : "A world is required to borrow a context."
+*>
+fn void* World.get_context(&self, Component id) @export("gecs_context_get")
+{
+    Context* context = self.context(id);
+    return context ? context.value : null;
+}
+
+<*
+ Run the singleton's destructor and release its storage while keeping its registration.
+
+ @return "True if the context had a value to remove."
+ @require self != null : "A world is required to remove a context."
+ @ensure self.get_context(id) == null : "A removed context must have no stored value."
+*>
+fn bool World.remove_context(&self, Component id) @export("gecs_context_remove")
+{
+    Context* context = self.context(id);
+    if (!context || !context.value) return false;
+
+    void* value = context.value;
+    if (context.destroy) context.destroy(value);
+    alloc::free(self.allocator, value);
+    self.context(id).value = null;
+    return true;
+}
+
+<*
+ Grow a world registry or slot list before calling List.push so allocation failure is recoverable.
+
+ @return "False if the list cannot grow. Existing entries remain valid on failure."
+ @require items != null : "Pass the list to extend."
+ @require items.allocator != null : "Initialize the list with the world's allocator."
+ @require items.len() >= 0 && items.len() <= items.capacity : "The list length is outside its capacity."
+*>
+fn bool try_push(List{Type}* items, Type value) <Type> @private
+{
+    if (items.len() == items.capacity)
+    {
+        if (items.capacity > sz::max / Type::size / 2) return false;
+        sz capacity = items.capacity ? items.capacity * 2 : 8;
+        Type* entries = alloc::realloc_try(items.allocator, items.entries, capacity * Type::size) ?? null;
+        if (!entries) return false;
+        items.entries = entries;
+        items.capacity = capacity;
+    }
+    items.push(value);
+    return true;
+}
+
+<*
+ Search one registry by name and convert the matching index to a one-based ID.
+
+ @require entries != null : "Pass the registry to search."
+ @require name != null : "A registry lookup needs a name."
+ @ensure (uint)return <= (usz)entries.len() : "The type ID must belong to this registry."
+*>
+fn Component find_type(List{Entry}* entries, ZString name) <Entry> @private
+{
+    foreach (i, &entry : *entries)
+    {
+        if (entry.name == name) return (Component)(i + 1);
+    }
+    return (Component)0;
+}
+
+<*
+ Resolve compatible types before checking the freeze flag. Publish a new ID only after copying the name.
+
+ @require entries != null : "Pass the destination registry."
+ @require entries.allocator != null : "Initialize the registry with the world's allocator."
+ @require name != null : "A type registration needs a name."
+ @ensure (uint)return <= (usz)entries.len() : "A registered ID must have a registry entry."
+*>
+fn Component register_type(List{Entry}* entries, bool frozen, ZString name, usz size, DestroyFn destroy) <Entry> @private
+{
+    if (!name || !name[0] || !size || size > (usz)sz::max) return (Component)0;
+    Component id = find_type{Entry}(entries, name);
+    if (id)
+    {
+        Entry* entry = &(*entries)[(sz)id - 1];
+        return entry.size == (sz)size && entry.destroy == destroy ? id : (Component)0;
+    }
+    if (frozen || (usz)entries.len() >= uint::max) return (Component)0;
+
+    sz bytes = name.len() + 1;
+    char* copy = alloc::malloc_try(entries.allocator, bytes) ?? null;
+    if (!copy) return (Component)0;
+    mem::copy(copy, name, bytes);
+    if (!try_push{Entry}(entries, { .name = (ZString)copy, .size = (sz)size, .destroy = destroy }))
+    {
+        alloc::free(entries.allocator, copy);
+        return (Component)0;
+    }
+    return (Component)entries.len();
+}
+
+<*
+ Resolve a one-based component ID, or return null if unknown. Registering a type may move the pool.
+
+ @require self != null : "A world is required to resolve a component ID."
+*>
+fn Pool* World.pool(&self, Component id)
+{
+    if (!id || (uint)id > (usz)self.pools.len()) return null;
+    return &self.pools[(sz)id - 1];
+}
+
+<*
+ Resolve a one-based context ID, or return null if unknown. Registration may move the entry.
+
+ @require self != null : "A world is required to resolve a context ID."
+*>
+fn Context* World.context(&self, Component id)
+{
+    if (!id || (uint)id > (usz)self.contexts.len()) return null;
+    return &self.contexts[(sz)id - 1];
+}
+
+<*
+ Look up a slot's dense row plus one. Slots outside the sparse array have no component.
+
+ @require self != null : "A pool is required for sparse lookup."
+ @ensure return <= (usz)self.entities.len : "A sparse entry points beyond dense storage."
+*>
+fn uint Pool.position(&self, uint index)
+{
+    return index < (usz)self.sparse.len ? self.sparse[index] : 0;
+}
+
+<*
+ Address an allocated row. During removal the old last row is still readable after count decreases.
+
+ @require self != null : "A pool is required to address a row."
+ @require self.size > 0 : "A component must occupy at least one byte."
+ @require row >= 0 && row < self.entities.len : "The dense row is outside the allocated capacity."
+ @require self.data.len / self.size == self.entities.len : "The value and entity buffers must have matching capacities."
+*>
+fn char* Pool.at(&self, sz row) => &self.data[row * self.size];
+
+<*
+ Grow the sparse array as needed and mark every newly allocated slot absent.
+
+ @require self != null : "A pool is required to grow sparse storage."
+ @require allocator != null : "Use the pool's backing allocator for sparse storage."
+ @require index != 0 : "Slot zero cannot own a component."
+ @ensure !return || index < (usz)self.sparse.len : "Sparse storage must cover the requested slot on success."
+*>
+fn bool Pool.ensure_slot(&self, Allocator allocator, uint index)
+{
+    sz old = self.sparse.len;
+    if (index < (usz)old) return true;
+    sz capacity = old ?: 8;
+    while ((usz)capacity <= index)
+    {
+        if (capacity > sz::max / uint::size / 2) return false;
+        capacity *= 2;
+    }
+    uint* sparse = alloc::realloc_try(allocator, self.sparse.ptr, capacity * uint::size) ?? null;
+    if (!sparse) return false;
+    sparse[old..capacity - 1] = 0;
+    self.sparse = sparse[:capacity];
+    return true;
+}
+
+<*
+ Copy one value, allowing overlap. A null source clears the destination.
+
+ @require out != null : "A component or context needs writable destination storage."
+ @require size > 0 : "A stored value must occupy at least one byte."
+*>
+fn void copy_value(void* out, void* value, sz size) @private
+{
+    if (value)
+    {
+        mem::move(out, value, size);
+    }
+    else
+    {
+        mem::clear(out, size);
+    }
+}
+
+<*
+ Replace a live row. When a destructor runs, preserve the input before releasing the old value.
+ Return null if the temporary copy fails.
+
+ @require self != null : "A pool is required to replace a value."
+ @require allocator != null : "A replacement may need a temporary copy."
+ @require row >= 0 && row < self.count : "Only a live component row can be replaced."
+*>
+fn void* Pool.replace(&self, Allocator allocator, sz row, void* value)
+{
+    void* out = self.at(row);
+    if (out == value) return out;
+    sz size = self.size;
+    void* copy = null;
+    if (self.destroy)
+    {
+        if (value)
+        {
+            copy = alloc::malloc_try(allocator, size) ?? null;
+            if (!copy) return null;
+            mem::copy(copy, value, size);
+            value = copy;
+        }
+        self.destroy(out);
+    }
+    copy_value(out, value, size);
+    alloc::free(allocator, copy);
+    return out;
+}
+
+<*
+ Append an absent component and publish its sparse entry after both dense buffers are ready.
+ The input may refer to another live row in this pool.
+
+ @require self != null : "A pool is required to insert a value."
+ @require allocator != null : "Use the pool's backing allocator for dense storage."
+ @require self.size > 0 : "A component must occupy at least one byte."
+ @require self.count >= 0 && self.count <= self.entities.len : "The live row count exceeds dense storage."
+ @require id.index() != 0 && id.generation() != 0 : "A component needs a valid entity ID."
+ @require id.index() < (usz)self.sparse.len : "Reserve the sparse slot before appending."
+ @require self.sparse[id.index()] == 0 : "Replace the existing component instead of appending a duplicate."
+ @ensure return == null || self.sparse[id.index()] == (uint)self.count : "The new slot must map to the last row."
+*>
+fn void* Pool.append(&self, Allocator allocator, Id id, void* value)
+{
+    sz row = self.count;
+    if ((usz)row >= uint::max) return null;
+    if (row == self.entities.len)
+    {
+        if (row > sz::max / Id::size / 2) return null;
+        sz capacity = row ? row * 2 : 8;
+        if (capacity > sz::max / self.size) return null;
+
+        Id* entities = alloc::malloc_try(allocator, capacity * Id::size) ?? null;
+        if (!entities) return null;
+        char* data = alloc::malloc_try(allocator, capacity * self.size) ?? null;
+        if (!data)
+        {
+            alloc::free(allocator, entities);
+            return null;
+        }
+        if (row)
+        {
+            mem::copy(entities, self.entities.ptr, row * Id::size);
+            mem::copy(data, self.data.ptr, row * self.size);
+        }
+
+        // The input may point inside the old buffer. Keep it alive until copied.
+        copy_value(data + row * self.size, value, self.size);
+        alloc::free(allocator, self.entities.ptr);
+        alloc::free(allocator, self.data.ptr);
+        self.entities = entities[:capacity];
+        self.data = data[:capacity * self.size];
+    }
+    else
+    {
+        copy_value(self.at(row), value, self.size);
+    }
+    self.entities[row] = id;
+    self.sparse[id.index()] = (uint)++self.count;
+    return self.at(row);
+}

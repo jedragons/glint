@@ -17,20 +17,20 @@ struct gvfs_Vfs {
 };
 
 typedef struct gvfs__ListAdapter {
-    galloc_Allocator alloc;
+    galloc_Allocator* alloc;
     const char* path;
     gvfs_ListFn visit;
     void* user;
     int32_t result;
 } gvfs__ListAdapter;
 
-static char* gvfs__copy_string(galloc_Allocator alloc, const char* s, size_t length);
+static char* gvfs__copy_string(galloc_Allocator* alloc, const char* s, size_t length);
 static bool gvfs__valid_path(const char* path);
 static void gvfs__insert_mount(gvfs_Vfs* vfs, gvfs__Mount* mount);
 static const char* gvfs__relative(const gvfs__Mount* mount, const char* path);
-static char* gvfs__candidate(galloc_Allocator alloc, const gvfs__Mount* mount, const char* path);
+static char* gvfs__candidate(galloc_Allocator* alloc, const gvfs__Mount* mount, const char* path);
 static int32_t gvfs__visit_entry(
-    galloc_Allocator alloc,
+    galloc_Allocator* alloc,
     const char* directory,
     const char* name,
     gvfs_ListFn visit,
@@ -39,11 +39,11 @@ static int32_t gvfs__visit_entry(
 static bool gvfs__visit_native_entry(const char* name, void* user);
 static bool gvfs__visit_backend_entry(const char* name, void* user);
 
-gvfs_Vfs* gvfs_create(galloc_Allocator alloc) {
+gvfs_Vfs* gvfs_create(galloc_Allocator* alloc) {
     return galloc_calloc(alloc, 1, sizeof(gvfs_Vfs));
 }
 
-void gvfs_destroy(galloc_Allocator alloc, gvfs_Vfs* vfs) {
+void gvfs_destroy(galloc_Allocator* alloc, gvfs_Vfs* vfs) {
     if (vfs == NULL) {
         return;
     }
@@ -63,7 +63,7 @@ void gvfs_destroy(galloc_Allocator alloc, gvfs_Vfs* vfs) {
     galloc_free(alloc, vfs);
 }
 
-bool gvfs_mount_filesystem(galloc_Allocator alloc, gvfs_Vfs* vfs, const char* point, gvfs_Filesystem filesystem) {
+bool gvfs_mount_filesystem(galloc_Allocator* alloc, gvfs_Vfs* vfs, const char* point, gvfs_Filesystem filesystem) {
     if (vfs == NULL || !gvfs__valid_path(point)) {
         return false;
     }
@@ -95,7 +95,7 @@ bool gvfs_mount_filesystem(galloc_Allocator alloc, gvfs_Vfs* vfs, const char* po
     return true;
 }
 
-bool gvfs_mount(galloc_Allocator alloc, gvfs_Vfs* vfs, const char* point, const char* directory) {
+bool gvfs_mount(galloc_Allocator* alloc, gvfs_Vfs* vfs, const char* point, const char* directory) {
     if (vfs == NULL || !gvfs__valid_path(point) || directory == NULL || *directory == 0) {
         return false;
     }
@@ -123,7 +123,7 @@ bool gvfs_mount(galloc_Allocator alloc, gvfs_Vfs* vfs, const char* point, const 
     return true;
 }
 
-char* gvfs_real_path(galloc_Allocator alloc, const gvfs_Vfs* vfs, const char* path) {
+char* gvfs_real_path(galloc_Allocator* alloc, const gvfs_Vfs* vfs, const char* path) {
     if (vfs == NULL || !gvfs__valid_path(path)) {
         return NULL;
     }
@@ -154,7 +154,7 @@ char* gvfs_real_path(galloc_Allocator alloc, const gvfs_Vfs* vfs, const char* pa
     return NULL;
 }
 
-void* gvfs_read(galloc_Allocator alloc, const gvfs_Vfs* vfs, const char* path, size_t* size) {
+void* gvfs_read(galloc_Allocator* alloc, const gvfs_Vfs* vfs, const char* path, size_t* size) {
     if (size != NULL) {
         *size = 0;
     }
@@ -187,7 +187,7 @@ void* gvfs_read(galloc_Allocator alloc, const gvfs_Vfs* vfs, const char* path, s
     return NULL;
 }
 
-char* gvfs_read_str(galloc_Allocator alloc, const gvfs_Vfs* vfs, const char* path) {
+char* gvfs_read_str(galloc_Allocator* alloc, const gvfs_Vfs* vfs, const char* path) {
     size_t size = 0;
     void* data = gvfs_read(alloc, vfs, path, &size);
     if (data == NULL) {
@@ -199,7 +199,7 @@ char* gvfs_read_str(galloc_Allocator alloc, const gvfs_Vfs* vfs, const char* pat
         return NULL;
     }
 
-    char* result = galloc_realloc(alloc, data, size != 0 ? size : 1, size + 1);
+    char* result = galloc_realloc(alloc, data, size + 1);
     if (result == NULL) {
         galloc_free(alloc, data);
         return NULL;
@@ -209,7 +209,7 @@ char* gvfs_read_str(galloc_Allocator alloc, const gvfs_Vfs* vfs, const char* pat
     return result;
 }
 
-bool gvfs_exists(galloc_Allocator alloc, const gvfs_Vfs* vfs, const char* path) {
+bool gvfs_exists(galloc_Allocator* alloc, const gvfs_Vfs* vfs, const char* path) {
     if (vfs == NULL || !gvfs__valid_path(path)) {
         return false;
     }
@@ -270,7 +270,7 @@ bool gvfs_points(const gvfs_Vfs* vfs, gvfs_PointsFn visit, void* user) {
     return found;
 }
 
-bool gvfs_list(galloc_Allocator alloc, const gvfs_Vfs* vfs, const char* path, gvfs_ListFn visit, void* user) {
+bool gvfs_list(galloc_Allocator* alloc, const gvfs_Vfs* vfs, const char* path, gvfs_ListFn visit, void* user) {
     if (vfs == NULL || !gvfs__valid_path(path) || visit == NULL) {
         return false;
     }
@@ -314,7 +314,7 @@ bool gvfs_list(galloc_Allocator alloc, const gvfs_Vfs* vfs, const char* path, gv
     return found;
 }
 
-static char* gvfs__copy_string(galloc_Allocator alloc, const char* s, size_t length) {
+static char* gvfs__copy_string(galloc_Allocator* alloc, const char* s, size_t length) {
     char* out = galloc_alloc(alloc, length + 1);
     if (out != NULL) {
         memcpy(out, s, length);
@@ -384,7 +384,7 @@ static const char* gvfs__relative(const gvfs__Mount* mount, const char* path) {
     return path + mount_length + (path[mount_length] == '/');
 }
 
-static char* gvfs__candidate(galloc_Allocator alloc, const gvfs__Mount* mount, const char* path) {
+static char* gvfs__candidate(galloc_Allocator* alloc, const gvfs__Mount* mount, const char* path) {
     size_t mount_length = strlen(mount->point);
     size_t directory_length = strlen(mount->directory);
     const char* relative;
@@ -423,7 +423,7 @@ static char* gvfs__candidate(galloc_Allocator alloc, const gvfs__Mount* mount, c
 }
 
 static int32_t gvfs__visit_entry(
-    galloc_Allocator alloc,
+    galloc_Allocator* alloc,
     const char* directory,
     const char* name,
     gvfs_ListFn visit,

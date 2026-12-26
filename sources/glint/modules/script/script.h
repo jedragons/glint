@@ -19,24 +19,25 @@ typedef bool (*gscript_lua_AttachFn)(gecs_Entity entity, const char* path, void*
 // Return false and leave a Lua error on the stack to abort entity:destroy().
 typedef bool (*gscript_lua_DestroyFn)(gecs_Entity entity, void* user);
 
-/// Create a Lua runtime using `alloc` for its lifetime.
-gscript_lua_Runtime* gscript_lua_new(galloc_Allocator alloc);
+/// Create a Luau runtime. Keep the borrowed allocator handle alive until destruction.
+gscript_lua_Runtime* gscript_lua_new(galloc_Allocator* alloc);
 
-void gscript_lua_destroy(galloc_Allocator alloc, gscript_lua_Runtime* script);
+void gscript_lua_destroy(galloc_Allocator* alloc, gscript_lua_Runtime* script);
 
-/// Run a Lua chunk.
+/// Compile and run a Luau source chunk.
 ///
 /// # Errors
 ///
 /// Lua errors return false and remain on the stack.
 bool gscript_lua_run(
-    galloc_Allocator alloc,
+    galloc_Allocator* alloc,
     gscript_lua_Runtime* script,
     const char* source,
     size_t length,
     const char* name
 );
 
+/// Borrow the main thread until the runtime is destroyed.
 lua_State* gscript_lua_state(gscript_lua_Runtime* script);
 
 /// Copy and pop the Lua error left by a failed operation.
@@ -54,7 +55,7 @@ void gscript_lua_set_entity_attach(gscript_lua_Runtime* script, gscript_lua_Atta
 ///
 /// Returns LUA_NOREF and leaves the Lua error on the stack.
 int gscript_lua_load_module(
-    galloc_Allocator alloc,
+    galloc_Allocator* alloc,
     gscript_lua_Runtime* script,
     const char* source,
     size_t length,
@@ -68,7 +69,7 @@ int gscript_lua_load_module(
 /// Lua errors return false and remain on the stack.
 bool gscript_lua_call_module(gscript_lua_Runtime* script, int module, const char* callback, gecs_Entity entity);
 
-void gscript_lua_release_module(galloc_Allocator alloc, gscript_lua_Runtime* script, int module);
+void gscript_lua_release_module(galloc_Allocator* alloc, gscript_lua_Runtime* script, int module);
 
 #ifdef __cplusplus
 }
