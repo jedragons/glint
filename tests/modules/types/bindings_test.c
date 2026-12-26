@@ -277,7 +277,7 @@ static void gtypes__test_free(void* user) {
 }
 
 static bool gtypes__test_run(gtypes__TestContext* context, const char* source) {
-    if (gtest_luau_run(context->lua, source)) {
+    if (gtest_luau_run_chunk(context->lua, source)) {
         return true;
     }
 

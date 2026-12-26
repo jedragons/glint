@@ -14,14 +14,14 @@ Place tests under `tests/`, following the engine's directory structure.
 Order a `.c` file as follows:
 
 ```c
-#include "./arena.h"
+#include "./names.h"
 
-static void* garena__allocate(garena_Arena* arena, size_t size);
+static void gname__destroy(void* data);
 
 // Public implementations
 // ...
 
-static void* garena__allocate(garena_Arena* arena, size_t size) {
+static void gname__destroy(void* data) {
     // ...
 }
 ```
@@ -63,7 +63,7 @@ changes or it is wrong; preserve it otherwise.
 
 Use `glint/config.h` for platform and compiler checks.
 
-### S.10: Keep the engine's external dependencies limited to Raylib and Lua
+### S.10: Keep the engine's external dependencies limited to raylib and Luau
 
 ### S.11: Use `//` for general comments
 
@@ -76,12 +76,12 @@ large comments of about 100 lines or more. Public API documentation uses `///`.
 
 | Code element                      | Convention                            | Example                                   |
 | --------------------------------- | ------------------------------------- | ----------------------------------------- |
-| Types                             | Prefix followed by `PascalCase`       | `gstr_Buffer`, `gecs_ID`                  |
-| Public functions                  | Prefix followed by `snake_case`       | `garena_reset`                            |
-| Type-specific functions           | Type name followed by `snake_case`    | `gstr_Buffer_clear`                       |
-| Private symbols                   | Double underscore after the prefix    | `galloc__malloc_alloc`                    |
+| Types                             | Prefix followed by `PascalCase`       | `gtime_Timer`, `gecs_ID`                  |
+| Public functions                  | Prefix followed by `snake_case`       | `gname_rename`                            |
+| Type-specific functions           | Type name followed by `snake_case`    | `gtime_Timer_reset`                       |
+| Private symbols                   | Double underscore after the prefix    | `gname__destroy`                          |
 | Variables, parameters, and fields | `snake_case`                          | `frame_count`, `block_size`               |
-| Macros and enum constants         | Prefix followed by `UPPER_SNAKE_CASE` | `GARENA_DEFAULT_BLOCK_SIZE`, `GJSON_NULL` |
+| Macros and enum constants         | Prefix followed by `UPPER_SNAKE_CASE` | `GTIME_TIMER_REPEATING`, `GJSON_NULL`     |
 
 ### N.2: Give each implementation unit its own prefix
 
@@ -152,7 +152,6 @@ Avoid an init function whose only job is to zero a value.
 ### A.11: Use designated initializers when field names clarify the meaning
 
 ```c
-gstr_Buffer text = {0};
 gecs_Entity entity = {.world = world, .id = id};
 ```
 
@@ -163,7 +162,7 @@ its allocator from that world and does not need a separate allocator parameter.
 
 ### A.13: Use stored allocator state when the object owns it
 
-An arena retains its backing allocator, so destroying it only requires the arena.
+A world stores its allocator, so `gecs_World_free` only needs the world.
 
 ### A.14: Release memory with the allocator that allocated it
 

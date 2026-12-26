@@ -1,8 +1,5 @@
 add_library(glint STATIC
-    ${GLINT_SCRIPT_C3_SOURCES}
-    glint/core/alloc.c3
-    glint/ecs/ecs.c3
-    glint/vfs/vfs.c3
+    ${GLINT_C3_SOURCES}
     glint/lib.c
     glint/platform/lib.c
     glint/platform/native.c

@@ -587,12 +587,12 @@ GUNIT_TEST(core_module_installs_lua_bindings,
     gtypes_LuaService* lua = gecs_context_get(context.world, GECS_CONTEXT(context.world, gtypes_LuaService));
     gunit_assert("Lua service available", lua != NULL);
     gunit_assert("Lua state available", lua->lua != NULL);
-    gunit_assert("window binding exposes the host delta", gtest_luau_run(lua->lua, "assert(window.dt == 0.25)"));
+    gunit_assert("window binding exposes the host delta", gtest_luau_run_chunk(lua->lua, "assert(window.dt == 0.25)"));
     gunit_assert(
         "Vec2 binding constructs a vector",
-        gtest_luau_run(lua->lua, "local v = Vec2.new(2, 3); assert(v.x == 2 and v.y == 3)")
+        gtest_luau_run_chunk(lua->lua, "local v = Vec2.new(2, 3); assert(v.x == 2 and v.y == 3)")
     );
-    gunit_assert("Timer binding installed", gtest_luau_run(lua->lua, "assert(Timer ~= nil)"));
+    gunit_assert("Timer binding installed", gtest_luau_run_chunk(lua->lua, "assert(Timer ~= nil)"));
 )
 
 GUNIT_TEST(core_unload_removes_owned_contexts,
@@ -785,7 +785,7 @@ static bool gmod__test_binding(gmod__TestContext* context, gmod_Module module, c
     if (!gunit_check("Lua service available", service != NULL && service->lua != NULL)) {
         return false;
     }
-    return gunit_check("binding available", gtest_luau_run(service->lua, source));
+    return gunit_check("binding available", gtest_luau_run_chunk(service->lua, source));
 }
 
 static bool gmod__test_core(gmod__TestContext* context) {

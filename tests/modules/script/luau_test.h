@@ -8,7 +8,7 @@
 #include <string.h>
 
 /// Run a test chunk on a standalone VM, leaving any error on the stack.
-static inline bool gtest_luau_run(lua_State* lua, const char* source) {
+static inline bool gtest_luau_run_chunk(lua_State* lua, const char* source) {
     size_t size = 0;
     char* bytecode = luau_compile(source, strlen(source), NULL, &size);
     if (bytecode == NULL) {

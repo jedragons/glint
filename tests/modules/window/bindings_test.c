@@ -122,7 +122,7 @@ static float gwindow__test_frame_time(void* user) {
 }
 
 static bool gwindow__test_run(lua_State* lua, const char* source) {
-    if (gtest_luau_run(lua, source)) {
+    if (gtest_luau_run_chunk(lua, source)) {
         return true;
     }
 
