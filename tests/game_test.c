@@ -173,7 +173,7 @@ GUNIT_TEST(default_mount_snapshots_working_directory,
 
     gunit_assert("leave asset directory", GLINT_TEST_CHDIR("..") == 0);
     size_t size = 0;
-    context.source = gvfs_read(context.alloc, glint_vfs(context.game), "/game.lua", &size);
+    context.source = gvfs_read(context.alloc, glint_vfs(context.game), "/game.luau", &size);
     gunit_assert("default mount resolves the file after chdir", context.source != NULL);
     gunit_assert("mounted file contains data", size > 0);
     gunit_assert("restore working directory", GLINT_TEST_CHDIR(context.original_directory) == 0);
@@ -186,7 +186,7 @@ GUNIT_TEST(script_entity_lifetime,
         gunit_defer(ggame_test__context_free, &context);
         const glint_Config config = {
             .asset_root = ggame_test__asset_root,
-            .initial_script = "/game.lua",
+            .initial_script = "/game.luau",
             .headless = true
         };
         gunit_assert("create headless game with script", ggame_test__context_create(&context, &config));
@@ -280,7 +280,7 @@ static bool ggame_test__on_import(gmod_Modules* modules, gecs_World* world, void
 static void ggame_test__destroy_probe(void* value) {
     ggame_test__LifetimeProbe* probe = value;
     size_t length = 0;
-    void* source = gvfs_read(probe->alloc, probe->vfs, "/game.lua", &length);
+    void* source = gvfs_read(probe->alloc, probe->vfs, "/game.luau", &length);
     gunit_check("VFS must outlive world contexts", (source != NULL) && (length != 0));
     lua_State* lua = gscript_lua_state(probe->script);
     lua_getglobal(lua, "Timer");
@@ -388,7 +388,7 @@ static bool ggame_test__lifecycle_create(ggame_test__Context* context) {
     };
     const glint_Config config = {
         .asset_root = ggame_test__asset_root,
-        .initial_script = "/game.lua",
+        .initial_script = "/game.luau",
         .modules = &context->module,
         .module_count = 1,
         .headless = true

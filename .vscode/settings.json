@@ -1,7 +1,4 @@
 {
-    "files.associations": {
-        "**/examples/**/*.lua": "luau"
-    },
     "luau-lsp.platform.type": "standard",
     "luau-lsp.fflags.override": {
         "LuauSolverV2": "true"

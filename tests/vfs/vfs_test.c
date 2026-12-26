@@ -54,7 +54,7 @@ GUNIT_TEST(virtual_files_exist,
     gunit_defer(gvfs__test_free, &ctx);
     gunit_assert("create VFS fixture", gvfs__test_create(&ctx));
     gunit_assert("mount virtual fixture", gvfs__test_mount_virtual(&ctx));
-    gunit_assert("virtual file exists", gvfs_exists(ctx.alloc, ctx.fs, "/assets/game.lua"));
+    gunit_assert("virtual file exists", gvfs_exists(ctx.alloc, ctx.fs, "/assets/game.luau"));
 )
 
 GUNIT_TEST(virtual_mount_precedes_native,
@@ -63,7 +63,7 @@ GUNIT_TEST(virtual_mount_precedes_native,
     gunit_assert("create VFS fixture", gvfs__test_create(&ctx));
     gunit_assert("mount virtual fixture", gvfs__test_mount_virtual(&ctx));
     gunit_assert("native fallback", gvfs_mount(ctx.alloc, ctx.fs, "/assets", gunit_argv[1]));
-    ctx.text = gvfs_read_str(ctx.alloc, ctx.fs, "/assets/game.lua");
+    ctx.text = gvfs_read_str(ctx.alloc, ctx.fs, "/assets/game.luau");
     gunit_assert("first backend takes precedence", ctx.text != NULL && strcmp(ctx.text, "virtual") == 0);
 )
 
@@ -71,8 +71,8 @@ GUNIT_TEST(more_specific_mount_precedes_earlier_parent_mount,
     gvfs__TestContext ctx = {0};
     gunit_defer(gvfs__test_free, &ctx);
     gunit_assert("create VFS fixture", gvfs__test_create(&ctx));
-    gvfs__TestMountedFile parent = {.path = "deep/game.lua", .text = "parent"};
-    gvfs__TestMountedFile child = {.path = "game.lua", .text = "child"};
+    gvfs__TestMountedFile parent = {.path = "deep/game.luau", .text = "parent"};
+    gvfs__TestMountedFile child = {.path = "game.luau", .text = "child"};
     gvfs_Filesystem backend = {
         .context = &parent,
         .exists = gvfs__test_mounted_exists,
@@ -85,7 +85,7 @@ GUNIT_TEST(more_specific_mount_precedes_earlier_parent_mount,
     // specificity even though the parent was mounted first.
     backend.context = &child;
     gunit_assert("mount child second", gvfs_mount_filesystem(ctx.alloc, ctx.fs, "/assets/deep", backend));
-    ctx.text = gvfs_read_str(ctx.alloc, ctx.fs, "/assets/deep/game.lua");
+    ctx.text = gvfs_read_str(ctx.alloc, ctx.fs, "/assets/deep/game.luau");
     gunit_assert("most specific mount supplies file", ctx.text != NULL && strcmp(ctx.text, "child") == 0);
 )
 
@@ -94,7 +94,7 @@ GUNIT_TEST(virtual_file_has_no_native_path,
     gunit_defer(gvfs__test_free, &ctx);
     gunit_assert("create VFS fixture", gvfs__test_create(&ctx));
     gunit_assert("mount virtual fixture", gvfs__test_mount_virtual(&ctx));
-    ctx.name = gvfs_real_path(ctx.alloc, ctx.fs, "/assets/game.lua");
+    ctx.name = gvfs_real_path(ctx.alloc, ctx.fs, "/assets/game.luau");
     gunit_assert("virtual file has no native path", ctx.name == NULL);
 )
 
@@ -124,7 +124,7 @@ GUNIT_TEST(native_file_read,
     gunit_assert("create VFS fixture", gvfs__test_create(&ctx));
     gunit_assert("mount asset fixture", gvfs__test_mount_assets(&ctx));
     size_t size = 99;
-    ctx.data = gvfs_read(ctx.alloc, ctx.fs, "/assets/game.lua", &size);
+    ctx.data = gvfs_read(ctx.alloc, ctx.fs, "/assets/game.luau", &size);
     gunit_assert("mounted file read", ctx.data != NULL && size > 0);
 )
 
@@ -133,7 +133,7 @@ GUNIT_TEST(native_file_real_path,
     gunit_defer(gvfs__test_free, &ctx);
     gunit_assert("create VFS fixture", gvfs__test_create(&ctx));
     gunit_assert("mount asset fixture", gvfs__test_mount_assets(&ctx));
-    ctx.name = gvfs_real_path(ctx.alloc, ctx.fs, "/assets/game.lua");
+    ctx.name = gvfs_real_path(ctx.alloc, ctx.fs, "/assets/game.luau");
     gunit_assert("native file resolves", ctx.name != NULL);
 )
 
@@ -142,7 +142,7 @@ GUNIT_TEST(traversal_rejected,
     gunit_defer(gvfs__test_free, &ctx);
     gunit_assert("create VFS fixture", gvfs__test_create(&ctx));
     gunit_assert("mount asset fixture", gvfs__test_mount_assets(&ctx));
-    const char* path = "/assets/../basic/game.lua";
+    const char* path = "/assets/../basic/game.luau";
     size_t size = 99;
     ctx.data = gvfs_read(ctx.alloc, ctx.fs, path, &size);
     gunit_assert("read rejects path traversal", ctx.data == NULL);
@@ -155,7 +155,7 @@ GUNIT_TEST(mount_prefix_boundary,
     gunit_defer(gvfs__test_free, &ctx);
     gunit_assert("create VFS fixture", gvfs__test_create(&ctx));
     gunit_assert("mount asset fixture", gvfs__test_mount_assets(&ctx));
-    ctx.name = gvfs_real_path(ctx.alloc, ctx.fs, "/assets2/game.lua");
+    ctx.name = gvfs_real_path(ctx.alloc, ctx.fs, "/assets2/game.luau");
     gunit_assert("mount prefix ends at boundary", ctx.name == NULL);
 )
 
@@ -186,7 +186,7 @@ GUNIT_TEST(native_mount_fallback,
     })
 
     GUNIT_SECTION("read skips an unavailable mount", {
-        ctx.text = gvfs_read_str(ctx.alloc, ctx.fs, "/assets/game.lua");
+        ctx.text = gvfs_read_str(ctx.alloc, ctx.fs, "/assets/game.luau");
         gunit_assert("unavailable mount preserves fallback read", ctx.text != NULL && ctx.text[0] != '\0');
     })
 
@@ -211,7 +211,7 @@ GUNIT_TEST(read_string_is_nul_terminated,
     gunit_defer(gvfs__test_free, &ctx);
     gunit_assert("create VFS fixture", gvfs__test_create(&ctx));
     gunit_assert("mount asset fixture", gvfs__test_mount_assets(&ctx));
-    const char* path = "/assets/game.lua";
+    const char* path = "/assets/game.luau";
     size_t size = 0;
     ctx.data = gvfs_read(ctx.alloc, ctx.fs, path, &size);
     gunit_assert("raw read succeeds", ctx.data != NULL);
@@ -242,7 +242,7 @@ GUNIT_TEST(missing_file_does_not_exist,
     ctx.text = gvfs_read_str(ctx.alloc, ctx.fs, "/assets/missing.lua");
     gunit_assert("missing file does not read", ctx.text == NULL);
     gunit_assert("missing file does not exist", !gvfs_exists(ctx.alloc, ctx.fs, "/assets/missing.lua"));
-    gunit_assert("existing file exists", gvfs_exists(ctx.alloc, ctx.fs, "/assets/game.lua"));
+    gunit_assert("existing file exists", gvfs_exists(ctx.alloc, ctx.fs, "/assets/game.luau"));
 )
 
 GUNIT_TEST(empty_vfs_has_no_mount_points,
@@ -295,7 +295,7 @@ GUNIT_TEST(working_directory_mount,
 gunit_main();
 
 static bool gvfs__test_find_game(const char* path, void* user) {
-    if (strcmp(path, "/assets/game.lua") == 0) {
+    if (strcmp(path, "/assets/game.luau") == 0) {
         *(bool*)user = true;
     }
 
@@ -355,12 +355,12 @@ static void gvfs__test_mounted_destroy(galloc_Allocator* alloc, void* user) {
 static bool gvfs__test_virtual_exists(galloc_Allocator* alloc, void* ctx, const char* path) {
     (void)alloc;
     (void)ctx;
-    return strcmp(path, "game.lua") == 0;
+    return strcmp(path, "game.luau") == 0;
 }
 
 static void* gvfs__test_virtual_read(galloc_Allocator* alloc, void* ctx, const char* path, size_t* size) {
     (void)ctx;
-    if (strcmp(path, "game.lua") != 0) {
+    if (strcmp(path, "game.luau") != 0) {
         return NULL;
     }
 
@@ -390,7 +390,7 @@ static bool gvfs__test_virtual_list(
         return false;
     }
 
-    (void)visit("game.lua", user);
+    (void)visit("game.luau", user);
     return true;
 }
 

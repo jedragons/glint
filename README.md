@@ -61,7 +61,9 @@ just run-example glint_basic
 
 ## Checking Luau scripts
 
-The examples use Luau with strict type checking and keep their `.lua` entry points.
+Both examples use strict Luau and return a typed `Behavior` table.
+The [basic example](examples/basic/game.luau) ticks a repeating timer.
+The [atlas example](examples/2d/atlas/game.luau) loads one atlas for a static sprite and an animation.
 Run `just luau-check` with [luau-lsp](https://github.com/JohnnyMorganz/luau-lsp)
 (tested with 1.70.1). This check also runs as part of `just check`.
 

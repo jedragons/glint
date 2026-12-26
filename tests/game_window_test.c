@@ -420,7 +420,7 @@ GUNIT_TEST(web_game_after_window_close_request,
 GUNIT_TEST(web_script_error_keeps_loop_running,
     glint__WindowContext context = {0};
     gunit_defer(glint__test_context_free, &context);
-    const glint_Config config = {.asset_root = glint__test_asset_root, .initial_script = "/game.lua"};
+    const glint_Config config = {.asset_root = glint__test_asset_root, .initial_script = "/game.luau"};
     gunit_assert("create browser game", glint__test_context_create(&context, &config));
 
     lua_State* lua = gscript_lua_state(glint_script(context.game));
@@ -446,7 +446,7 @@ GUNIT_TEST(headless_game,
         gunit_defer(glint__test_context_free, &context);
         const glint_Config config = {
             .asset_root = glint__test_asset_root,
-            .initial_script = "/game.lua",
+            .initial_script = "/game.luau",
             .log_level = GLOG_WARN,
             .headless = true
         };
@@ -503,7 +503,7 @@ GUNIT_TEST(additional_mount,
             .asset_root = glint__test_asset_root,
             .mounts = &mount,
             .mount_count = 1,
-            .initial_script = "/game.lua",
+            .initial_script = "/game.luau",
             .headless = true
         };
         gunit_assert("create headless game with additional mount", glint__test_context_create(&context, &config));
@@ -518,7 +518,7 @@ GUNIT_TEST(additional_mount,
 
     GUNIT_SECTION("assets are still readable at the root", {
         size_t size = 0;
-        context.source = gvfs_read(context.alloc, glint_vfs(context.game), "/game.lua", &size);
+        context.source = gvfs_read(context.alloc, glint_vfs(context.game), "/game.luau", &size);
         gunit_assert("asset root remains readable", context.source != NULL);
         gunit_assert("root asset contains data", size != 0);
     })
@@ -673,7 +673,7 @@ static void glint__test_context_free(void* user) {
 static bool glint__test_window_create(glint__WindowContext* context) {
     const glint_Config config = {
         .asset_root = glint__test_asset_root,
-        .initial_script = "/game.lua",
+        .initial_script = "/game.luau",
         .width = 640,
         .height = 480,
         .title = "windowed",

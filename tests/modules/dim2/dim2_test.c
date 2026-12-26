@@ -878,11 +878,11 @@ static bool gdim2__test_load_example(gdim2__TestContext* ctx) {
         return false;
     }
     size_t size = 0;
-    char* source = gvfs_read(ctx->alloc, ctx->vfs, "/game.lua", &size);
+    char* source = gvfs_read(ctx->alloc, ctx->vfs, "/game.luau", &size);
     if (!gunit_check("example source read", source != NULL)) {
         return false;
     }
-    ctx->module = gscript_lua_load_module(ctx->alloc, ctx->script, source, size, "game.lua");
+    ctx->module = gscript_lua_load_module(ctx->alloc, ctx->script, source, size, "game.luau");
     galloc_free(ctx->alloc, source);
     if (!gunit_check("example module loaded", ctx->module != LUA_NOREF)) {
         return false;

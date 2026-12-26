@@ -11,6 +11,13 @@ declare extern type Entity with
     function attach_module(self, path: string): ()
 end
 
+-- The engine calls each supplied hook with the entity that owns the behavior.
+export type Behavior = {
+    setup: ((entity: Entity) -> ())?,
+    update: ((entity: Entity) -> ())?,
+    destroy: ((entity: Entity) -> ())?,
+}
+
 declare Entity: {
     -- Raises an error when no entity has this name.
     find: (name: string) -> Entity,

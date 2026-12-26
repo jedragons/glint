@@ -44,7 +44,7 @@ glint_Game* glint_new(galloc_Allocator* alloc, const glint_Config* config) {
     }
     if (!gunit_check(
             "example initial script forwarded",
-            config != NULL && config->initial_script != NULL && strcmp(config->initial_script, "/game.lua") == 0
+            config != NULL && config->initial_script != NULL && strcmp(config->initial_script, "/game.luau") == 0
         )) {
         return NULL;
     }
