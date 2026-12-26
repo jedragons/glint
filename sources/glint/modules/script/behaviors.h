@@ -50,14 +50,14 @@ bool gscript_behavior_attach(gscript_behavior_Behaviors* behaviors, gecs_Entity 
 ///
 /// Returns false on infrastructure failure, leaving an error on the Lua stack.
 /// Callback errors are logged and disable the shared script until successful reload.
-bool gscript_behavior_update(galloc_Allocator alloc, gscript_behavior_Behaviors* behaviors);
+bool gscript_behavior_update(galloc_Allocator* alloc, gscript_behavior_Behaviors* behaviors);
 
 /// Run remaining destroy hooks and release the manager, even if a hook fails.
 ///
 /// # Errors
 ///
 /// Returns false without teardown while the cache is busy or teardown is recursive.
-bool gscript_behavior_destroy(galloc_Allocator alloc, gscript_behavior_Behaviors* behaviors);
+bool gscript_behavior_destroy(galloc_Allocator* alloc, gscript_behavior_Behaviors* behaviors);
 
 #ifdef __cplusplus
 }

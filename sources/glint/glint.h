@@ -1,8 +1,6 @@
 #pragma once
 
 #include <glint/core/alloc.h>
-#include <glint/core/arena.h>
-#include <glint/core/strings.h>
 #include <glint/ecs/ecs.h>
 #include <glint/json/json.h>
 #include <glint/math/color.h>
@@ -24,8 +22,8 @@
 #include <glint/modules/render/render.h>
 #include <glint/modules/script/behaviors.h>
 #include <glint/modules/script/bindings.h>
-#include <glint/modules/script/script.h>
 #include <glint/modules/script/module.h>
+#include <glint/modules/script/script.h>
 #include <glint/modules/texture/module.h>
 #include <glint/modules/texture/texture_asset.h>
 #include <glint/modules/time/bindings.h>
@@ -64,7 +62,8 @@ typedef struct glint_Game glint_Game;
 glint_Config glint_main(int argc, char** argv);
 
 /// Create a game. Use the same allocator for all game operations.
-glint_Game* glint_new(galloc_Allocator alloc, const glint_Config* config);
+/// Keep the allocator handle and its backing state alive through callbacks and game destruction.
+glint_Game* glint_new(galloc_Allocator* alloc, const glint_Config* config);
 
 /// Destroy a game.
 ///
@@ -72,14 +71,14 @@ glint_Game* glint_new(galloc_Allocator alloc, const glint_Config* config);
 ///
 /// Returns false without teardown if a module vetoes unload or the asset cache is busy.
 /// Retry after the active operation completes.
-bool glint_destroy(galloc_Allocator alloc, glint_Game* game);
+bool glint_destroy(galloc_Allocator* alloc, glint_Game* game);
 
 /// Run one frame using `delta_time` in seconds.
 ///
 /// # Errors
 ///
 /// Returns false on a module failure. `glint_error` retains the message until the next frame.
-bool glint_frame(galloc_Allocator alloc, glint_Game* game, float delta_time);
+bool glint_frame(galloc_Allocator* alloc, glint_Game* game, float delta_time);
 
 const char* glint_error(const glint_Game* game);
 
@@ -95,11 +94,11 @@ gvfs_Vfs* glint_vfs(glint_Game* game);
 ///
 /// The caller keeps the game alive until completion. Destroying it cancels the loop
 /// without calling completion. Start and stop outside frame callbacks, on the same thread.
-typedef void (*glint_RunEndFn)(galloc_Allocator alloc, glint_Game* game, bool ok, void* user);
+typedef void (*glint_RunEndFn)(galloc_Allocator* alloc, glint_Game* game, bool ok, void* user);
 
-bool glint_run(galloc_Allocator alloc, glint_Game* game);
+bool glint_run(galloc_Allocator* alloc, glint_Game* game);
 
-bool glint_run_with_completion(galloc_Allocator alloc, glint_Game* game, glint_RunEndFn end, void* user);
+bool glint_run_with_completion(galloc_Allocator* alloc, glint_Game* game, glint_RunEndFn end, void* user);
 
 #ifdef __cplusplus
 }

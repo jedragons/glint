@@ -1,13 +1,14 @@
+#include "../script/luau_test.h"
+
 #include <glint/core/alloc.h>
 #include <glint/modules/types/bindings.h>
 #include <glint/unit/unit.h>
 
-#include <lauxlib.h>
 #include <lua.h>
 #include <lualib.h>
 
 typedef struct gtypes__TestContext {
-    galloc_Allocator alloc;
+    galloc_Allocator* alloc;
     lua_State* lua;
 } gtypes__TestContext;
 
@@ -196,6 +197,20 @@ GUNIT_TEST(color_construction,
         gunit_assert("construct a color with implicit alpha", gtypes__test_run(&context, source));
     })
 
+    GUNIT_SECTION("preserves the high bit of a packed RGBA value", {
+        const char* source =
+            "local color = Color.new(0xff804020)\n"
+            "assert(color.r == 255 and color.g == 128 and color.b == 64 and color.a == 32)\n";
+        gunit_assert("unpack unsigned RGBA", gtypes__test_run(&context, source));
+    })
+
+    GUNIT_SECTION("rejects fractional channels", {
+        gunit_assert(
+            "reject a fractional red component",
+            gtypes__test_run(&context, "assert(not pcall(Color.new, 1.5, 0, 0))")
+        );
+    })
+
     GUNIT_SECTION("uses the supplied alpha component", {
         const char* source =
             "local color = Color.new(1, 2, 3, 4)\n"
@@ -262,7 +277,7 @@ static void gtypes__test_free(void* user) {
 }
 
 static bool gtypes__test_run(gtypes__TestContext* context, const char* source) {
-    if (luaL_dostring(context->lua, source) == LUA_OK) {
+    if (gtest_luau_run(context->lua, source)) {
         return true;
     }
 

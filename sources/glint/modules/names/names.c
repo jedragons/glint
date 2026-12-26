@@ -4,7 +4,7 @@
 #include <string.h>
 
 typedef struct gname__Name {
-    galloc_Allocator alloc;
+    galloc_Allocator* alloc;
     char* text;
 } gname__Name;
 
@@ -42,7 +42,7 @@ const char* gname_get(gecs_Entity handle) {
 bool gname_set(gecs_Entity handle, const char* name) {
     gecs_World* world = handle.world;
     gecs_ID entity = handle.id;
-    galloc_Allocator alloc = glint_allocator(world);
+    galloc_Allocator* alloc = glint_allocator(world);
     if (!gecs_Entity_alive(handle)) {
         return false;
     }

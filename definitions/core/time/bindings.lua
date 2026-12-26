@@ -14,6 +14,7 @@ function Stopwatch.new() end
 ---@return Stopwatch
 function Stopwatch.set(e, sw) end
 
+---Returns a live reference to the entity's stopwatch. Raises an error if the component is missing.
 ---@param e Entity
 ---@return Stopwatch
 function Stopwatch.get(e) end
@@ -70,6 +71,7 @@ function Timer.new(duration, mode) end
 ---@return Timer
 function Timer.set(e, duration, mode) end
 
+---Returns a live reference to the entity's timer. Raises an error if the component is missing.
 ---@param e Entity
 ---@return Timer
 function Timer.get(e) end

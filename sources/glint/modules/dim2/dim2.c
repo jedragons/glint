@@ -9,11 +9,11 @@
 
 #define GDIM2_ATLAS_ASSET_TYPE "glint.dim2.atlas"
 
-static char* gdim2__copy_path(galloc_Allocator alloc, const char* path);
-static bool gdim2__cache_load(galloc_Allocator alloc, void* instance, const char* path, void* user);
-static void gdim2__cache_unload(galloc_Allocator alloc, void* instance, void* user);
-static bool gdim2__reload_asset(galloc_Allocator alloc, gdim2_Dim2* dim2, gdim2__AtlasAsset* asset);
-static bool gdim2__cache_reload(galloc_Allocator alloc, void* instance, const char* path, void* user);
+static char* gdim2__copy_path(galloc_Allocator* alloc, const char* path);
+static bool gdim2__cache_load(galloc_Allocator* alloc, void* instance, const char* path, void* user);
+static void gdim2__cache_unload(galloc_Allocator* alloc, void* instance, void* user);
+static bool gdim2__reload_asset(galloc_Allocator* alloc, gdim2_Dim2* dim2, gdim2__AtlasAsset* asset);
+static bool gdim2__cache_reload(galloc_Allocator* alloc, void* instance, const char* path, void* user);
 static void gdim2__draw_frame(
     const gdim2__AtlasAsset* asset,
     const gdim2_atlas_Frame* frame,
@@ -25,7 +25,7 @@ gdim2_Dim2* gdim2_new(gecs_World* world, gvfs_Vfs* vfs, gasset_Cache* assets) {
         return NULL;
     }
 
-    galloc_Allocator alloc = glint_allocator(world);
+    galloc_Allocator* alloc = glint_allocator(world);
     gdim2_Dim2* dim2 = galloc_calloc(alloc, 1, sizeof(*dim2));
     if (dim2 == NULL) {
         return NULL;
@@ -87,7 +87,7 @@ gdim2_Dim2* gdim2_new(gecs_World* world, gvfs_Vfs* vfs, gasset_Cache* assets) {
     return dim2;
 }
 
-bool gdim2_destroy(galloc_Allocator alloc, gdim2_Dim2* dim2) {
+bool gdim2_destroy(galloc_Allocator* alloc, gdim2_Dim2* dim2) {
     if (dim2 == NULL) {
         return true;
     }
@@ -125,7 +125,7 @@ bool gdim2_busy(const gdim2_Dim2* dim2) {
     return dim2 != NULL && gasset_Cache_busy(dim2->cache);
 }
 
-void gdim2_update(galloc_Allocator alloc, gdim2_Dim2* dim2, float delta) {
+void gdim2_update(galloc_Allocator* alloc, gdim2_Dim2* dim2, float delta) {
     if (dim2 == NULL) {
         return;
     }
@@ -170,11 +170,11 @@ void gdim2_render(gdim2_Dim2* dim2) {
     }
 }
 
-gdim2__AtlasAsset* gdim2__load_asset(galloc_Allocator alloc, gdim2_Dim2* dim2, const char* path) {
+gdim2__AtlasAsset* gdim2__load_asset(galloc_Allocator* alloc, gdim2_Dim2* dim2, const char* path) {
     return gasset_Cache_load(alloc, dim2->cache, GDIM2_ATLAS_ASSET_TYPE, path);
 }
 
-static char* gdim2__copy_path(galloc_Allocator alloc, const char* path) {
+static char* gdim2__copy_path(galloc_Allocator* alloc, const char* path) {
     size_t length = strlen(path);
     if (length == SIZE_MAX) {
         return NULL;
@@ -188,7 +188,7 @@ static char* gdim2__copy_path(galloc_Allocator alloc, const char* path) {
     return copy;
 }
 
-static bool gdim2__cache_load(galloc_Allocator alloc, void* instance, const char* path, void* user) {
+static bool gdim2__cache_load(galloc_Allocator* alloc, void* instance, const char* path, void* user) {
     gdim2_Dim2* dim2 = user;
     gdim2__AtlasAsset* asset = instance;
     asset->path = gdim2__copy_path(alloc, path);
@@ -218,7 +218,7 @@ static bool gdim2__cache_load(galloc_Allocator alloc, void* instance, const char
     return true;
 }
 
-static void gdim2__cache_unload(galloc_Allocator alloc, void* instance, void* user) {
+static void gdim2__cache_unload(galloc_Allocator* alloc, void* instance, void* user) {
     gdim2_Dim2* dim2 = user;
     gdim2__AtlasAsset* asset = instance;
     gdim2__AtlasAsset** link = &dim2->assets;
@@ -235,7 +235,7 @@ static void gdim2__cache_unload(galloc_Allocator alloc, void* instance, void* us
     galloc_free(alloc, asset->path);
 }
 
-static bool gdim2__reload_asset(galloc_Allocator alloc, gdim2_Dim2* dim2, gdim2__AtlasAsset* asset) {
+static bool gdim2__reload_asset(galloc_Allocator* alloc, gdim2_Dim2* dim2, gdim2__AtlasAsset* asset) {
     gdim2_atlas_Atlas atlas = {0};
     if (!gdim2__asset_read(alloc, dim2->vfs, asset->path, &atlas)) {
         return false;
@@ -291,7 +291,7 @@ error:
     return false;
 }
 
-static bool gdim2__cache_reload(galloc_Allocator alloc, void* instance, const char* path, void* user) {
+static bool gdim2__cache_reload(galloc_Allocator* alloc, void* instance, const char* path, void* user) {
     (void)path;
     gdim2__AtlasAsset* asset = instance;
     bool ok = gdim2__reload_asset(alloc, user, asset);

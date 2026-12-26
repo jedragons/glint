@@ -35,7 +35,7 @@ gmod_Module gdim2_module(void) {
 }
 
 static bool gdim2__module_dim2_import(gmod_Modules* modules, gecs_World* world, void* user) {
-    galloc_Allocator alloc = glint_allocator(world);
+    galloc_Allocator* alloc = glint_allocator(world);
     (void)world;
     (void)user;
     if (!gmod_Modules_import(alloc, modules, gwindow_module())) {
@@ -54,7 +54,7 @@ static bool gdim2__module_dim2_load(gecs_World* world, void* user, char* error, 
     (void)error_size;
     (void)user;
 
-    galloc_Allocator alloc = glint_allocator(world);
+    galloc_Allocator* alloc = glint_allocator(world);
     gecs_Component host_type = GECS_CONTEXT(world, gdim2_Host);
     gecs_Component service_type = GECS_CONTEXT(world, gdim2_Service);
     const gdim2_Host* host = gecs_context_get(world, host_type);
@@ -135,7 +135,7 @@ static gdim2_Service* gdim2__module_dim2_service(gecs_World* world) {
 static bool gdim2__module_dim2_update(gecs_World* world, void* user, char* error, size_t error_size) {
     (void)error;
     (void)error_size;
-    galloc_Allocator alloc = glint_allocator(world);
+    galloc_Allocator* alloc = glint_allocator(world);
     (void)user;
     gdim2_Service* service = gdim2__module_dim2_service(world);
     if (service != NULL && service->instance != NULL) {
@@ -165,7 +165,7 @@ static bool gdim2__module_dim2_can_unload(gecs_World* world, void* user) {
 }
 
 static void gdim2__module_dim2_unload(gecs_World* world, void* user) {
-    galloc_Allocator alloc = glint_allocator(world);
+    galloc_Allocator* alloc = glint_allocator(world);
     (void)user;
     gecs_Component type = gecs_context_find(world, "gdim2_Service");
     gdim2_Service* service = type != 0 ? gecs_context_get(world, type) : NULL;

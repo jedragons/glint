@@ -6,17 +6,25 @@ Simple Game Engine with ECS and Luau Scripting
 
 ## Building
 
-Building Glint requires CMake, a C compiler, a C++17 compiler for Luau and `c3c` (tested with 0.8.6).
+Building Glint requires CMake, a C compiler, a C++17 compiler for Luau and `c3c` (tested with 0.8.7).
 The presets use Ninja.
 
-Luau and raylib are included under `vendor/`. Lua 5.4 is disabled. The engine
-bindings still use the Lua 5.4 API, so the full build will fail until they are
-ported. To build and test just the Luau compiler and VM from C, run
+Glint bundles Luau and raylib under `vendor/`. To test the Luau compiler, VM
+and [raw C3 bindings](vendor/README.md#luau) independently, run
 
 ```bash
 just configure luau
 just build luau
 just test luau
+```
+
+The script preset runs the C runtime, entity lifecycle and behavior tests against
+the C3 script module, ECS, asset cache and virtual filesystem.
+
+```bash
+just configure script
+just build script
+just test script
 ```
 
 The full engine commands are
@@ -28,7 +36,7 @@ just test
 ```
 
 These commands default to `build/default/`. To debug one engine suite directly, run
-for example `build/default/tests/glint_suites_test allocator`.
+for example `build/default/tests/glint_suites_test ecs`.
 
 - On Linux, the bundled GLFW builds both Wayland and X11 backends. Install `wayland-scanner`,
   `pkg-config`, and the development files for Wayland, xkbcommon and X11.
@@ -52,6 +60,11 @@ just run-example glint_basic
 ```
 
 ## Using glint in your own project
+
+The C API takes a borrowed `galloc_Allocator*` handle. Use
+`galloc_Allocator* alloc = galloc_malloc_allocator();` for the default heap.
+Pass the same handle to game creation, frame and loop calls, and destruction.
+If you supply a C3 allocator, keep its handle and backing state alive for that entire time.
 
 ### CMake
 

@@ -4,7 +4,7 @@
 
 #include <limits.h>
 
-bool gaudio_Device_open(galloc_Allocator alloc, gaudio_Device* device, uint32_t buffer_size) {
+bool gaudio_Device_open(galloc_Allocator* alloc, gaudio_Device* device, uint32_t buffer_size) {
     (void)alloc;
 
     if (device == NULL || device->open || buffer_size > INT_MAX) {

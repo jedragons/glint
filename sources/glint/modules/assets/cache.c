@@ -47,14 +47,14 @@ struct gasset_Cache {
 };
 
 typedef struct gasset__AssetCachePoll {
-    galloc_Allocator alloc;
+    galloc_Allocator* alloc;
     gasset_Cache* cache;
 } gasset__AssetCachePoll;
 
-static char* gasset__cache_cache_copy_string(galloc_Allocator alloc, const char* text);
+static char* gasset__cache_cache_copy_string(galloc_Allocator* alloc, const char* text);
 
 static bool gasset__cache_cache_grow(
-    galloc_Allocator alloc,
+    galloc_Allocator* alloc,
     void** items,
     size_t count,
     size_t* capacity,
@@ -67,11 +67,11 @@ static gasset__AssetCacheEntry* gasset__cache_find_entry(gasset_Cache* cache, si
 
 static bool gasset__cache_is_active(const gasset_Cache* cache, size_t type, const char* path);
 
-static bool gasset__cache_reload_entry(galloc_Allocator alloc, gasset_Cache* cache, gasset__AssetCacheEntry* entry);
+static bool gasset__cache_reload_entry(galloc_Allocator* alloc, gasset_Cache* cache, gasset__AssetCacheEntry* entry);
 
 static void gasset__cache_asset_changed(const char* native_path, void* user);
 
-gasset_Cache* gasset_Cache_create(galloc_Allocator alloc) {
+gasset_Cache* gasset_Cache_create(galloc_Allocator* alloc) {
     gasset_Cache* cache = galloc_calloc(alloc, 1, sizeof(*cache));
 
     if (cache == NULL) {
@@ -91,7 +91,7 @@ bool gasset_Cache_busy(const gasset_Cache* cache) {
     return cache == NULL || cache->destroying || cache->polling || cache->active != NULL;
 }
 
-void gasset_Cache_destroy(galloc_Allocator alloc, gasset_Cache* cache) {
+void gasset_Cache_destroy(galloc_Allocator* alloc, gasset_Cache* cache) {
     if (cache == NULL || cache->destroying || cache->active != NULL || cache->polling) {
         return;
     }
@@ -126,7 +126,7 @@ void gasset_Cache_destroy(galloc_Allocator alloc, gasset_Cache* cache) {
 }
 
 bool gasset_Cache_register(
-    galloc_Allocator alloc,
+    galloc_Allocator* alloc,
     gasset_Cache* cache,
     const char* type,
     size_t instance_size,
@@ -173,7 +173,7 @@ bool gasset_Cache_register(
     return true;
 }
 
-bool gasset_Cache_unregister(galloc_Allocator alloc, gasset_Cache* cache, const char* name) {
+bool gasset_Cache_unregister(galloc_Allocator* alloc, gasset_Cache* cache, const char* name) {
     size_t type = gasset__cache_find_type(cache, name);
     if (type == SIZE_MAX || cache->destroying || cache->active != NULL || cache->polling) {
         return false;
@@ -223,7 +223,7 @@ bool gasset_Cache_unregister(galloc_Allocator alloc, gasset_Cache* cache, const 
     return true;
 }
 
-void* gasset_Cache_load(galloc_Allocator alloc, gasset_Cache* cache, const char* type, const char* path) {
+void* gasset_Cache_load(galloc_Allocator* alloc, gasset_Cache* cache, const char* type, const char* path) {
     size_t index = gasset__cache_find_type(cache, type);
     if (index == SIZE_MAX || cache->destroying || path == NULL || gasset__cache_is_active(cache, index, path)) {
         return NULL;
@@ -295,7 +295,7 @@ bool gasset_Cache_contains(const gasset_Cache* cache, const char* type, const ch
     return gasset_Cache_get(cache, type, path) != NULL;
 }
 
-bool gasset_Cache_reload(galloc_Allocator alloc, gasset_Cache* cache, const char* type, const char* path) {
+bool gasset_Cache_reload(galloc_Allocator* alloc, gasset_Cache* cache, const char* type, const char* path) {
     size_t index = gasset__cache_find_type(cache, type);
     if (index == SIZE_MAX || cache->destroying || path == NULL) {
         return false;
@@ -310,7 +310,7 @@ bool gasset_Cache_reload(galloc_Allocator alloc, gasset_Cache* cache, const char
 }
 
 bool gasset_Cache_watch(
-    galloc_Allocator alloc,
+    galloc_Allocator* alloc,
     gasset_Cache* cache,
     const char* type,
     const char* path,
@@ -359,7 +359,7 @@ bool gasset_Cache_watch(
     return true;
 }
 
-void gasset_Cache_poll(galloc_Allocator alloc, gasset_Cache* cache) {
+void gasset_Cache_poll(galloc_Allocator* alloc, gasset_Cache* cache) {
     if (cache == NULL || cache->destroying || cache->polling || cache->watcher == NULL) {
         return;
     }
@@ -370,7 +370,7 @@ void gasset_Cache_poll(galloc_Allocator alloc, gasset_Cache* cache) {
     cache->polling = false;
 }
 
-static char* gasset__cache_cache_copy_string(galloc_Allocator alloc, const char* text) {
+static char* gasset__cache_cache_copy_string(galloc_Allocator* alloc, const char* text) {
     size_t length = strlen(text);
     char* copy = galloc_alloc(alloc, length + 1);
 
@@ -382,7 +382,7 @@ static char* gasset__cache_cache_copy_string(galloc_Allocator alloc, const char*
 }
 
 static bool gasset__cache_cache_grow(
-    galloc_Allocator alloc,
+    galloc_Allocator* alloc,
     void** items,
     size_t count,
     size_t* capacity,
@@ -391,7 +391,7 @@ static bool gasset__cache_cache_grow(
     size_t grown_capacity = *capacity != 0 ? *capacity * 2 : 4;
     void* grown = NULL;
     if (grown_capacity > count && grown_capacity <= SIZE_MAX / element_size) {
-        grown = galloc_realloc(alloc, *items, *capacity * element_size, grown_capacity * element_size);
+        grown = galloc_realloc(alloc, *items, grown_capacity * element_size);
     }
     if (grown == NULL) {
         return false;
@@ -440,7 +440,7 @@ static bool gasset__cache_is_active(const gasset_Cache* cache, size_t type, cons
     return false;
 }
 
-static bool gasset__cache_reload_entry(galloc_Allocator alloc, gasset_Cache* cache, gasset__AssetCacheEntry* entry) {
+static bool gasset__cache_reload_entry(galloc_Allocator* alloc, gasset_Cache* cache, gasset__AssetCacheEntry* entry) {
     size_t index = entry->type;
     char* path = entry->path;
     void* instance = entry->instance;

@@ -1,3 +1,5 @@
+#include "core/test_allocator.h"
+
 #include <glint/glint.h>
 #include <glint/unit/unit.h>
 
@@ -45,12 +47,12 @@ typedef struct glint__RaylibState {
 } glint__RaylibState;
 
 typedef struct glint__WindowContext {
-    galloc_Allocator alloc;
+    galloc_Allocator* alloc;
     glint_Game* game;
     glint__RaylibState state;
     void* source;
     bool completed;
-    int32_t allocator_state;
+    gtest_Allocations allocator_state;
 } glint__WindowContext;
 
 static glint__RaylibState* glint__test_state;
@@ -73,10 +75,10 @@ static void glint__test_reset_raylib(void);
 #ifdef GLINT_TEST_WEB
 static bool glint__test_browser_tick(void);
 static bool glint__test_check_loop_allocator(gecs_World* world, void* user, char* error, size_t error_size);
-static void glint__test_end_and_destroy(galloc_Allocator alloc, glint_Game* game, bool ok, void* user);
+static void glint__test_end_and_destroy(galloc_Allocator* alloc, glint_Game* game, bool ok, void* user);
 static bool glint__test_fail_frame(gecs_World* world, void* user, char* error, size_t error_size);
-static void glint__test_failed_and_destroy(galloc_Allocator alloc, glint_Game* game, bool ok, void* user);
-static void glint__test_record_completion(galloc_Allocator alloc, glint_Game* game, bool ok, void* user);
+static void glint__test_failed_and_destroy(galloc_Allocator* alloc, glint_Game* game, bool ok, void* user);
+static void glint__test_record_completion(galloc_Allocator* alloc, glint_Game* game, bool ok, void* user);
 #endif
 
 #ifdef GLINT_TEST_WEB
@@ -369,12 +371,11 @@ GUNIT_TEST(web_loop_failure_completion,
 GUNIT_TEST(web_loop_preserves_allocator_state,
     glint__WindowContext context = {0};
     gunit_defer(glint__test_context_free, &context);
-    context.alloc = galloc_malloc_allocator();
-    context.alloc.data = &context.allocator_state;
+    context.alloc = gtest_allocator_new(&context.allocator_state);
     const gmod_Module module = {
         GMOD_INIT,
         .name = "allocator",
-        .user = &context.allocator_state,
+        .user = context.alloc,
         .update = glint__test_check_loop_allocator
     };
     const glint_Config config = {.asset_root = glint__test_asset_root, .modules = &module, .module_count = 1};
@@ -586,11 +587,11 @@ static bool glint__test_browser_tick(void) {
 static bool glint__test_check_loop_allocator(gecs_World* world, void* user, char* error, size_t error_size) {
     (void)error;
     (void)error_size;
-    const galloc_Allocator alloc = glint_allocator(world);
-    return gunit_check("scheduled frame uses the supplied allocator state", alloc.data == user);
+    const galloc_Allocator* alloc = glint_allocator(world);
+    return gunit_check("scheduled frame uses the supplied allocator state", galloc_same(alloc, user));
 }
 
-static void glint__test_end_and_destroy(galloc_Allocator alloc, glint_Game* game, bool ok, void* user) {
+static void glint__test_end_and_destroy(galloc_Allocator* alloc, glint_Game* game, bool ok, void* user) {
     glint__WindowContext* context = user;
     context->completed = ok;
     if (!gunit_check("platform cancels before completion", glint__test_state->scheduled_frame == NULL)) {
@@ -602,7 +603,7 @@ static void glint__test_end_and_destroy(galloc_Allocator alloc, glint_Game* game
     context->game = NULL;
 }
 
-static void glint__test_record_completion(galloc_Allocator alloc, glint_Game* game, bool ok, void* user) {
+static void glint__test_record_completion(galloc_Allocator* alloc, glint_Game* game, bool ok, void* user) {
     (void)alloc;
     (void)game;
     (void)ok;
@@ -616,7 +617,7 @@ static bool glint__test_fail_frame(gecs_World* world, void* user, char* error, s
     return false;
 }
 
-static void glint__test_failed_and_destroy(galloc_Allocator alloc, glint_Game* game, bool ok, void* user) {
+static void glint__test_failed_and_destroy(galloc_Allocator* alloc, glint_Game* game, bool ok, void* user) {
     glint__WindowContext* context = user;
     context->completed = !ok && strcmp(glint_error(game), "frame failed") == 0;
     if (!gunit_check("completion may destroy game", glint_destroy(alloc, game))) {
@@ -638,7 +639,7 @@ static void glint__test_capture_log(glog_Level level, const char* format, va_lis
 static bool glint__test_context_create(glint__WindowContext* context, const glint_Config* config) {
     glint__test_state = &context->state;
     glint__test_reset_raylib();
-    if (context->alloc.ftable == NULL) {
+    if (context->alloc == NULL) {
         context->alloc = galloc_malloc_allocator();
     }
     context->game = glint_new(context->alloc, config);
@@ -660,6 +661,10 @@ static void glint__test_context_free(void* user) {
     }
     galloc_free(context->alloc, context->source);
     context->source = NULL;
+    if (context->alloc != NULL && context->alloc != galloc_malloc_allocator()) {
+        gunit_check("test allocator has no leaks", gtest_allocator_free(context->alloc) == 0);
+        context->alloc = NULL;
+    }
     glog_set_level(GLOG_INFO);
     glint__test_state = NULL;
 }

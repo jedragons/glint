@@ -7,7 +7,7 @@
 #include <string.h>
 
 typedef struct gmod__SharedContext {
-    galloc_Allocator alloc;
+    galloc_Allocator* alloc;
     void* library;
     gecs_World* world;
     gmod_Modules* modules;

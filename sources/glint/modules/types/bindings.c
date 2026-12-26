@@ -3,9 +3,10 @@
 #include <glint/math/color.h>
 #include <glint/math/vec2.h>
 
-#include <lauxlib.h>
 #include <lua.h>
+#include <lualib.h>
 
+#include <math.h>
 #include <stdint.h>
 #include <string.h>
 
@@ -52,12 +53,12 @@ static int gtypes_bindings__color_new(lua_State* lua);
 static int gtypes_bindings__color_index(lua_State* lua);
 static void gtypes_bindings__set_function(lua_State* lua, const char* name, lua_CFunction function);
 
-void gtypes_bindings_push_vec2(galloc_Allocator alloc, lua_State* lua, float x, float y) {
+void gtypes_bindings_push_vec2(galloc_Allocator* alloc, lua_State* lua, float x, float y) {
     (void)alloc;
     gtypes_bindings__push_vec2(lua, x, y);
 }
 
-void gtypes_bindings_install_vec2_ops(galloc_Allocator alloc, lua_State* lua, int metatable) {
+void gtypes_bindings_install_vec2_ops(galloc_Allocator* alloc, lua_State* lua, int metatable) {
     (void)alloc;
     metatable = lua_absindex(lua, metatable);
     lua_pushvalue(lua, metatable);
@@ -73,7 +74,7 @@ void gtypes_bindings_install_vec2_ops(galloc_Allocator alloc, lua_State* lua, in
     lua_pop(lua, 1);
 }
 
-bool gtypes_bindings_bind(galloc_Allocator alloc, lua_State* lua) {
+bool gtypes_bindings_bind(galloc_Allocator* alloc, lua_State* lua) {
     if (lua == NULL) {
         return false;
     }
@@ -101,20 +102,20 @@ bool gtypes_bindings_bind(galloc_Allocator alloc, lua_State* lua) {
     return true;
 }
 
-bool gtypes_bindings_install(galloc_Allocator alloc, lua_State* lua) {
+bool gtypes_bindings_install(galloc_Allocator* alloc, lua_State* lua) {
     if (lua == NULL) {
         return false;
     }
 
-    lua_pushcfunction(lua, gtypes_bindings__install);
-    lua_pushlightuserdata(lua, &alloc);
+    lua_pushcfunction(lua, gtypes_bindings__install, "gtypes_bindings__install");
+    lua_pushlightuserdata(lua, alloc);
     return lua_pcall(lua, 1, 0, 0) == LUA_OK;
 }
 
 static int gtypes_bindings__install(lua_State* lua) {
     galloc_Allocator* alloc = lua_touserdata(lua, 1);
-    if (!gtypes_bindings_bind(*alloc, lua)) {
-        return luaL_error(lua, "could not register type bindings");
+    if (!gtypes_bindings_bind(alloc, lua)) {
+        luaL_error(lua, "could not register type bindings");
     }
 
     return 0;
@@ -124,7 +125,8 @@ static void gtypes_bindings__push_vec2(lua_State* lua, float x, float y) {
     lua_createtable(lua, 0, 2);
     gtypes_bindings__number_field(lua, "x", x);
     gtypes_bindings__number_field(lua, "y", y);
-    luaL_setmetatable(lua, GTYPES_BINDINGS_VEC2_META);
+    luaL_getmetatable(lua, GTYPES_BINDINGS_VEC2_META);
+    lua_setmetatable(lua, -2);
 }
 
 static void gtypes_bindings__number_field(lua_State* lua, const char* key, lua_Number value) {
@@ -235,8 +237,8 @@ static int gtypes_bindings__rect_new(lua_State* lua) {
 }
 
 static uint8_t gtypes_bindings__color_channel(lua_State* lua, int index) {
-    lua_Integer value = luaL_checkinteger(lua, index);
-    if (value < 0 || value > 255) {
+    const lua_Number value = luaL_checknumber(lua, index);
+    if (value < 0 || value > 255 || trunc(value) != value) {
         luaL_argerror(lua, index, "expected color channel between 0 and 255");
     }
 
@@ -258,7 +260,11 @@ static int gtypes_bindings__color_new(lua_State* lua) {
     uint8_t b = 0;
     uint8_t a = 0;
     if (count == 1) {
-        uint32_t hex = (uint32_t)luaL_checkinteger(lua, 1);
+        const lua_Number packed = luaL_checknumber(lua, 1);
+        if (packed < INT32_MIN || packed > UINT32_MAX || trunc(packed) != packed) {
+            luaL_argerror(lua, 1, "expected a packed RGBA integer");
+        }
+        const uint32_t hex = (uint32_t)(int64_t)packed;
         gcolor_Color color = gcolor_from_hex(hex);
         r = color.r;
         g = color.g;
@@ -270,7 +276,7 @@ static int gtypes_bindings__color_new(lua_State* lua) {
         b = gtypes_bindings__color_channel(lua, 3);
         a = count == 4 ? gtypes_bindings__color_channel(lua, 4) : 255;
     } else if (count != 0) {
-        return luaL_error(lua, "Color.new expects zero, one, three, or four arguments");
+        luaL_error(lua, "Color.new expects zero, one, three, or four arguments");
     }
 
     gtypes_bindings__push_color(lua, r, g, b, a);
@@ -292,6 +298,6 @@ static int gtypes_bindings__color_index(lua_State* lua) {
 }
 
 static void gtypes_bindings__set_function(lua_State* lua, const char* name, lua_CFunction function) {
-    lua_pushcfunction(lua, function);
+    lua_pushcfunction(lua, function, name);
     lua_setfield(lua, -2, name);
 }

@@ -14,7 +14,7 @@ struct glint_Game {
 };
 
 typedef struct glint__RunState {
-    galloc_Allocator alloc;
+    galloc_Allocator* alloc;
     glint_RunEndFn end;
     void* user;
 } glint__RunState;
@@ -24,8 +24,8 @@ static glint__RunState* glint__game_run_state(glint_Game* game);
 static bool glint__game_run_frame(void* user, float delta);
 static void glint__game_run_end(void* user, bool ok);
 
-glint_Game* glint_new(galloc_Allocator alloc, const glint_Config* config) {
-    if (config == NULL) {
+glint_Game* glint_new(galloc_Allocator* alloc, const glint_Config* config) {
+    if (alloc == NULL || config == NULL) {
         return NULL;
     }
 
@@ -91,7 +91,7 @@ fail:
     return NULL;
 }
 
-bool glint_destroy(galloc_Allocator alloc, glint_Game* game) {
+bool glint_destroy(galloc_Allocator* alloc, glint_Game* game) {
     if (game == NULL) {
         return true;
     }
@@ -114,7 +114,7 @@ bool glint_destroy(galloc_Allocator alloc, glint_Game* game) {
     return true;
 }
 
-bool glint_frame(galloc_Allocator alloc, glint_Game* game, float delta_time) {
+bool glint_frame(galloc_Allocator* alloc, glint_Game* game, float delta_time) {
     if (game == NULL) {
         return false;
     }
@@ -176,7 +176,7 @@ gvfs_Vfs* glint_vfs(glint_Game* game) {
     return service != NULL ? service->vfs : NULL;
 }
 
-bool glint_run_with_completion(galloc_Allocator alloc, glint_Game* game, glint_RunEndFn end, void* user) {
+bool glint_run_with_completion(galloc_Allocator* alloc, glint_Game* game, glint_RunEndFn end, void* user) {
     if (game == NULL) {
         return false;
     }
@@ -209,7 +209,7 @@ bool glint_run_with_completion(galloc_Allocator alloc, glint_Game* game, glint_R
     return gplatform_run_loop(glint__game_run_frame, glint__game_run_end, game);
 }
 
-bool glint_run(galloc_Allocator alloc, glint_Game* game) {
+bool glint_run(galloc_Allocator* alloc, glint_Game* game) {
     return glint_run_with_completion(alloc, game, NULL, NULL);
 }
 

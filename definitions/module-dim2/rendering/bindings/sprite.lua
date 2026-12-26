@@ -1,5 +1,6 @@
 ---@meta
 
+---A sprite value resolves its frame by name when applied after an atlas reload.
 ---@class Sprite
 Sprite = {}
 

@@ -43,9 +43,9 @@ struct gdim2_Dim2 {
 extern "C" {
 #endif
 
-gdim2__AtlasAsset* gdim2__load_asset(galloc_Allocator alloc, gdim2_Dim2* dim2, const char* path);
+gdim2__AtlasAsset* gdim2__load_asset(galloc_Allocator* alloc, gdim2_Dim2* dim2, const char* path);
 
-gdim2_bindings_State* gdim2_bindings__new(galloc_Allocator alloc, gdim2_Dim2* dim2);
+gdim2_bindings_State* gdim2_bindings__new(galloc_Allocator* alloc, gdim2_Dim2* dim2);
 
 void gdim2_bindings__destroy(gdim2_bindings_State* bindings);
 

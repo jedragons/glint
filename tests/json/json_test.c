@@ -1,23 +1,14 @@
+#include "../core/test_allocator.h"
+
 #include <glint/json/json.h>
 #include <glint/unit/unit.h>
 
 #include <stdlib.h>
 #include <string.h>
 
-typedef struct {
-    size_t attempts;
-    size_t fail_at;
-    size_t live;
-} gjson__TestTrackingAllocator;
-
-static void* gjson__test_tracking_alloc(void* data, size_t size);
-static void gjson__test_tracking_free(void* data, void* ptr);
-static void* gjson__test_tracking_calloc(void* data, size_t count, size_t size);
-static void* gjson__test_tracking_realloc(void* data, void* ptr, size_t old_size, size_t new_size);
-
 typedef struct gjson__TestContext {
-    galloc_Allocator alloc;
-    gjson__TestTrackingAllocator tracking;
+    galloc_Allocator* alloc;
+    gtest_Allocations tracking;
     gjson_Value* value;
 } gjson__TestContext;
 
@@ -146,7 +137,7 @@ GUNIT_TEST(json_tree_free_releases_allocations,
     gunit_defer(gjson__test_free, &context);
     gjson__test_create(&context);
     gunit_assert("parse JSON fixture", gjson__test_parse(&context, gjson__test_document));
-    gunit_assert("parse allocates", context.tracking.attempts > 0);
+    gunit_assert("parse allocates", context.tracking.calls > 0);
     gjson_Value_free(context.alloc, context.value);
     context.value = NULL;
     gunit_assert("parsed tree releases memory", context.tracking.live == 0);
@@ -157,13 +148,13 @@ GUNIT_TEST(json_allocation_failures_release_partial_tree,
     gunit_defer(gjson__test_free, &context);
     gjson__test_create(&context);
     gunit_assert("parse JSON fixture", gjson__test_parse(&context, gjson__test_document));
-    size_t attempts = context.tracking.attempts;
+    size_t attempts = context.tracking.calls;
     gunit_assert("tracked parse allocates", attempts > 0);
     gjson_Value_free(context.alloc, context.value);
     context.value = NULL;
 
     for (size_t failure = 1; failure <= attempts; failure++) {
-        context.tracking.attempts = 0;
+        context.tracking.calls = 0;
         context.tracking.fail_at = failure;
         context.value = gjson_parse(context.alloc, gjson__test_document, strlen(gjson__test_document), NULL);
         gunit_assert("allocation failure reported", context.value == NULL);
@@ -195,6 +186,7 @@ GUNIT_TEST(json_rejects_malformed_inputs,
         {"\"\xc0\x80\"", "reject overlong UTF-8"}
     };
     gjson__TestContext context = {0};
+    gunit_defer(gjson__test_free, &context);
     gjson__test_create(&context);
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         const char* source = cases[i].source;
@@ -208,13 +200,7 @@ GUNIT_TEST(json_rejects_malformed_inputs,
 gunit_main();
 
 static void gjson__test_create(gjson__TestContext* context) {
-    static const galloc_FunctionTable functions = {
-        .alloc = gjson__test_tracking_alloc,
-        .free = gjson__test_tracking_free,
-        .calloc = gjson__test_tracking_calloc,
-        .realloc = gjson__test_tracking_realloc
-    };
-    context->alloc = (galloc_Allocator) {.data = &context->tracking, .ftable = &functions};
+    context->alloc = gtest_allocator_new(&context->tracking);
 }
 
 static void gjson__test_free(void* user) {
@@ -223,59 +209,11 @@ static void gjson__test_free(void* user) {
     if (context->value != NULL) {
         gjson_Value_free(context->alloc, context->value);
     }
+    gunit_check("test allocator has no leaks", gtest_allocator_free(context->alloc) == 0);
+    context->alloc = NULL;
 }
 
 static bool gjson__test_parse(gjson__TestContext* context, const char* source) {
     context->value = gjson_parse(context->alloc, source, strlen(source), NULL);
     return gunit_check("parse JSON document", context->value != NULL);
-}
-
-static void* gjson__test_tracking_alloc(void* data, size_t size) {
-    gjson__TestTrackingAllocator* tracking = data;
-    tracking->attempts += 1;
-    if (tracking->attempts == tracking->fail_at) {
-        return NULL;
-    }
-
-    void* ptr = malloc(size);
-    if (ptr != NULL) {
-        tracking->live += 1;
-    }
-
-    return ptr;
-}
-
-static void gjson__test_tracking_free(void* data, void* ptr) {
-    gjson__TestTrackingAllocator* tracking = data;
-    if (ptr != NULL) {
-        if (!gunit_check("free has a live allocation", tracking->live > 0)) {
-            return;
-        }
-        tracking->live -= 1;
-        free(ptr);
-    }
-}
-
-static void* gjson__test_tracking_calloc(void* data, size_t count, size_t size) {
-    void* ptr = gjson__test_tracking_alloc(data, count * size);
-    if (ptr != NULL) {
-        memset(ptr, 0, count * size);
-    }
-
-    return ptr;
-}
-
-static void* gjson__test_tracking_realloc(void* data, void* ptr, size_t old_size, size_t new_size) {
-    gjson__TestTrackingAllocator* tracking = data;
-    (void)old_size;
-    if (ptr == NULL) {
-        return gjson__test_tracking_alloc(data, new_size);
-    }
-
-    tracking->attempts += 1;
-    if (tracking->attempts == tracking->fail_at) {
-        return NULL;
-    }
-
-    return realloc(ptr, new_size);
 }

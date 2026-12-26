@@ -12,7 +12,7 @@ typedef struct grender__TestContext {
     size_t load_count;
     size_t loaded_size;
     char loaded_type[16];
-    galloc_Allocator alloc;
+    galloc_Allocator* alloc;
     gvfs_Vfs* fs;
     grender_Texture texture;
     FILE* file;

@@ -1,14 +1,70 @@
+if(GLINT_ECS_ONLY)
+    add_executable(glint_ecs_test
+        "${PROJECT_SOURCE_DIR}/sources/glint/core/alloc.c3"
+        "${PROJECT_SOURCE_DIR}/sources/glint/ecs/ecs.c3"
+        core/test_allocator.c3
+        ecs/ecs_test.c
+    )
+    glint_compile_c3(glint_ecs_test)
+    glint_require_c11(glint_ecs_test PRIVATE)
+    target_include_directories(glint_ecs_test PRIVATE "${PROJECT_SOURCE_DIR}/sources")
+    add_test(NAME glint_ecs COMMAND glint_ecs_test)
+    return()
+endif()
+
+if(GLINT_SCRIPT_ONLY)
+    # Exercise the C API against the real ECS, VFS, file watcher and asset cache.
+    set(engine "${PROJECT_SOURCE_DIR}/sources/glint")
+    add_library(glint_script_support STATIC
+        ${GLINT_SCRIPT_C3_SOURCES}
+        "${engine}/core/alloc.c3"
+        "${engine}/ecs/ecs.c3"
+        "${engine}/vfs/vfs.c3"
+        core/test_allocator.c3
+        "${engine}/modules/assets/lib.c"
+        "${engine}/modules/names/lib.c"
+        "${engine}/modules/vfs/lib.c"
+        "${engine}/platform/logging.c"
+        "${engine}/platform/native.c"
+        "${engine}/runtime/modules.c"
+        "${engine}/vfs/lib.c"
+    )
+    glint_compile_c3(glint_script_support)
+    glint_require_c11(glint_script_support PUBLIC)
+    target_include_directories(glint_script_support PUBLIC "${PROJECT_SOURCE_DIR}/sources")
+    target_link_libraries(glint_script_support PUBLIC Glint::luau)
+    if(NOT WIN32)
+        target_link_libraries(glint_script_support PUBLIC m)
+    endif()
+
+    function(glint_script_test name source)
+        add_executable(glint_${name}_test "modules/script/${source}")
+        target_link_libraries(glint_${name}_test PRIVATE glint_script_support)
+        add_test(NAME glint_${name} COMMAND glint_${name}_test)
+    endfunction()
+    glint_script_test(script script_api_test.c)
+    glint_script_test(script_lifecycle script_test.c)
+    glint_script_test(behaviors behaviors_test.c)
+    return()
+endif()
+
 include(${PROJECT_SOURCE_DIR}/cmake/GlintTests.cmake)
 
-add_executable(glint_luau_test modules/script/luau_test.c)
+add_executable(glint_luau_test
+    "${PROJECT_SOURCE_DIR}/vendor/luau.c3/raw.c3"
+    modules/script/luau_raw_test.c3
+    modules/script/luau_test.c
+)
+glint_compile_c3(glint_luau_test)
 glint_require_c11(glint_luau_test PRIVATE)
 target_link_libraries(glint_luau_test PRIVATE Glint::luau)
 add_test(NAME glint_luau COMMAND glint_luau_test)
+add_test(NAME glint_luau_exports
+    COMMAND "${CMAKE_COMMAND}" -P "${CMAKE_CURRENT_SOURCE_DIR}/modules/script/luau_exports.cmake"
+)
 
 glint_unit_runner_test(unit_runner unit/runner_test.c unit/fatal_test.c unit/check_runner.cmake)
 
-glint_add_test(allocator core/allocator_test.c)
-glint_add_test(strings core/strings_test.c)
 glint_add_test(ecs ecs/ecs_test.c)
 # Balance the smaller example batch with parser and asset-cache cases.
 glint_add_test(json json/json_test.c GROUP examples)

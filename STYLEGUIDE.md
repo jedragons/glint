@@ -138,8 +138,8 @@ For example, store the result of `vsnprintf` in an `int`.
 
 ### A.8: Pass small value objects by value
 
-This includes slices, allocators, and ECS entities. Use pointers for mutable
-objects and opaque state.
+This includes slices and ECS entities. Use pointers for mutable objects and
+opaque state, including the borrowed C3 allocator handle `galloc_Allocator*`.
 
 ### A.9: Use an entity when both a world and an ID are needed
 

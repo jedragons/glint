@@ -19,7 +19,7 @@ gmod_Module gtime_module(void) {
 static bool gtime__module_time_import(gmod_Modules* modules, gecs_World* world, void* user) {
     (void)user;
 
-    galloc_Allocator alloc = glint_allocator(world);
+    galloc_Allocator* alloc = glint_allocator(world);
     gecs_Component lua = gecs_context_find(world, "gtypes_LuaService");
     gecs_Component clock = gecs_context_find(world, "gtime_Host");
     bool lua_available = lua > 0 && gecs_context_get(world, lua) != NULL;

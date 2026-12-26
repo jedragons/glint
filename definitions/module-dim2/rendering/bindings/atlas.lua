@@ -1,5 +1,6 @@
 ---@meta
 
+---An atlas belongs to the 2D module that loaded it.
 ---@class Atlas
 Atlas = {}
 

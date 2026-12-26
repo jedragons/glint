@@ -28,9 +28,9 @@ typedef enum gfs_Result {
 typedef bool (*gfs_EntryFn)(const char* name, void* user);
 
 /// Return the UTF-8 working directory, allocated with `alloc`; NULL on failure.
-char* gfs_working_directory(galloc_Allocator alloc);
+char* gfs_working_directory(galloc_Allocator* alloc);
 
-bool gfs_exists(galloc_Allocator alloc, const char* path);
+bool gfs_exists(galloc_Allocator* alloc, const char* path);
 
 /// Read a native file, allocating even for an empty file. Free the result with `alloc`.
 /// `out` is required; `size` may be NULL. Outputs are cleared on failure.
@@ -40,7 +40,7 @@ bool gfs_exists(galloc_Allocator alloc, const char* path);
 /// - `GFS_UNAVAILABLE`
 /// - `GFS_ERROR`
 /// - `GFS_OOM`
-gfs_Result gfs_read(galloc_Allocator alloc, const char* path, void** out, size_t* size);
+gfs_Result gfs_read(galloc_Allocator* alloc, const char* path, void** out, size_t* size);
 
 /// List entry names, excluding `.` and `..`. An early visitor stop succeeds.
 ///
@@ -49,7 +49,7 @@ gfs_Result gfs_read(galloc_Allocator alloc, const char* path, void** out, size_t
 /// - `GFS_UNAVAILABLE`
 /// - `GFS_ERROR`
 /// - `GFS_OOM`
-gfs_Result gfs_list(galloc_Allocator alloc, const char* path, gfs_EntryFn visit, void* user);
+gfs_Result gfs_list(galloc_Allocator* alloc, const char* path, gfs_EntryFn visit, void* user);
 
 #ifdef __cplusplus
 }

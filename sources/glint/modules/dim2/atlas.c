@@ -4,16 +4,20 @@
 #include <stdint.h>
 #include <string.h>
 
-static char* gdim2_atlas__atlas_copy_name(galloc_Allocator alloc, const char* name, size_t length);
+static char* gdim2_atlas__atlas_copy_name(galloc_Allocator* alloc, const char* name, size_t length);
 static bool gdim2_atlas__atlas_frame_number(const gjson_Value* object, const char* key, float* out);
-static bool gdim2_atlas__atlas_read_frames(galloc_Allocator alloc, gdim2_atlas_Atlas* atlas, const gjson_Value* object);
+static bool gdim2_atlas__atlas_read_frames(
+    galloc_Allocator* alloc,
+    gdim2_atlas_Atlas* atlas,
+    const gjson_Value* object
+);
 static bool gdim2_atlas__atlas_read_animations(
-    galloc_Allocator alloc,
+    galloc_Allocator* alloc,
     gdim2_atlas_Atlas* atlas,
     const gjson_Value* object
 );
 
-void gdim2_atlas_destroy(galloc_Allocator alloc, gdim2_atlas_Atlas* atlas) {
+void gdim2_atlas_destroy(galloc_Allocator* alloc, gdim2_atlas_Atlas* atlas) {
     if (atlas == NULL) {
         return;
     }
@@ -60,7 +64,7 @@ const gdim2_atlas_Animation* gdim2_atlas_animation(const gdim2_atlas_Atlas* atla
     return NULL;
 }
 
-bool gdim2_atlas_parse(galloc_Allocator alloc, const char* json, size_t length, gdim2_atlas_Atlas* out) {
+bool gdim2_atlas_parse(galloc_Allocator* alloc, const char* json, size_t length, gdim2_atlas_Atlas* out) {
     if (out == NULL) {
         return false;
     }
@@ -141,7 +145,7 @@ void gdim2_atlas_AnimationPlayer_update(gdim2_atlas_AnimationPlayer* player, flo
     }
 }
 
-static char* gdim2_atlas__atlas_copy_name(galloc_Allocator alloc, const char* name, size_t length) {
+static char* gdim2_atlas__atlas_copy_name(galloc_Allocator* alloc, const char* name, size_t length) {
     if (name == NULL || length == SIZE_MAX || memchr(name, '\0', length) != NULL) {
         return NULL;
     }
@@ -181,7 +185,7 @@ static bool gdim2_atlas__atlas_frame_number(const gjson_Value* object, const cha
 }
 
 static bool gdim2_atlas__atlas_read_frames(
-    galloc_Allocator alloc,
+    galloc_Allocator* alloc,
     gdim2_atlas_Atlas* atlas,
     const gjson_Value* object
 ) {
@@ -226,7 +230,7 @@ static bool gdim2_atlas__atlas_read_frames(
 }
 
 static bool gdim2_atlas__atlas_read_animations(
-    galloc_Allocator alloc,
+    galloc_Allocator* alloc,
     gdim2_atlas_Atlas* atlas,
     const gjson_Value* object
 ) {

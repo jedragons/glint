@@ -7,15 +7,15 @@
 #include <glint/modules/types/bindings.h>
 #include <glint/unit/unit.h>
 
-#include <lauxlib.h>
 #include <lua.h>
+#include <lualib.h>
 
 #include <string.h>
 
 static float gtime__test_frame_time(void* user);
 
 typedef struct gtime__TestContext {
-    galloc_Allocator alloc;
+    galloc_Allocator* alloc;
     gecs_World* first;
     gecs_World* second;
     gscript_lua_Runtime* script;
@@ -141,10 +141,9 @@ GUNIT_TEST(lua_rebound_time_bindings,
     })
 
     GUNIT_SECTION("retained component handles use the original clock after collection", {
+        gunit_assert("release old constructors", gtime__test_run(&context, "old_timer = nil; old_stopwatch = nil"));
+        lua_gc(context.lua, LUA_GCCOLLECT, 0);
         const char* source =
-            "old_timer = nil\n"
-            "old_stopwatch = nil\n"
-            "collectgarbage('collect')\n"
             "assert(first_timer:tick().elapsed == 0.5)\n"
             "assert(first_stopwatch:tick().elapsed == 0.5)\n"
             "assert(timer_alias.elapsed == 0.5)\n"

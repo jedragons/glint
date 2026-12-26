@@ -21,7 +21,7 @@ static bool gtexture__module_import(gmod_Modules* modules, gecs_World* world, vo
     (void)world;
     (void)user;
 
-    galloc_Allocator alloc = glint_allocator(world);
+    galloc_Allocator* alloc = glint_allocator(world);
     return gmod_Modules_import(alloc, modules, gasset_module());
 }
 
@@ -30,7 +30,7 @@ static bool gtexture__module_load(gecs_World* world, void* user, char* error, si
     (void)error_size;
     (void)user;
 
-    galloc_Allocator alloc = glint_allocator(world);
+    galloc_Allocator* alloc = glint_allocator(world);
     gecs_Component st = GECS_CONTEXT(world, gtexture_Service);
     gecs_Component at = GECS_CONTEXT(world, gasset_Service);
     gecs_Component vt = GECS_CONTEXT(world, gvfsmod_Service);
@@ -65,7 +65,7 @@ static bool gtexture__module_load(gecs_World* world, void* user, char* error, si
 static void gtexture__module_unload(gecs_World* world, void* user) {
     (void)user;
 
-    galloc_Allocator alloc = glint_allocator(world);
+    galloc_Allocator* alloc = glint_allocator(world);
     gecs_Component type = gecs_context_find(world, "gtexture_Service");
     gtexture_Service* service = type != 0 ? gecs_context_get(world, type) : NULL;
     if (service == NULL || !service->module_owned) {

@@ -1,3 +1,5 @@
+#include "../core/test_allocator.h"
+
 #include <glint/ecs/ecs.h>
 #include <glint/unit/unit.h>
 
@@ -11,18 +13,12 @@ typedef struct {
 } gecs__TestPosition;
 
 typedef struct {
-    galloc_Allocator alloc;
+    galloc_Allocator* alloc;
     int32_t* ptr;
 } gecs__TestOwned;
 
 static size_t gecs__test_destroyed;
 static size_t gecs__test_clear_destroyed;
-
-typedef struct gecs__TestAllocator {
-    galloc_Allocator backing;
-    bool fail;
-    size_t live;
-} gecs__TestAllocator;
 
 typedef struct gecs__TestBytes {
     uint8_t data[8];
@@ -36,17 +32,13 @@ typedef struct gecs__TestObserver {
 enum { GECS_TEST_ENTITY_CAPACITY = 20 };
 
 static void gecs__test_destroy_owned(void* p);
-static void* gecs__test_alloc(void* data, size_t size);
-static void gecs__test_free(void* data, void* ptr);
-static void* gecs__test_calloc(void* data, size_t count, size_t size);
-static void* gecs__test_realloc(void* data, void* ptr, size_t old_size, size_t new_size);
 static void gecs__test_clear_bytes(void* value);
 static void gecs__test_clear_destructor(void* value);
 static void gecs__test_observe_destroy(gecs_Entity handle, void* user);
 
 typedef struct gecs__TestContext {
-    gecs__TestAllocator allocator;
-    galloc_Allocator alloc;
+    gtest_Allocations allocator;
+    galloc_Allocator* alloc;
     gecs_World* world;
     gecs_World* second_world;
     gecs_Component position;
@@ -96,6 +88,24 @@ GUNIT_TEST(entity_handles_are_world_bound,
     gunit_assert("iteration returns world-bound handle", found.world == context.world && found.id == first.id);
 )
 
+GUNIT_TEST(world_temporary_storage_resets_independently,
+    gecs__TestContext context = {0};
+    gunit_defer(gecs__test_context_free, &context);
+    gunit_assert("create test world", gecs__test_context_create(&context));
+    galloc_Allocator* persistent = glint_allocator(context.world);
+    galloc_Allocator* temp = glint_temp_allocator(context.world);
+    gunit_assert("world provides distinct allocators", persistent != NULL && temp != NULL && temp != persistent);
+
+    context.pending_owned = galloc_alloc(persistent, sizeof(*context.pending_owned));
+    gunit_assert("persistent allocation succeeds", context.pending_owned != NULL);
+    *context.pending_owned = 42;
+    gunit_assert("temporary allocation succeeds", galloc_alloc(temp, 128) != NULL);
+    gecs_World_reset_temp(context.world);
+    gunit_assert("persistent allocation survives reset", *context.pending_owned == 42);
+    gunit_assert("temporary handle stays valid", glint_temp_allocator(context.world) == temp);
+    gunit_assert("temporary storage works after reset", galloc_alloc(temp, 128) != NULL);
+)
+
 GUNIT_TEST(destroyed_handles_remain_stale,
     gecs__TestContext context = {0};
     gunit_defer(gecs__test_context_free, &context);
@@ -134,6 +144,29 @@ GUNIT_TEST(component_registration_is_consistent,
         "find registered component",
         gecs_Component_find(context.world, "gecs__TestPosition") == context.position
     );
+)
+
+GUNIT_TEST(runtime_registration_copies_names_and_zeroes_missing_values,
+    gecs__TestContext context = {0};
+    gunit_defer(gecs__test_context_free, &context);
+    gunit_assert("create test world", gecs__test_context_create(&context));
+    char name[] = "RuntimeType";
+    context.position = gecs_Component_register(context.world, name, sizeof(int32_t), NULL);
+    context.context = gecs_context_register(context.world, name, sizeof(int32_t), NULL);
+    name[0] = 'X';
+    gunit_assert("both types registered", context.position != 0 && context.context != 0);
+    gunit_assert("component owns name", gecs_Component_find(context.world, "RuntimeType") == context.position);
+    gunit_assert("context owns name", gecs_context_find(context.world, "RuntimeType") == context.context);
+
+    gecs_Entity entity = gecs_spawn(context.world);
+    int32_t* component = gecs_Component_set(entity, context.position, NULL);
+    const int32_t* singleton = gecs_context_set(context.world, context.context, NULL);
+    gunit_assert("component starts at zero", component != NULL && *component == 0);
+    gunit_assert("context starts at zero", singleton != NULL && *singleton == 0);
+    *component = 42;
+    component = gecs_Component_set(entity, context.position, NULL);
+    gunit_assert("replacement resets the value", component != NULL && *component == 0);
+    gunit_assert("replacement keeps one row", gecs_Component_count(context.world, context.position) == 1);
 )
 
 GUNIT_TEST(component_removal_preserves_remaining_entities,
@@ -380,17 +413,41 @@ GUNIT_TEST(world_allocation_failure_releases_memory,
     gecs__TestContext context = {0};
     gunit_defer(gecs__test_context_free, &context);
     gecs__test_context_allocator(&context);
-    context.allocator.fail = true;
+    context.allocator.fail_all = true;
     context.world = gecs_World_new(context.alloc);
     gunit_assert("world allocation failure reported", context.world == NULL);
+    gecs__test_context_free(&context);
     gunit_assert("failed world creation releases memory", context.allocator.live == 0);
+)
+
+GUNIT_TEST(spawn_can_retry_after_slot_growth_fails,
+    gecs__TestContext context = {0};
+    gunit_defer(gecs__test_context_free, &context);
+    gunit_assert("create test world", gecs__test_context_create(&context));
+    gecs_Entity first = gecs_spawn(context.world);
+    gunit_assert("first entity spawned", first.id != 0);
+
+    context.allocator.fail_all = true;
+    gecs_Entity next = {0};
+    for (size_t i = 0; i < 256; i++) {
+        next = gecs_spawn(context.world);
+        if (next.id == 0) {
+            break;
+        }
+    }
+    gunit_assert("slot growth reports allocation failure", next.id == 0);
+    gunit_assert("existing handle survives failed growth", gecs_Entity_alive(first));
+    context.allocator.fail_all = false;
+    next = gecs_spawn(context.world);
+    gunit_assert("retry spawns a distinct entity", next.id != 0 && next.id != first.id);
+    gunit_assert("existing handle survives retry", gecs_Entity_alive(first));
 )
 
 GUNIT_TEST(component_registration_with_failing_allocator_is_consistent,
     gecs__TestContext context = {0};
     gunit_defer(gecs__test_context_free, &context);
     gunit_assert("create test world", gecs__test_context_create(&context));
-    context.allocator.fail = true;
+    context.allocator.fail_all = true;
     gecs_Component registered = gecs_Component_register(context.world, "candidate", sizeof(gecs__TestBytes), NULL);
     if (registered == 0) {
         gunit_assert("failed registration leaves no type", gecs_Component_find(context.world, "candidate") == 0);
@@ -400,7 +457,7 @@ GUNIT_TEST(component_registration_with_failing_allocator_is_consistent,
             gecs_Component_find(context.world, "candidate") == registered
         );
     }
-    context.allocator.fail = false;
+    context.allocator.fail_all = false;
     gecs_Component retried = gecs_Component_register(context.world, "candidate", sizeof(gecs__TestBytes), NULL);
     gunit_assert("registration works when allocator recovers", retried != 0);
     if (registered != 0) {
@@ -431,7 +488,7 @@ GUNIT_TEST(component_replacement_with_failing_allocator_preserves_value,
     gunit_assert("create byte component fixtures", gecs__test_bytes_create(&context));
     const gecs__TestBytes first = {{0, 1, 2, 3, 4, 5, 6, 7}};
     const gecs__TestBytes second = {{8, 9, 10, 11, 12, 13, 14, 15}};
-    context.allocator.fail = true;
+    context.allocator.fail_all = true;
     void* replaced = gecs_Component_set(context.entities[0], context.bytes, &second);
     const gecs__TestBytes* expected = replaced != NULL ? &second : &first;
     const gecs__TestBytes* stored = gecs_Component_get(context.entities[0], context.bytes);
@@ -472,14 +529,14 @@ GUNIT_TEST(component_insertions_preserve_aliased_values_with_failing_allocator,
     gunit_assert("create byte component fixtures", gecs__test_bytes_create(&context));
     const size_t count = sizeof(context.entities) / sizeof(context.entities[0]);
     for (size_t i = 2; i < count; i++) {
-        context.allocator.fail = false;
+        context.allocator.fail_all = false;
         context.entities[i] = gecs_spawn(context.world);
         gunit_assert("new target entity spawned", context.entities[i].id != 0);
         const gecs__TestBytes* source = gecs_Component_get(context.entities[0], context.bytes);
         gunit_assert("source component is present", source != NULL);
         const gecs__TestBytes expected = *source;
         size_t before = gecs_Component_count(context.world, context.bytes);
-        context.allocator.fail = true;
+        context.allocator.fail_all = true;
         void* inserted = gecs_Component_set(context.entities[i], context.bytes, source);
         if (inserted == NULL) {
             gunit_assert(
@@ -489,7 +546,7 @@ GUNIT_TEST(component_insertions_preserve_aliased_values_with_failing_allocator,
             source = gecs_Component_get(context.entities[0], context.bytes);
             gunit_assert("failed insertion leaves the source component present", source != NULL);
             gunit_assert("failed insertion preserves source bytes", memcmp(source, &expected, sizeof(expected)) == 0);
-            context.allocator.fail = false;
+            context.allocator.fail_all = false;
             inserted = gecs_Component_set(context.entities[i], context.bytes, source);
             gunit_assert("failed insertion can retry when allocator recovers", inserted != NULL);
         }
@@ -529,7 +586,7 @@ GUNIT_TEST(context_replacement_with_failing_allocator_preserves_value,
     const gecs__TestBytes first = {{0, 1, 2, 3, 4, 5, 6, 7}};
     const gecs__TestBytes second = {{8, 9, 10, 11, 12, 13, 14, 15}};
     gunit_assert("context created", gecs_context_set(context.world, context.context, &first) != NULL);
-    context.allocator.fail = true;
+    context.allocator.fail_all = true;
     void* replaced = gecs_context_set(context.world, context.context, &second);
     const gecs__TestBytes* expected = replaced != NULL ? &second : &first;
     const gecs__TestBytes* stored = gecs_context_get(context.world, context.context);
@@ -537,7 +594,7 @@ GUNIT_TEST(context_replacement_with_failing_allocator_preserves_value,
         "context retains old value on failure or new value on success",
         stored != NULL && memcmp(stored, expected, sizeof(*expected)) == 0
     );
-    context.allocator.fail = false;
+    context.allocator.fail_all = false;
     gunit_assert("tracked context can be removed", gecs_context_remove(context.world, context.context));
 )
 
@@ -620,58 +677,6 @@ static void gecs__test_destroy_owned(void* p) {
     gecs__test_destroyed += 1;
 }
 
-static void* gecs__test_alloc(void* data, size_t size) {
-    gecs__TestAllocator* state = data;
-    if (state->fail) {
-        return NULL;
-    }
-
-    void* p = galloc_alloc(state->backing, size);
-    if (p != NULL) {
-        state->live += 1;
-    }
-
-    return p;
-}
-
-static void gecs__test_free(void* data, void* ptr) {
-    gecs__TestAllocator* state = data;
-    if (!gunit_check("free has a live allocation", state->live > 0)) {
-        return;
-    }
-    state->live -= 1;
-    galloc_free(state->backing, ptr);
-}
-
-static void* gecs__test_calloc(void* data, size_t count, size_t size) {
-    gecs__TestAllocator* state = data;
-    if (state->fail) {
-        return NULL;
-    }
-
-    void* p = galloc_calloc(state->backing, count, size);
-    if (p != NULL) {
-        state->live += 1;
-    }
-
-    return p;
-}
-
-static void* gecs__test_realloc(void* data, void* ptr, size_t old_size, size_t new_size) {
-    gecs__TestAllocator* state = data;
-    if (state->fail) {
-        return NULL;
-    }
-
-    bool fresh = ptr == NULL;
-    void* result = galloc_realloc(state->backing, ptr, old_size, new_size);
-    if (result != NULL && fresh) {
-        state->live += 1;
-    }
-
-    return result;
-}
-
 static void gecs__test_clear_bytes(void* value) {
     memset(value, 0, sizeof(gecs__TestBytes));
 }
@@ -688,10 +693,7 @@ static void gecs__test_observe_destroy(gecs_Entity handle, void* user) {
 }
 
 static void gecs__test_context_allocator(gecs__TestContext* context) {
-    static const galloc_FunctionTable table =
-        {gecs__test_alloc, gecs__test_free, gecs__test_calloc, gecs__test_realloc};
-    context->allocator.backing = galloc_malloc_allocator();
-    context->alloc = (galloc_Allocator) {.data = &context->allocator, .ftable = &table};
+    context->alloc = gtest_allocator_new(&context->allocator);
     gecs__test_destroyed = 0;
     gecs__test_clear_destroyed = 0;
 }
@@ -704,7 +706,10 @@ static bool gecs__test_context_create(gecs__TestContext* context) {
 
 static void gecs__test_context_free(void* user) {
     gecs__TestContext* context = user;
-    context->allocator.fail = false;
+    if (context->alloc == NULL) {
+        return;
+    }
+    context->allocator.fail_all = false;
     galloc_free(context->alloc, context->pending_owned);
     context->pending_owned = NULL;
     if (context->world != NULL) {
@@ -716,6 +721,9 @@ static void gecs__test_context_free(void* user) {
         gecs_World_free(context->second_world);
         context->second_world = NULL;
     }
+    context->allocator.live = gtest_allocator_free(context->alloc);
+    context->alloc = NULL;
+    gunit_check("test allocator has no leaks", context->allocator.live == 0);
 }
 
 static bool gecs__test_positions_create(gecs__TestContext* context, size_t count) {

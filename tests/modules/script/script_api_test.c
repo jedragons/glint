@@ -1,14 +1,16 @@
+#include "../../core/test_allocator.h"
+
 #include <glint/modules/script/bindings.h>
 #include <glint/modules/script/script.h>
 #include <glint/unit/unit.h>
 
-#include <lauxlib.h>
 #include <lua.h>
 
 #include <string.h>
 
 typedef struct gscript_api__TestContext {
-    galloc_Allocator alloc;
+    galloc_Allocator* alloc;
+    gtest_Allocations allocations;
     gscript_lua_Runtime* script;
     gecs_World* world;
     lua_State* lua;
@@ -44,6 +46,40 @@ GUNIT_TEST(runtime_runs_lua_chunks,
         );
         gunit_assert("Lua error remains on stack", lua_isstring(context.lua, -1) != 0);
     })
+)
+
+GUNIT_TEST(luau_recovers_after_module_errors,
+    gscript_api__TestContext context = {0};
+    gunit_defer(gscript_api__test_free, &context);
+    gunit_assert("create runtime with a bound world", gscript_api__test_create(&context, true));
+
+    lua_pushinteger(context.lua, 17);
+    const char invalid[] = "return 123";
+    int ref = gscript_lua_load_module(context.alloc, context.script, invalid, sizeof(invalid) - 1, "invalid");
+    gunit_assert("reject non-table module", ref == LUA_NOREF);
+    gunit_assert("one error above the caller's stack", lua_gettop(context.lua) == 2);
+    char error[128];
+    gscript_lua_take_error(context.script, error, sizeof(error));
+    gunit_assert("module error identifies the problem", strstr(error, "must return a table") != NULL);
+
+    const char source[] =
+        "local n: number = 40; n += 2\n"
+        "return {setup = false, update = function(e) e.answer = n end}";
+    context.module = gscript_lua_load_module(context.alloc, context.script, source, sizeof(source) - 1, "typed");
+    gunit_assert("load typed Luau module", context.module != LUA_NOREF);
+    context.entity = gecs_spawn(context.world);
+    gunit_assert(
+        "reject non-function callback",
+        !gscript_lua_call_module(context.script, context.module, "setup", context.entity)
+    );
+    gscript_lua_take_error(context.script, error, sizeof(error));
+    gunit_assert("callback error identifies the problem", strstr(error, "must be a function") != NULL);
+    gunit_assert("missing callback is optional", gscript_lua_call_module(context.script, context.module, "destroy", context.entity));
+    gunit_assert("reuse the same module", gscript_lua_call_module(context.script, context.module, "update", context.entity));
+    gunit_assert("preserve caller stack", lua_gettop(context.lua) == 1 && lua_tointeger(context.lua, 1) == 17);
+    gscript_bindings_push_entity(context.lua, context.entity);
+    lua_getfield(context.lua, -1, "answer");
+    gunit_assert("read value computed by Luau", lua_tointeger(context.lua, -1) == 42);
 )
 
 GUNIT_TEST(bound_entity_names_and_lifetime,
@@ -102,7 +138,7 @@ GUNIT_TEST(module_entity_callbacks,
 gunit_main();
 
 static bool gscript_api__test_create(gscript_api__TestContext* context, bool bind_world) {
-    context->alloc = galloc_malloc_allocator();
+    context->alloc = gtest_allocator_new(&context->allocations);
     context->module = LUA_NOREF;
     context->script = gscript_lua_new(context->alloc);
     if (!gunit_check("create runtime", context->script != NULL)) {
@@ -131,6 +167,9 @@ static void gscript_api__test_free(void* user) {
     }
     if (context->world != NULL) {
         gecs_World_free(context->world);
+    }
+    if (context->alloc != NULL) {
+        gunit_check("test allocator has no leaks", gtest_allocator_free(context->alloc) == 0);
     }
 }
 

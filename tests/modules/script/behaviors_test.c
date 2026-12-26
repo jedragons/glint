@@ -1,3 +1,5 @@
+#include "../../core/test_allocator.h"
+
 #include <glint/core/alloc.h>
 #include <glint/ecs/ecs.h>
 #include <glint/modules/assets/module.h>
@@ -9,18 +11,11 @@
 #include <glint/unit/unit.h>
 #include <glint/vfs/vfs.h>
 
-#include <lauxlib.h>
 #include <lua.h>
 #include <lualib.h>
 
 #include <stdio.h>
 #include <string.h>
-
-typedef struct gscript_behavior__TestFailAllocator {
-    galloc_Allocator backing;
-    bool fail_next;
-    bool fail_all;
-} gscript_behavior__TestFailAllocator;
 
 typedef struct gscript_behavior__TestReentry {
     gscript_behavior_Behaviors* behaviors;
@@ -35,21 +30,17 @@ typedef struct gscript_behavior__TestModuleReentry {
 } gscript_behavior__TestModuleReentry;
 
 static bool gscript_behavior__test_write_file(const char* path, const char* contents);
-static void* gscript_behavior__test_fail_alloc(void* data, size_t size);
-static void gscript_behavior__test_fail_free(void* data, void* ptr);
-static void* gscript_behavior__test_fail_calloc(void* data, size_t count, size_t size);
-static void* gscript_behavior__test_fail_realloc(void* data, void* ptr, size_t old_size, size_t new_size);
-static bool gscript_behavior__test_reentry_load(galloc_Allocator alloc, void* instance, const char* path, void* user);
+static bool gscript_behavior__test_reentry_load(galloc_Allocator* alloc, void* instance, const char* path, void* user);
 static bool gscript_behavior__test_module_reentry_load(
-    galloc_Allocator alloc,
+    galloc_Allocator* alloc,
     void* instance,
     const char* path,
     void* user
 );
 
 typedef struct gscript_behavior__TestContext {
-    galloc_Allocator alloc;
-    gscript_behavior__TestFailAllocator allocations;
+    galloc_Allocator* alloc;
+    gtest_Allocations allocations;
     gecs_World* world;
     gecs_World* other_world;
     gscript_lua_Runtime* script;
@@ -449,8 +440,8 @@ GUNIT_TEST(shared_behavior_asset,
         gecs_Component type = gecs_Component_find(context.world, "gscript_behavior_Behavior");
         const gscript_behavior_Behavior* first = gecs_Component_get(context.entities[0], type);
         gunit_assert("first component", first != NULL);
-        luaL_requiref(context.lua, LUA_COLIBNAME, luaopen_coroutine, 1);
-        lua_pop(context.lua, 1);
+        lua_pushcfunction(context.lua, luaopen_coroutine, "coroutine");
+        lua_call(context.lua, 0, 0);
         gunit_assert(
             "read behavior state from a coroutine and create a weak table",
             gscript_behavior__test_run(
@@ -476,12 +467,12 @@ GUNIT_TEST(shared_behavior_asset,
             "replace behavior",
             gscript_behavior_attach(context.behaviors, context.entities[0], "/glint-shared-behavior.lua")
         );
+        lua_gc(context.lua, LUA_GCCOLLECT, 0);
+        lua_gc(context.lua, LUA_GCCOLLECT, 0);
         gunit_assert(
             "replaced state is collected and the other entity keeps its state",
             gscript_behavior__test_run(
                 &context,
-                "collectgarbage()\n"
-                "collectgarbage()\n"
                 "assert(weak_state[1] == nil)\n"
                 "assert(a.count == nil)\n"
                 "assert(a.shared == nil)\n"
@@ -806,14 +797,7 @@ static bool gscript_behavior__test_allocator_recovery(gscript_behavior__TestCont
 }
 
 static bool gscript_behavior__test_create(gscript_behavior__TestContext* context, bool module_owned) {
-    static const galloc_FunctionTable functions = {
-        .alloc = gscript_behavior__test_fail_alloc,
-        .free = gscript_behavior__test_fail_free,
-        .calloc = gscript_behavior__test_fail_calloc,
-        .realloc = gscript_behavior__test_fail_realloc
-    };
-    context->allocations.backing = galloc_malloc_allocator();
-    context->alloc = (galloc_Allocator) {.data = &context->allocations, .ftable = &functions};
+    context->alloc = gtest_allocator_new(&context->allocations);
     context->module_owned = module_owned;
     context->world = gecs_World_new(context->alloc);
     if (!gunit_check("create world", context->world != NULL)) {
@@ -901,6 +885,9 @@ static void gscript_behavior__test_free(void* user) {
     }
     if (context->world != NULL) {
         gecs_World_free(context->world);
+    }
+    if (context->alloc != NULL) {
+        gunit_check("test allocator has no leaks", gtest_allocator_free(context->alloc) == 0);
     }
     for (size_t i = 0; i < 3; i++) {
         if (context->files[i] != NULL) {
@@ -1166,42 +1153,7 @@ static bool gscript_behavior__test_run(gscript_behavior__TestContext* context, c
     return gunit_check(message != NULL ? message : "Lua chunk failed", false);
 }
 
-static void* gscript_behavior__test_fail_alloc(void* data, size_t size) {
-    gscript_behavior__TestFailAllocator* state = data;
-    if (state->fail_next || state->fail_all) {
-        state->fail_next = false;
-        return NULL;
-    }
-
-    return galloc_alloc(state->backing, size);
-}
-
-static void gscript_behavior__test_fail_free(void* data, void* ptr) {
-    gscript_behavior__TestFailAllocator* state = data;
-    galloc_free(state->backing, ptr);
-}
-
-static void* gscript_behavior__test_fail_calloc(void* data, size_t count, size_t size) {
-    gscript_behavior__TestFailAllocator* state = data;
-    if (state->fail_next || state->fail_all) {
-        state->fail_next = false;
-        return NULL;
-    }
-
-    return galloc_calloc(state->backing, count, size);
-}
-
-static void* gscript_behavior__test_fail_realloc(void* data, void* ptr, size_t old_size, size_t new_size) {
-    gscript_behavior__TestFailAllocator* state = data;
-    if (state->fail_next || state->fail_all) {
-        state->fail_next = false;
-        return NULL;
-    }
-
-    return galloc_realloc(state->backing, ptr, old_size, new_size);
-}
-
-static bool gscript_behavior__test_reentry_load(galloc_Allocator alloc, void* instance, const char* path, void* user) {
+static bool gscript_behavior__test_reentry_load(galloc_Allocator* alloc, void* instance, const char* path, void* user) {
     (void)instance;
     (void)path;
     gscript_behavior__TestReentry* test = user;
@@ -1210,7 +1162,7 @@ static bool gscript_behavior__test_reentry_load(galloc_Allocator alloc, void* in
 }
 
 static bool gscript_behavior__test_module_reentry_load(
-    galloc_Allocator alloc,
+    galloc_Allocator* alloc,
     void* instance,
     const char* path,
     void* user

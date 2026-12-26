@@ -1,3 +1,5 @@
+#include "../core/test_allocator.h"
+
 #include <glint/config.h>
 #include <glint/platform/filesystem.h>
 #include <glint/unit/unit.h>
@@ -6,10 +8,9 @@
 #include <string.h>
 
 typedef struct gfs_test__Context {
-    galloc_Allocator alloc;
-    galloc_FunctionTable fail_table;
-    galloc_Allocator failing;
-    size_t allocations_before_failure;
+    galloc_Allocator* alloc;
+    gtest_Allocations controls;
+    galloc_Allocator* failing;
     FILE* file;
     void* data;
     size_t visits;
@@ -20,10 +21,8 @@ static const char gfs_test__path[] = "glint-filesystem-test.tmp";
 
 static bool gfs_test__create(gfs_test__Context* ctx, const char* contents);
 static void gfs_test__free(void* user);
-static void* gfs_test__fail_alloc(void* user, size_t bytes);
-static void* gfs_test__fail_calloc(void* user, size_t count, size_t size);
 static bool gfs_test__stop_listing(const char* name, void* user);
-static bool gfs_test__read_fails(galloc_Allocator alloc, const char* path, gfs_Result expected);
+static bool gfs_test__read_fails(galloc_Allocator* alloc, const char* path, gfs_Result expected);
 #if GLINT_PLATFORM_WINDOWS
 static bool gfs_test__list_allocation_fails(gfs_test__Context* ctx);
 #endif
@@ -120,7 +119,7 @@ GUNIT_TEST(filesystem_read_windows,
 
     GUNIT_SECTION("failure to allocate the read buffer reports out of memory", {
         // Let the UTF-16 path allocation succeed first.
-        ctx.allocations_before_failure = 1;
+        ctx.controls.fail_from = 2;
         gunit_assert("buffer allocation is denied", gfs_test__read_fails(ctx.failing, gfs_test__path, GFS_OOM));
     })
 
@@ -142,38 +141,18 @@ GUNIT_TEST(filesystem_list_windows,
     })
 
     GUNIT_SECTION("failure to convert a path reports out of memory", {
-        ctx.allocations_before_failure = 1;
+        ctx.controls.fail_from = 2;
         gunit_assert("path conversion allocation is denied", gfs_test__list_allocation_fails(&ctx));
     })
 
     GUNIT_SECTION("failure to convert an entry name reports out of memory", {
-        ctx.allocations_before_failure = 2;
+        ctx.controls.fail_from = 3;
         gunit_assert("entry name conversion allocation is denied", gfs_test__list_allocation_fails(&ctx));
     })
 )
 #endif
 
 gunit_main();
-
-static void* gfs_test__fail_alloc(void* user, size_t bytes) {
-    size_t* remaining = user;
-    if (remaining == NULL || *remaining == 0) {
-        return NULL;
-    }
-
-    *remaining -= 1;
-    return galloc_alloc(galloc_malloc_allocator(), bytes);
-}
-
-static void* gfs_test__fail_calloc(void* user, size_t count, size_t size) {
-    size_t* remaining = user;
-    if (remaining == NULL || *remaining == 0) {
-        return NULL;
-    }
-
-    *remaining -= 1;
-    return galloc_calloc(galloc_malloc_allocator(), count, size);
-}
 
 static bool gfs_test__stop_listing(const char* name, void* user) {
     if (!gunit_check("directory listing omits dot entries", strcmp(name, ".") != 0 && strcmp(name, "..") != 0)) {
@@ -186,10 +165,8 @@ static bool gfs_test__stop_listing(const char* name, void* user) {
 
 static bool gfs_test__create(gfs_test__Context* ctx, const char* contents) {
     ctx->alloc = galloc_malloc_allocator();
-    ctx->fail_table = *ctx->alloc.ftable;
-    ctx->fail_table.alloc = gfs_test__fail_alloc;
-    ctx->fail_table.calloc = gfs_test__fail_calloc;
-    ctx->failing = (galloc_Allocator) {.data = &ctx->allocations_before_failure, .ftable = &ctx->fail_table};
+    ctx->controls.fail_from = 1;
+    ctx->failing = gtest_allocator_new(&ctx->controls);
 
     ctx->file = fopen(gfs_test__path, "wb");
     if (!gunit_check("create native fixture", ctx->file != NULL)) {
@@ -213,12 +190,14 @@ static void gfs_test__free(void* user) {
         fclose(ctx->file);
     }
     galloc_free(ctx->alloc, ctx->data);
+    gunit_check("test allocator has no leaks", gtest_allocator_free(ctx->failing) == 0);
+    ctx->failing = NULL;
     if (ctx->owns_file) {
         remove(gfs_test__path);
     }
 }
 
-static bool gfs_test__read_fails(galloc_Allocator alloc, const char* path, gfs_Result expected) {
+static bool gfs_test__read_fails(galloc_Allocator* alloc, const char* path, gfs_Result expected) {
     size_t size = 99;
     void* data = &size;
     const gfs_Result result = gfs_read(alloc, path, &data, &size);

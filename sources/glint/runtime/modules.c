@@ -19,7 +19,7 @@ typedef enum gmod__ModulePhase {
 } gmod__ModulePhase;
 
 struct gmod_Modules {
-    galloc_Allocator alloc;
+    galloc_Allocator* alloc;
     gecs_World* world;
     gmod__ModuleEntry* entries;
     size_t count;
@@ -29,14 +29,14 @@ struct gmod_Modules {
     char error[512];
 };
 
-static bool gmod__allocator_matches(const gmod_Modules* modules, galloc_Allocator alloc);
-static char* gmod__copy_string(galloc_Allocator alloc, const char* source);
-static void gmod__config_free(galloc_Allocator alloc, gmod_ModuleConfig* config);
-static bool gmod__config_copy(galloc_Allocator alloc, gmod_ModuleConfig* dest, const gmod_ModuleConfig* source);
+static bool gmod__allocator_matches(const gmod_Modules* modules, galloc_Allocator* alloc);
+static char* gmod__copy_string(galloc_Allocator* alloc, const char* source);
+static void gmod__config_free(galloc_Allocator* alloc, gmod_ModuleConfig* config);
+static bool gmod__config_copy(galloc_Allocator* alloc, gmod_ModuleConfig* dest, const gmod_ModuleConfig* source);
 static void gmod__unload_range(gmod_Modules* modules, size_t first, size_t last);
 static bool gmod__load_range(gmod_Modules* modules, size_t first, gmod__ModulePhase failure_phase);
 static bool gmod__preflight_unload(gmod_Modules* modules);
-static bool gmod__dispatch(galloc_Allocator alloc, gmod_Modules* modules, bool render);
+static bool gmod__dispatch(galloc_Allocator* alloc, gmod_Modules* modules, bool render);
 static bool gmod__call(gmod_Modules* modules, const gmod_Module* module, gmod_ModuleRun hook, const char* operation);
 
 const gmod_ModuleConfigEntry* gmod_ModuleConfig_get(const gmod_ModuleConfig* config, const char* key) {
@@ -77,7 +77,7 @@ gmod_Modules* gmod_Modules_new(gecs_World* world) {
         return NULL;
     }
 
-    galloc_Allocator alloc = glint_allocator(world);
+    galloc_Allocator* alloc = glint_allocator(world);
     gmod_Modules* modules = galloc_calloc(alloc, 1, sizeof(*modules));
     if (modules == NULL) {
         return NULL;
@@ -89,7 +89,7 @@ gmod_Modules* gmod_Modules_new(gecs_World* world) {
     return modules;
 }
 
-bool gmod_Modules_free(galloc_Allocator alloc, gmod_Modules* modules) {
+bool gmod_Modules_free(galloc_Allocator* alloc, gmod_Modules* modules) {
     if (!gmod__allocator_matches(modules, alloc)) {
         return false;
     }
@@ -115,7 +115,7 @@ bool gmod_Modules_free(galloc_Allocator alloc, gmod_Modules* modules) {
     return true;
 }
 
-bool gmod_Modules_import(galloc_Allocator alloc, gmod_Modules* modules, gmod_Module module) {
+bool gmod_Modules_import(galloc_Allocator* alloc, gmod_Modules* modules, gmod_Module module) {
     bool allocator_matches = gmod__allocator_matches(modules, alloc);
     bool import_allowed = allocator_matches && modules->phase == GMOD_IDLE;
     if (!import_allowed) {
@@ -161,12 +161,7 @@ bool gmod_Modules_import(galloc_Allocator alloc, gmod_Modules* modules, gmod_Mod
         size_t capacity = modules->capacity != 0 ? modules->capacity * 2 : 8;
         gmod__ModuleEntry* entries = NULL;
         if (capacity >= modules->capacity && capacity <= SIZE_MAX / sizeof(*entries)) {
-            entries = galloc_realloc(
-                alloc,
-                modules->entries,
-                modules->capacity * sizeof(*entries),
-                capacity * sizeof(*entries)
-            );
+            entries = galloc_realloc(alloc, modules->entries, capacity * sizeof(*entries));
         }
 
         if (entries == NULL) {
@@ -205,7 +200,7 @@ bool gmod_Modules_import(galloc_Allocator alloc, gmod_Modules* modules, gmod_Mod
     return true;
 }
 
-bool gmod_Modules_load(galloc_Allocator alloc, gmod_Modules* modules) {
+bool gmod_Modules_load(galloc_Allocator* alloc, gmod_Modules* modules) {
     if (!gmod__allocator_matches(modules, alloc)) {
         return false;
     }
@@ -218,7 +213,7 @@ bool gmod_Modules_load(galloc_Allocator alloc, gmod_Modules* modules) {
     return gmod__load_range(modules, 0, GMOD_IDLE);
 }
 
-bool gmod_Modules_import_active(galloc_Allocator alloc, gmod_Modules* modules, gmod_Module module) {
+bool gmod_Modules_import_active(galloc_Allocator* alloc, gmod_Modules* modules, gmod_Module module) {
     if (!gmod__allocator_matches(modules, alloc) || modules->phase != GMOD_ACTIVE) {
         return false;
     }
@@ -229,7 +224,7 @@ bool gmod_Modules_import_active(galloc_Allocator alloc, gmod_Modules* modules, g
     return ok;
 }
 
-bool gmod_Modules_load_pending(galloc_Allocator alloc, gmod_Modules* modules) {
+bool gmod_Modules_load_pending(galloc_Allocator* alloc, gmod_Modules* modules) {
     if (!gmod__allocator_matches(modules, alloc) || modules->phase != GMOD_ACTIVE) {
         return false;
     }
@@ -248,7 +243,7 @@ bool gmod_Modules_load_pending(galloc_Allocator alloc, gmod_Modules* modules) {
     return gmod__load_range(modules, first, GMOD_ACTIVE);
 }
 
-bool gmod_Modules_can_unload(galloc_Allocator alloc, gmod_Modules* modules) {
+bool gmod_Modules_can_unload(galloc_Allocator* alloc, gmod_Modules* modules) {
     if (!gmod__allocator_matches(modules, alloc) || modules->imports > 0) {
         return false;
     }
@@ -266,7 +261,7 @@ bool gmod_Modules_can_unload(galloc_Allocator alloc, gmod_Modules* modules) {
 }
 
 bool gmod_Modules_unload_except_many(
-    galloc_Allocator alloc,
+    galloc_Allocator* alloc,
     gmod_Modules* modules,
     const char* const* names,
     size_t count
@@ -311,7 +306,7 @@ bool gmod_Modules_unload_except_many(
 }
 
 bool gmod_Modules_unload_except_two(
-    galloc_Allocator alloc,
+    galloc_Allocator* alloc,
     gmod_Modules* modules,
     const char* name,
     const char* other
@@ -324,11 +319,11 @@ bool gmod_Modules_unload_except_two(
     return gmod_Modules_unload_except_many(alloc, modules, names, 2);
 }
 
-bool gmod_Modules_unload_except(galloc_Allocator alloc, gmod_Modules* modules, const char* name) {
+bool gmod_Modules_unload_except(galloc_Allocator* alloc, gmod_Modules* modules, const char* name) {
     return gmod_Modules_unload_except_two(alloc, modules, name, NULL);
 }
 
-bool gmod_Modules_unload(galloc_Allocator alloc, gmod_Modules* modules) {
+bool gmod_Modules_unload(galloc_Allocator* alloc, gmod_Modules* modules) {
     if (!gmod__allocator_matches(modules, alloc)) {
         return false;
     }
@@ -350,7 +345,7 @@ bool gmod_Modules_unload(galloc_Allocator alloc, gmod_Modules* modules) {
     return true;
 }
 
-bool gmod_Modules_shutdown(galloc_Allocator alloc, gmod_Modules* modules) {
+bool gmod_Modules_shutdown(galloc_Allocator* alloc, gmod_Modules* modules) {
     if (!gmod__allocator_matches(modules, alloc) || modules->imports > 0) {
         return false;
     }
@@ -370,11 +365,11 @@ bool gmod_Modules_shutdown(galloc_Allocator alloc, gmod_Modules* modules) {
     return true;
 }
 
-bool gmod_Modules_update(galloc_Allocator alloc, gmod_Modules* modules) {
+bool gmod_Modules_update(galloc_Allocator* alloc, gmod_Modules* modules) {
     return gmod__dispatch(alloc, modules, false);
 }
 
-bool gmod_Modules_render(galloc_Allocator alloc, gmod_Modules* modules) {
+bool gmod_Modules_render(galloc_Allocator* alloc, gmod_Modules* modules) {
     return gmod__dispatch(alloc, modules, true);
 }
 
@@ -388,7 +383,7 @@ void gmod_Modules_end_frame(gmod_Modules* modules) {
     }
 }
 
-bool gmod_Modules_frame(galloc_Allocator alloc, gmod_Modules* modules) {
+bool gmod_Modules_frame(galloc_Allocator* alloc, gmod_Modules* modules) {
     if (!gmod__allocator_matches(modules, alloc) || modules->phase != GMOD_ACTIVE) {
         return false;
     }
@@ -398,11 +393,11 @@ bool gmod_Modules_frame(galloc_Allocator alloc, gmod_Modules* modules) {
     return ok;
 }
 
-static bool gmod__allocator_matches(const gmod_Modules* modules, galloc_Allocator alloc) {
-    return modules != NULL && modules->alloc.data == alloc.data && modules->alloc.ftable == alloc.ftable;
+static bool gmod__allocator_matches(const gmod_Modules* modules, galloc_Allocator* alloc) {
+    return modules != NULL && galloc_same(modules->alloc, alloc);
 }
 
-static char* gmod__copy_string(galloc_Allocator alloc, const char* source) {
+static char* gmod__copy_string(galloc_Allocator* alloc, const char* source) {
     if (source == NULL) {
         return NULL;
     }
@@ -420,7 +415,7 @@ static char* gmod__copy_string(galloc_Allocator alloc, const char* source) {
     return copy;
 }
 
-static void gmod__config_free(galloc_Allocator alloc, gmod_ModuleConfig* config) {
+static void gmod__config_free(galloc_Allocator* alloc, gmod_ModuleConfig* config) {
     gmod_ModuleConfigEntry* entries = (gmod_ModuleConfigEntry*)config->entries;
     for (size_t i = 0; i < config->count; i++) {
         galloc_free(alloc, (void*)entries[i].key);
@@ -433,7 +428,7 @@ static void gmod__config_free(galloc_Allocator alloc, gmod_ModuleConfig* config)
     *config = (gmod_ModuleConfig) {0};
 }
 
-static bool gmod__config_copy(galloc_Allocator alloc, gmod_ModuleConfig* dest, const gmod_ModuleConfig* source) {
+static bool gmod__config_copy(galloc_Allocator* alloc, gmod_ModuleConfig* dest, const gmod_ModuleConfig* source) {
     *dest = (gmod_ModuleConfig) {0};
     if (source->count == 0) {
         return true;
@@ -552,7 +547,7 @@ static bool gmod__preflight_unload(gmod_Modules* modules) {
     return true;
 }
 
-static bool gmod__dispatch(galloc_Allocator alloc, gmod_Modules* modules, bool render) {
+static bool gmod__dispatch(galloc_Allocator* alloc, gmod_Modules* modules, bool render) {
     if (!gmod__allocator_matches(modules, alloc) || modules->phase != GMOD_ACTIVE) {
         return false;
     }

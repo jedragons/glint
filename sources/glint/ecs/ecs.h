@@ -24,12 +24,13 @@ typedef struct gecs_Entity {
 typedef void (*gecs_DestroyFn)(void* value);
 typedef void (*gecs_EntityPredestroyFn)(gecs_Entity entity, void* user);
 
-gecs_World* gecs_World_new(galloc_Allocator alloc);
+/// The backing allocator must outlive the world.
+gecs_World* gecs_World_new(galloc_Allocator* alloc);
 
-galloc_Allocator glint_allocator(const gecs_World* world);
+galloc_Allocator* glint_allocator(const gecs_World* world);
 
 /// Borrow the world's temporary allocator. Allocations expire at frame end.
-galloc_Allocator glint_temp_allocator(gecs_World* world);
+galloc_Allocator* glint_temp_allocator(gecs_World* world);
 
 /// Invalidate the world's temporary allocations for reuse
 void gecs_World_reset_temp(gecs_World* world);

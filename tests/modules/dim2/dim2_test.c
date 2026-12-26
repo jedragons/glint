@@ -15,7 +15,8 @@
 #include <glint/runtime/config.h>
 #include <glint/unit/unit.h>
 
-#include <lauxlib.h>
+#include <lua.h>
+#include <lualib.h>
 
 #include <stddef.h>
 #include <stdio.h>
@@ -37,7 +38,7 @@ typedef struct gdim2__TestDraw {
 } gdim2__TestDraw;
 
 typedef struct gdim2__TestContext {
-    galloc_Allocator alloc;
+    galloc_Allocator* alloc;
     gecs_World* world;
     gvfs_Vfs* vfs;
     gscript_lua_Runtime* script;
@@ -74,16 +75,16 @@ static int gdim2__test_spawn(lua_State* lua);
 static bool gdim2__test_write_asset(const char* path, const char* data);
 static bool gdim2__test_write_atlas_frame(int atlas_x);
 static bool gdim2__test_run_script(gdim2__TestContext* ctx, const char* source, const char* name);
-static bool gdim2__test_virtual_exists(galloc_Allocator alloc, void* context, const char* path);
-static void* gdim2__test_virtual_read(galloc_Allocator alloc, void* context, const char* path, size_t* size);
+static bool gdim2__test_virtual_exists(galloc_Allocator* alloc, void* context, const char* path);
+static void* gdim2__test_virtual_read(galloc_Allocator* alloc, void* context, const char* path, size_t* size);
 static bool gdim2__test_virtual_list(
-    galloc_Allocator alloc,
+    galloc_Allocator* alloc,
     void* context,
     const char* path,
     gvfs_EntryFn visit,
     void* user
 );
-static bool gdim2__test_unload_during_load(galloc_Allocator alloc, void* instance, const char* path, void* user);
+static bool gdim2__test_unload_during_load(galloc_Allocator* alloc, void* instance, const char* path, void* user);
 
 static void gdim2__test_create(gdim2__TestContext* ctx);
 static bool gdim2__test_create_bindings(gdim2__TestContext* ctx, bool shared);
@@ -594,11 +595,15 @@ GUNIT_TEST(dim2_transform_vector_methods_and_references,
         "eq(t.position, 10, 15)\n"
         "eq(p, 10, 15)\n"
         "orphan = Transform2D.new().position\n"
-        "collectgarbage()\n"
-        "eq(orphan:scale(2), 0, 0)\n";
+        "orphan.x = 7\n";
     gunit_assert(
         "apply vector methods to position references",
         gdim2__test_run_script(&ctx, source, "vector_methods")
+    );
+    lua_gc(gscript_lua_state(ctx.script), LUA_GCCOLLECT, 0);
+    gunit_assert(
+        "a vector keeps its standalone transform alive",
+        gdim2__test_run_script(&ctx, "assert(orphan:scale(2).x == 14)", "retained_vector")
     );
 )
 
@@ -863,7 +868,7 @@ static bool gdim2__test_load_example(gdim2__TestContext* ctx) {
     ctx->script = service->script;
     lua_State* lua = gscript_lua_state(ctx->script);
     lua_pushlightuserdata(lua, ctx->world);
-    lua_pushcclosure(lua, gdim2__test_spawn, 1);
+    lua_pushcclosure(lua, gdim2__test_spawn, "spawn", 1);
     lua_setglobal(lua, "spawn");
     ctx->vfs = gvfs_create(ctx->alloc);
     if (!gunit_check(
@@ -929,6 +934,7 @@ static bool gdim2__test_rebind(gdim2__TestContext* ctx) {
     if (!gunit_check("create other world", gdim2__test_create_other_world(ctx))) {
         return false;
     }
+    lua_gc(gscript_lua_state(ctx->script), LUA_GCCOLLECT, 0);
     const char* rebind_references =
         "assert(saved.position.x == 13)\n"
         "assert((saved.position + Vec2.new(1, 2)).y == 19)\n"
@@ -1040,7 +1046,7 @@ static int gdim2__test_spawn(lua_State* lua) {
     gecs_World* world = lua_touserdata(lua, lua_upvalueindex(1));
     gecs_ID entity = gecs_spawn(world).id;
     if (entity == 0) {
-        return luaL_error(lua, "failed to spawn");
+        luaL_error(lua, "failed to spawn");
     }
 
     gscript_bindings_push_entity(lua, (gecs_Entity) {world, entity});
@@ -1083,13 +1089,13 @@ static bool gdim2__test_run_script(gdim2__TestContext* ctx, const char* source, 
     return succeeded;
 }
 
-static bool gdim2__test_virtual_exists(galloc_Allocator alloc, void* context, const char* path) {
+static bool gdim2__test_virtual_exists(galloc_Allocator* alloc, void* context, const char* path) {
     (void)alloc;
     (void)context;
     return strcmp(path, "atlas.json") == 0 || strcmp(path, "atlas.png") == 0;
 }
 
-static void* gdim2__test_virtual_read(galloc_Allocator alloc, void* context, const char* path, size_t* size) {
+static void* gdim2__test_virtual_read(galloc_Allocator* alloc, void* context, const char* path, size_t* size) {
     (void)context;
     const char* content =
         strcmp(path, "atlas.json") == 0 ? "{\"frames\":{\"f\":{\"x\":1,\"w\":4,\"h\":5}},\"animations\":{}}" : "png";
@@ -1108,7 +1114,7 @@ static void* gdim2__test_virtual_read(galloc_Allocator alloc, void* context, con
 }
 
 static bool gdim2__test_virtual_list(
-    galloc_Allocator alloc,
+    galloc_Allocator* alloc,
     void* context,
     const char* path,
     gvfs_EntryFn visit,
@@ -1122,7 +1128,7 @@ static bool gdim2__test_virtual_list(
     return false;
 }
 
-static bool gdim2__test_unload_during_load(galloc_Allocator alloc, void* instance, const char* path, void* user) {
+static bool gdim2__test_unload_during_load(galloc_Allocator* alloc, void* instance, const char* path, void* user) {
     (void)instance;
     (void)path;
     gdim2__TestUnload* callback = user;

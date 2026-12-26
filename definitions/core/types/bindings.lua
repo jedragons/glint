@@ -70,6 +70,7 @@ function Rect.new(x, y, w, h) end
 ---@field magenta Color
 Color = {}
 
+---Accepts packed 0xRRGGBBAA or integer channels from 0 to 255. RGB defaults to opaque.
 ---@overload fun(hex: integer): Color
 ---@overload fun(r: integer, g: integer, b: integer): Color
 ---@overload fun(r: integer, g: integer, b: integer, a: integer): Color

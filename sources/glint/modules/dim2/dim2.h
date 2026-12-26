@@ -31,13 +31,13 @@ gdim2_Dim2* gdim2_new(gecs_World* world, gvfs_Vfs* vfs, gasset_Cache* assets);
 
 /// Returns false without teardown while its cache is busy; retry after the callback or poll returns.
 /// NULL succeeds.
-bool gdim2_destroy(galloc_Allocator alloc, gdim2_Dim2* dim2);
+bool gdim2_destroy(galloc_Allocator* alloc, gdim2_Dim2* dim2);
 
 /// Whether an active cache callback or poll prevents destruction. NULL is not busy.
 bool gdim2_busy(const gdim2_Dim2* dim2);
 
 /// Advance animation; polls only a privately owned cache. The host polls shared caches.
-void gdim2_update(galloc_Allocator alloc, gdim2_Dim2* dim2, float delta);
+void gdim2_update(galloc_Allocator* alloc, gdim2_Dim2* dim2, float delta);
 
 /// Draw 2D entities inside an active drawing frame.
 void gdim2_render(gdim2_Dim2* dim2);

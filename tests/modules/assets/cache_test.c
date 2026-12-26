@@ -1,3 +1,5 @@
+#include "../../core/test_allocator.h"
+
 #include <glint/config.h>
 #include <glint/modules/assets/cache.h>
 #include <glint/modules/assets/module.h>
@@ -36,12 +38,6 @@ typedef struct gasset__TestReentrantContext {
     bool* fail_realloc;
 } gasset__TestReentrantContext;
 
-typedef struct gasset__TestFailingAllocator {
-    galloc_Allocator backing;
-    bool fail_realloc;
-    size_t denied;
-} gasset__TestFailingAllocator;
-
 typedef struct gasset__TestModuleState {
     gecs_World* world;
     gecs_Component vfs_type;
@@ -49,7 +45,7 @@ typedef struct gasset__TestModuleState {
 } gasset__TestModuleState;
 
 typedef struct gasset__TestContext {
-    galloc_Allocator alloc;
+    galloc_Allocator* alloc;
     gasset_Cache* cache;
     size_t loads;
     size_t reloads;
@@ -60,7 +56,7 @@ typedef struct gasset__TestContext {
     bool fail_loads;
     bool fail_reloads;
     gasset__TestReentrantContext reentrant;
-    gasset__TestFailingAllocator allocations;
+    gtest_Allocations allocations;
     gecs_World* world;
     gmod_Modules* modules;
     gvfsmod_Service host_vfs;
@@ -81,20 +77,16 @@ static bool gasset__test_register(gasset__TestContext* ctx, const char* name, bo
 static bool gasset__test_create_fixture_dir(gasset__TestContext* ctx);
 static bool gasset__test_watch_fixture(gasset__TestContext* ctx);
 
-static bool gasset__test_fake_load(galloc_Allocator alloc, void* instance, const char* path, void* user);
-static bool gasset__test_fake_reload(galloc_Allocator alloc, void* instance, const char* path, void* user);
-static void gasset__test_fake_unload(galloc_Allocator alloc, void* instance, void* user);
+static bool gasset__test_fake_load(galloc_Allocator* alloc, void* instance, const char* path, void* user);
+static bool gasset__test_fake_reload(galloc_Allocator* alloc, void* instance, const char* path, void* user);
+static void gasset__test_fake_unload(galloc_Allocator* alloc, void* instance, void* user);
 static bool gasset__test_write_asset(const char* path, const char* data);
-static bool gasset__test_reentrant_work(galloc_Allocator alloc, const char* path, gasset__TestReentrantContext* ctx);
-static bool gasset__test_reentrant_load(galloc_Allocator alloc, void* instance, const char* path, void* user);
-static bool gasset__test_reentrant_reload(galloc_Allocator alloc, void* instance, const char* path, void* user);
-static void gasset__test_reentrant_unload(galloc_Allocator alloc, void* instance, void* user);
-static void* gasset__test_failing_alloc(void* data, size_t size);
-static void gasset__test_failing_free(void* data, void* ptr);
-static void* gasset__test_failing_calloc(void* data, size_t count, size_t size);
-static void* gasset__test_failing_realloc(void* data, void* ptr, size_t old_size, size_t new_size);
-static bool gasset__test_module_load(galloc_Allocator alloc, void* instance, const char* path, void* user);
-static void gasset__test_module_unload(galloc_Allocator alloc, void* instance, void* user);
+static bool gasset__test_reentrant_work(galloc_Allocator* alloc, const char* path, gasset__TestReentrantContext* ctx);
+static bool gasset__test_reentrant_load(galloc_Allocator* alloc, void* instance, const char* path, void* user);
+static bool gasset__test_reentrant_reload(galloc_Allocator* alloc, void* instance, const char* path, void* user);
+static void gasset__test_reentrant_unload(galloc_Allocator* alloc, void* instance, void* user);
+static bool gasset__test_module_load(galloc_Allocator* alloc, void* instance, const char* path, void* user);
+static void gasset__test_module_unload(galloc_Allocator* alloc, void* instance, void* user);
 
 GUNIT_TEST(asset_registration,
     gasset__TestContext ctx = {0};
@@ -645,14 +637,7 @@ static bool gasset__test_create_registered(gasset__TestContext* ctx, bool reload
 }
 
 static bool gasset__test_create_reentrant(gasset__TestContext* ctx, bool reload, bool failing) {
-    static const galloc_FunctionTable table = {
-        gasset__test_failing_alloc,
-        gasset__test_failing_free,
-        gasset__test_failing_calloc,
-        gasset__test_failing_realloc
-    };
-    ctx->allocations.backing = galloc_malloc_allocator();
-    ctx->alloc = failing ? (galloc_Allocator) {.data = &ctx->allocations, .ftable = &table} : ctx->allocations.backing;
+    ctx->alloc = failing ? gtest_allocator_new(&ctx->allocations) : galloc_malloc_allocator();
     ctx->cache = gasset_Cache_create(ctx->alloc);
     ctx->reentrant.cache = ctx->cache;
     if (!gunit_check("cache created", ctx->cache != NULL)) {
@@ -748,6 +733,10 @@ static void gasset__test_destroy(void* user) {
     if (ctx->world != NULL) {
         gecs_World_free(ctx->world);
     }
+    if (ctx->alloc != NULL && ctx->alloc != galloc_malloc_allocator()) {
+        gunit_check("test allocator has no leaks", gtest_allocator_free(ctx->alloc) == 0);
+        ctx->alloc = NULL;
+    }
     if (ctx->owns_fixture_dir) {
         remove(ctx->fixture_path);
         remove(ctx->extra_fixture_path);
@@ -760,7 +749,7 @@ static void gasset__test_destroy(void* user) {
     }
 }
 
-static bool gasset__test_fake_load(galloc_Allocator alloc, void* instance, const char* path, void* user) {
+static bool gasset__test_fake_load(galloc_Allocator* alloc, void* instance, const char* path, void* user) {
     gasset__TestContext* ctx = user;
     ctx->load_attempts += 1;
     if (ctx->fail_loads) {
@@ -781,7 +770,7 @@ static bool gasset__test_fake_load(galloc_Allocator alloc, void* instance, const
     return true;
 }
 
-static bool gasset__test_fake_reload(galloc_Allocator alloc, void* instance, const char* path, void* user) {
+static bool gasset__test_fake_reload(galloc_Allocator* alloc, void* instance, const char* path, void* user) {
     (void)alloc;
     gasset__TestContext* ctx = user;
     if (ctx->fail_reloads) {
@@ -796,7 +785,7 @@ static bool gasset__test_fake_reload(galloc_Allocator alloc, void* instance, con
     return true;
 }
 
-static void gasset__test_fake_unload(galloc_Allocator alloc, void* instance, void* user) {
+static void gasset__test_fake_unload(galloc_Allocator* alloc, void* instance, void* user) {
     gasset__TestContext* ctx = user;
     gasset__TestFakeAsset* asset = instance;
     if (gunit_check("unload count leaves room", ctx->unload_count < 8)) {
@@ -820,7 +809,7 @@ static bool gasset__test_write_asset(const char* path, const char* data) {
     return gunit_check("close fixture", closed == 0);
 }
 
-static bool gasset__test_reentrant_work(galloc_Allocator alloc, const char* path, gasset__TestReentrantContext* ctx) {
+static bool gasset__test_reentrant_work(galloc_Allocator* alloc, const char* path, gasset__TestReentrantContext* ctx) {
     ctx->callbacks += 1;
     if (!gunit_check("recursive load rejected", gasset_Cache_load(alloc, ctx->cache, "outer", path) == NULL)) {
         return false;
@@ -862,7 +851,7 @@ static bool gasset__test_reentrant_work(galloc_Allocator alloc, const char* path
     return true;
 }
 
-static bool gasset__test_reentrant_load(galloc_Allocator alloc, void* instance, const char* path, void* user) {
+static bool gasset__test_reentrant_load(galloc_Allocator* alloc, void* instance, const char* path, void* user) {
     gasset__TestReentrantContext* ctx = user;
     *(int*)instance = 42;
     if (ctx->trigger && strcmp(path, "main") == 0) {
@@ -879,7 +868,7 @@ static bool gasset__test_reentrant_load(galloc_Allocator alloc, void* instance, 
     return true;
 }
 
-static bool gasset__test_reentrant_reload(galloc_Allocator alloc, void* instance, const char* path, void* user) {
+static bool gasset__test_reentrant_reload(galloc_Allocator* alloc, void* instance, const char* path, void* user) {
     gasset__TestReentrantContext* ctx = user;
     if (!gasset__test_reentrant_work(alloc, path, ctx)) {
         return false;
@@ -888,35 +877,14 @@ static bool gasset__test_reentrant_reload(galloc_Allocator alloc, void* instance
     return !ctx->fail;
 }
 
-static void gasset__test_reentrant_unload(galloc_Allocator alloc, void* instance, void* user) {
+static void gasset__test_reentrant_unload(galloc_Allocator* alloc, void* instance, void* user) {
     gasset__TestReentrantContext* ctx = user;
     (void)instance;
     ctx->unloads += 1;
     gasset_Cache_destroy(alloc, ctx->cache);
 }
 
-static void* gasset__test_failing_alloc(void* data, size_t size) {
-    return galloc_alloc(((gasset__TestFailingAllocator*)data)->backing, size);
-}
-
-static void gasset__test_failing_free(void* data, void* ptr) {
-    galloc_free(((gasset__TestFailingAllocator*)data)->backing, ptr);
-}
-
-static void* gasset__test_failing_calloc(void* data, size_t count, size_t size) {
-    return galloc_calloc(((gasset__TestFailingAllocator*)data)->backing, count, size);
-}
-
-static void* gasset__test_failing_realloc(void* data, void* ptr, size_t old_size, size_t new_size) {
-    gasset__TestFailingAllocator* state = data;
-    if (state->fail_realloc) {
-        state->denied += 1;
-        return NULL;
-    }
-    return galloc_realloc(state->backing, ptr, old_size, new_size);
-}
-
-static bool gasset__test_module_load(galloc_Allocator alloc, void* instance, const char* path, void* user) {
+static bool gasset__test_module_load(galloc_Allocator* alloc, void* instance, const char* path, void* user) {
     (void)alloc;
     (void)instance;
     (void)path;
@@ -924,7 +892,7 @@ static bool gasset__test_module_load(galloc_Allocator alloc, void* instance, con
     return true;
 }
 
-static void gasset__test_module_unload(galloc_Allocator alloc, void* instance, void* user) {
+static void gasset__test_module_unload(galloc_Allocator* alloc, void* instance, void* user) {
     (void)alloc;
     (void)instance;
     gasset__TestModuleState* state = user;

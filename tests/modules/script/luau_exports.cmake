@@ -1,0 +1,41 @@
+cmake_minimum_required(VERSION 3.25)
+
+# Detect missing or obsolete bindings when the vendored headers change.
+set(vendor "${CMAKE_CURRENT_LIST_DIR}/../../../vendor")
+file(READ "${vendor}/luau.c3/raw.c3" bindings)
+string(REGEX MATCHALL "@cname\\(\"lua[A-Za-z0-9_]+\"\\)" symbols "${bindings}")
+
+foreach(header IN ITEMS VM/include/lua.h VM/include/lualib.h Compiler/include/luacode.h)
+    file(STRINGS "${vendor}/luau/${header}" declarations
+        REGEX "^(LUA_API|LUALIB_API|LUACODE_API) |^#define lua[A-Za-z0-9_]+\\(")
+    foreach(line IN LISTS declarations)
+        if(NOT line MATCHES "(lua[A-Za-z0-9_]+)\\(")
+            message(FATAL_ERROR "Unrecognized Luau declaration in ${header}: ${line}")
+        endif()
+        set(name "${CMAKE_MATCH_1}")
+        if(line MATCHES "^#define")
+            list(APPEND helpers "${name}")
+            if(NOT bindings MATCHES "(fn|alias|macro) ([A-Za-z0-9_*]+ )?${name}[ (]")
+                message(SEND_ERROR "Missing C3 macro equivalent for ${name}")
+            endif()
+        else()
+            list(APPEND exports "@cname(\"${name}\")")
+        endif()
+    endforeach()
+endforeach()
+
+# Vector declarations appear twice, once for each possible vector dimension.
+list(REMOVE_DUPLICATES exports)
+foreach(symbol IN LISTS exports)
+    if(NOT symbol IN_LIST symbols)
+        message(SEND_ERROR "Missing C3 binding for ${symbol}")
+    endif()
+    list(REMOVE_ITEM symbols "${symbol}")
+endforeach()
+if(symbols)
+    message(FATAL_ERROR "Unknown Luau exports in luau.c3/raw.c3: ${symbols}")
+endif()
+
+list(LENGTH exports num_exports)
+list(LENGTH helpers num_helpers)
+message(STATUS "Checked ${num_exports} Luau C exports and ${num_helpers} macros")

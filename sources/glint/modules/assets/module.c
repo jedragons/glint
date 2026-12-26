@@ -21,7 +21,7 @@ gmod_Module gasset_module(void) {
 }
 
 static bool gasset__module_import(gmod_Modules* modules, gecs_World* world, void* user) {
-    galloc_Allocator alloc = glint_allocator(world);
+    galloc_Allocator* alloc = glint_allocator(world);
     (void)world;
     (void)user;
     return gmod_Modules_import(alloc, modules, gvfsmod_module());
@@ -30,7 +30,7 @@ static bool gasset__module_import(gmod_Modules* modules, gecs_World* world, void
 static bool gasset__module_load(gecs_World* world, void* user, char* error, size_t error_size) {
     (void)error;
     (void)error_size;
-    galloc_Allocator alloc = glint_allocator(world);
+    galloc_Allocator* alloc = glint_allocator(world);
     (void)user;
     gecs_Component type = GECS_CONTEXT(world, gasset_Service);
     if (type == 0) {
@@ -64,7 +64,7 @@ static bool gasset__module_update(gecs_World* world, void* user, char* error, si
     (void)error_size;
     (void)user;
 
-    galloc_Allocator alloc = glint_allocator(world);
+    galloc_Allocator* alloc = glint_allocator(world);
     gecs_Component type = GECS_CONTEXT(world, gasset_Service);
     gasset_Service* service = type != 0 ? gecs_context_get(world, type) : NULL;
 
@@ -85,7 +85,7 @@ static bool gasset__module_can_unload(gecs_World* world, void* user) {
 static void gasset__module_unload(gecs_World* world, void* user) {
     (void)user;
 
-    galloc_Allocator alloc = glint_allocator(world);
+    galloc_Allocator* alloc = glint_allocator(world);
     gecs_Component type = gecs_context_find(world, "gasset_Service");
     gasset_Service* service = type != 0 ? gecs_context_get(world, type) : NULL;
 

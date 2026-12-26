@@ -1,6 +1,7 @@
 ---@meta
 
----A live reference to a transform vector with Vec2 arithmetic and methods.
+---A live vector view that keeps a standalone transform alive.
+---Accessing a removed component through a saved view raises an error.
 ---@class TransformVec2: Vec2
 
 ---@class Transform2D
@@ -22,7 +23,7 @@ function Transform2D.new() end
 function Transform2D.set(e, comp) end
 
 ---@param e Entity
----@return Transform2D
+---@return Transform2D # Live reference to the entity's component in its original world.
 function Transform2D.get(e) end
 
 ---@param e Entity

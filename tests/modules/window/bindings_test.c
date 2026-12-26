@@ -1,13 +1,14 @@
+#include "../script/luau_test.h"
+
 #include <glint/modules/window/bindings.h>
 #include <glint/platform/windowing.h>
 #include <glint/unit/unit.h>
 
-#include <lauxlib.h>
 #include <lua.h>
 #include <lualib.h>
 
 typedef struct gwindow__TestContext {
-    galloc_Allocator alloc;
+    galloc_Allocator* alloc;
     lua_State* lua;
     float delta;
 } gwindow__TestContext;
@@ -83,7 +84,7 @@ gunit_main();
 static bool gwindow__test_create(gwindow__TestContext* context) {
     context->alloc = galloc_malloc_allocator();
     context->delta = 0.25f;
-    context->lua = lua_newstate(gwindow__test_lua_allocate, &context->alloc);
+    context->lua = lua_newstate(gwindow__test_lua_allocate, context->alloc);
     if (!gunit_check("Lua state created", context->lua != NULL)) {
         return false;
     }
@@ -102,7 +103,8 @@ static void gwindow__test_free(void* user) {
 }
 
 static void* gwindow__test_lua_allocate(void* data, void* ptr, size_t old_size, size_t new_size) {
-    galloc_Allocator alloc = *(galloc_Allocator*)data;
+    (void)old_size;
+    galloc_Allocator* alloc = data;
     if (new_size == 0) {
         galloc_free(alloc, ptr);
         return NULL;
@@ -112,7 +114,7 @@ static void* gwindow__test_lua_allocate(void* data, void* ptr, size_t old_size, 
         return galloc_alloc(alloc, new_size);
     }
 
-    return galloc_realloc(alloc, ptr, old_size, new_size);
+    return galloc_realloc(alloc, ptr, new_size);
 }
 
 static float gwindow__test_frame_time(void* user) {
@@ -120,7 +122,7 @@ static float gwindow__test_frame_time(void* user) {
 }
 
 static bool gwindow__test_run(lua_State* lua, const char* source) {
-    if (luaL_dostring(lua, source) == LUA_OK) {
+    if (gtest_luau_run(lua, source)) {
         return true;
     }
 

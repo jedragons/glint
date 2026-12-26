@@ -28,6 +28,13 @@ endif()
 if(GLINT_BUILD_TESTS)
     enable_testing()
 endif()
+set(GLINT_SCRIPT_C3_SOURCES
+    "${PROJECT_SOURCE_DIR}/vendor/luau.c3/raw.c3"
+    "${PROJECT_SOURCE_DIR}/sources/glint/modules/script/script.c3"
+    "${PROJECT_SOURCE_DIR}/sources/glint/modules/script/bindings.c3"
+    "${PROJECT_SOURCE_DIR}/sources/glint/modules/script/behaviors.c3"
+    "${PROJECT_SOURCE_DIR}/sources/glint/modules/script/module.c3"
+)
 add_subdirectory(sources)
 add_subdirectory(examples)
 if(GLINT_BUILD_TESTS)

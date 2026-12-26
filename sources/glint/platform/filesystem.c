@@ -15,15 +15,15 @@
 #include <unistd.h>
 #endif
 
-static gfs_Result gfs__open(galloc_Allocator alloc, const char* path, FILE** out);
+static gfs_Result gfs__open(galloc_Allocator* alloc, const char* path, FILE** out);
 static bool gfs__visit_entry(const char* name, gfs_EntryFn visit, void* user);
 
 #if GLINT_PLATFORM_WINDOWS
-static gfs_Result gfs__to_wide(galloc_Allocator alloc, const char* path, wchar_t** out);
-static gfs_Result gfs__from_wide(galloc_Allocator alloc, const wchar_t* path, char** out);
+static gfs_Result gfs__to_wide(galloc_Allocator* alloc, const char* path, wchar_t** out);
+static gfs_Result gfs__from_wide(galloc_Allocator* alloc, const wchar_t* path, char** out);
 #endif
 
-char* gfs_working_directory(galloc_Allocator alloc) {
+char* gfs_working_directory(galloc_Allocator* alloc) {
 #if GLINT_PLATFORM_WINDOWS
     wchar_t* wide = NULL;
     DWORD capacity = GetCurrentDirectoryW(0, NULL);
@@ -85,7 +85,7 @@ error:
 #endif
 }
 
-bool gfs_exists(galloc_Allocator alloc, const char* path) {
+bool gfs_exists(galloc_Allocator* alloc, const char* path) {
     if (path == NULL) {
         return false;
     }
@@ -99,7 +99,7 @@ bool gfs_exists(galloc_Allocator alloc, const char* path) {
     return true;
 }
 
-gfs_Result gfs_read(galloc_Allocator alloc, const char* path, void** out, size_t* size) {
+gfs_Result gfs_read(galloc_Allocator* alloc, const char* path, void** out, size_t* size) {
     if (size != NULL) {
         *size = 0;
     }
@@ -155,7 +155,7 @@ error:
     return result;
 }
 
-gfs_Result gfs_list(galloc_Allocator alloc, const char* path, gfs_EntryFn visit, void* user) {
+gfs_Result gfs_list(galloc_Allocator* alloc, const char* path, gfs_EntryFn visit, void* user) {
     if (path == NULL || visit == NULL) {
         return GFS_ERROR;
     }
@@ -262,7 +262,7 @@ error:
     return result;
 }
 
-static gfs_Result gfs__open(galloc_Allocator alloc, const char* path, FILE** out) {
+static gfs_Result gfs__open(galloc_Allocator* alloc, const char* path, FILE** out) {
     gfs_Result result = GFS_ERROR;
 
 #if GLINT_PLATFORM_WINDOWS
@@ -302,7 +302,7 @@ static bool gfs__visit_entry(const char* name, gfs_EntryFn visit, void* user) {
 }
 
 #if GLINT_PLATFORM_WINDOWS
-static gfs_Result gfs__to_wide(galloc_Allocator alloc, const char* path, wchar_t** out) {
+static gfs_Result gfs__to_wide(galloc_Allocator* alloc, const char* path, wchar_t** out) {
     *out = NULL;
     wchar_t* wide = NULL;
     gfs_Result result = GFS_ERROR;
@@ -329,7 +329,7 @@ error:
     return result;
 }
 
-static gfs_Result gfs__from_wide(galloc_Allocator alloc, const wchar_t* path, char** out) {
+static gfs_Result gfs__from_wide(galloc_Allocator* alloc, const wchar_t* path, char** out) {
     *out = NULL;
     char* utf8 = NULL;
     gfs_Result result = GFS_ERROR;

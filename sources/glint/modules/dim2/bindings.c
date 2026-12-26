@@ -4,20 +4,21 @@
 #include <glint/modules/script/bindings.h>
 #include <glint/modules/types/bindings.h>
 
-#include <lauxlib.h>
 #include <lua.h>
+#include <lualib.h>
 
 #include <limits.h>
 #include <stdint.h>
 #include <string.h>
 
 struct gdim2_bindings_State {
-    galloc_Allocator alloc;
+    galloc_Allocator* alloc;
     gdim2_Dim2* dim2;
     size_t references;
 };
 
-#define GDIM2_BINDINGS_META "glint.Dim2Bindings"
+static char gdim2_bindings__owners_key;
+
 #define GDIM2_BINDINGS_TRANSFORM_META "glint.Transform2D"
 #define GDIM2_BINDINGS_TRANSFORM_VEC_META "glint.Transform2D.Vector"
 #define GDIM2_BINDINGS_ATLAS_META "glint.Atlas"
@@ -52,13 +53,15 @@ typedef struct gdim2_bindings__AnimatedSpriteValue {
 } gdim2_bindings__AnimatedSpriteValue;
 
 typedef struct gdim2_bindings__BindArgs {
-    galloc_Allocator alloc;
+    galloc_Allocator* alloc;
     gdim2_Dim2* dim2;
 } gdim2_bindings__BindArgs;
 
 static int gdim2_bindings__install(lua_State* lua);
 static void gdim2_bindings__release_bindings(gdim2_bindings_State* bindings);
-static int gdim2_bindings__bindings_gc(lua_State* lua);
+static void gdim2_bindings__bindings_gc(lua_State* lua, void* userdata);
+static void gdim2_bindings__set_owner(lua_State* lua, const char* metatable, int owner);
+static void* gdim2_bindings__test_userdata(lua_State* lua, int index, const char* metatable);
 static gdim2_bindings_State* gdim2_bindings__bindings(lua_State* lua);
 static gecs_ID gdim2_bindings__check_entity(lua_State* lua, gdim2_bindings_State* ctx, int index);
 static gdim2_Transform2D* gdim2_bindings__get_transform(lua_State* lua, gdim2_bindings_State* ctx, gecs_ID entity);
@@ -78,7 +81,7 @@ static void gdim2_bindings__push_ref(
     const char* metatable,
     int binding_index
 );
-static gdim2_bindings_State* gdim2_bindings__ref_bindings(lua_State* lua, int index);
+static gdim2_bindings_State* gdim2_bindings__ref_bindings(lua_State* lua, gdim2_bindings__TransformRef* ref);
 static int gdim2_bindings__vector_index(lua_State* lua);
 static int gdim2_bindings__vector_newindex(lua_State* lua);
 static int gdim2_bindings__transform_index(lua_State* lua);
@@ -94,7 +97,7 @@ static int gdim2_bindings__sprite_has(lua_State* lua);
 static int gdim2_bindings__sprite_remove(lua_State* lua);
 static int gdim2_bindings__animated_has(lua_State* lua);
 static int gdim2_bindings__animated_remove(lua_State* lua);
-static void gdim2_bindings__check_asset(lua_State* lua, gdim2_bindings_State* ctx, gdim2__AtlasAsset* asset);
+static void gdim2_bindings__check_asset(lua_State* lua, gdim2_bindings_State* ctx, int index, gdim2__AtlasAsset* asset);
 static void gdim2_bindings__push_sprite_value(
     lua_State* lua,
     gdim2__AtlasAsset* asset,
@@ -121,14 +124,14 @@ static int gdim2_bindings__sprite_get(lua_State* lua);
 static int gdim2_bindings__animated_set(lua_State* lua);
 static int gdim2_bindings__animated_get(lua_State* lua);
 static void gdim2_bindings__set_function(
-    galloc_Allocator alloc,
+    galloc_Allocator* alloc,
     lua_State* lua,
     int context,
     const char* name,
     lua_CFunction fn
 );
 
-bool gdim2_bindings_bind(galloc_Allocator alloc, gdim2_Dim2* dim2, lua_State* lua) {
+bool gdim2_bindings_bind(galloc_Allocator* alloc, gdim2_Dim2* dim2, lua_State* lua) {
     if (dim2 == NULL || lua == NULL) {
         return false;
     }
@@ -137,13 +140,19 @@ bool gdim2_bindings_bind(galloc_Allocator alloc, gdim2_Dim2* dim2, lua_State* lu
         return false;
     }
 
-    luaL_newmetatable(lua, GDIM2_BINDINGS_META);
-    lua_pushcfunction(lua, gdim2_bindings__bindings_gc);
-    lua_setfield(lua, -2, "__gc");
+    // Weak keys let each view retain its owner only while the view is reachable.
+    // Rebinding must preserve the entries for objects from earlier worlds.
+    if (lua_rawgetp(lua, LUA_REGISTRYINDEX, &gdim2_bindings__owners_key) == LUA_TNIL) {
+        lua_newtable(lua);
+        lua_newtable(lua);
+        lua_pushliteral(lua, "k");
+        lua_setfield(lua, -2, "__mode");
+        lua_setmetatable(lua, -2);
+        lua_rawsetp(lua, LUA_REGISTRYINDEX, &gdim2_bindings__owners_key);
+    }
     lua_pop(lua, 1);
-    gdim2_bindings_State** handle = lua_newuserdatauv(lua, sizeof(*handle), 0);
-    *handle = NULL;
-    luaL_setmetatable(lua, GDIM2_BINDINGS_META);
+
+    gdim2_bindings_State** handle = lua_newuserdatadtor(lua, sizeof(*handle), gdim2_bindings__bindings_gc);
     *handle = dim2->bindings;
     (*handle)->references += 1;
     int context = lua_gettop(lua);
@@ -197,18 +206,18 @@ bool gdim2_bindings_bind(galloc_Allocator alloc, gdim2_Dim2* dim2, lua_State* lu
     return true;
 }
 
-bool gdim2_bindings_install(galloc_Allocator alloc, gdim2_Dim2* dim2, lua_State* lua) {
+bool gdim2_bindings_install(galloc_Allocator* alloc, gdim2_Dim2* dim2, lua_State* lua) {
     if (dim2 == NULL || lua == NULL) {
         return false;
     }
 
     gdim2_bindings__BindArgs args = {.alloc = alloc, .dim2 = dim2};
-    lua_pushcfunction(lua, gdim2_bindings__install);
+    lua_pushcfunction(lua, gdim2_bindings__install, "gdim2_bindings__install");
     lua_pushlightuserdata(lua, &args);
     return lua_pcall(lua, 1, 0, 0) == LUA_OK;
 }
 
-gdim2_bindings_State* gdim2_bindings__new(galloc_Allocator alloc, gdim2_Dim2* dim2) {
+gdim2_bindings_State* gdim2_bindings__new(galloc_Allocator* alloc, gdim2_Dim2* dim2) {
     gdim2_bindings_State* bindings = galloc_calloc(alloc, 1, sizeof(*bindings));
     if (bindings != NULL) {
         *bindings = (gdim2_bindings_State) {.alloc = alloc, .dim2 = dim2, .references = 1};
@@ -225,7 +234,7 @@ void gdim2_bindings__destroy(gdim2_bindings_State* bindings) {
 static int gdim2_bindings__install(lua_State* lua) {
     gdim2_bindings__BindArgs* args = lua_touserdata(lua, 1);
     if (!gdim2_bindings_bind(args->alloc, args->dim2, lua)) {
-        return luaL_error(lua, "could not register 2D bindings");
+        luaL_error(lua, "could not register 2D bindings");
     }
 
     return 0;
@@ -238,14 +247,34 @@ static void gdim2_bindings__release_bindings(gdim2_bindings_State* bindings) {
     }
 }
 
-static int gdim2_bindings__bindings_gc(lua_State* lua) {
-    gdim2_bindings_State** handle = luaL_checkudata(lua, 1, GDIM2_BINDINGS_META);
-    if (*handle != NULL) {
-        gdim2_bindings__release_bindings(*handle);
-        *handle = NULL;
+static void gdim2_bindings__bindings_gc(lua_State* lua, void* userdata) {
+    (void)lua;
+    gdim2_bindings_State** handle = userdata;
+    gdim2_bindings__release_bindings(*handle);
+}
+
+// A vector keeps its parent transform alive, including any inline storage.
+// Other values keep the native bindings handle alive through its userdata.
+static void gdim2_bindings__set_owner(lua_State* lua, const char* metatable, int owner) {
+    owner = lua_absindex(lua, owner);
+    luaL_getmetatable(lua, metatable);
+    lua_setmetatable(lua, -2);
+    lua_rawgetp(lua, LUA_REGISTRYINDEX, &gdim2_bindings__owners_key);
+    lua_pushvalue(lua, -2);
+    lua_pushvalue(lua, owner);
+    lua_rawset(lua, -3);
+    lua_pop(lua, 1);
+}
+
+static void* gdim2_bindings__test_userdata(lua_State* lua, int index, const char* metatable) {
+    if (lua_type(lua, index) != LUA_TUSERDATA || lua_getmetatable(lua, index) == 0) {
+        return NULL;
     }
 
-    return 0;
+    luaL_getmetatable(lua, metatable);
+    const bool matches = lua_rawequal(lua, -1, -2) != 0;
+    lua_pop(lua, 2);
+    return matches ? lua_touserdata(lua, index) : NULL;
 }
 
 static gdim2_bindings_State* gdim2_bindings__bindings(lua_State* lua) {
@@ -307,9 +336,9 @@ static gdim2_Transform2D* gdim2_bindings__ref_transform(
 }
 
 static gvec2_Vec2 gdim2_bindings__check_vec2(lua_State* lua, gdim2_bindings_State* ctx, int index) {
-    gdim2_bindings__TransformRef* ref = luaL_testudata(lua, index, GDIM2_BINDINGS_TRANSFORM_VEC_META);
+    gdim2_bindings__TransformRef* ref = gdim2_bindings__test_userdata(lua, index, GDIM2_BINDINGS_TRANSFORM_VEC_META);
     if (ref != NULL) {
-        if (gdim2_bindings__ref_bindings(lua, index)->dim2 != ctx->dim2) {
+        if (gdim2_bindings__ref_bindings(lua, ref)->dim2 != ctx->dim2) {
             luaL_error(lua, "Vec2 belongs to a different 2D module");
         }
 
@@ -335,44 +364,27 @@ static void gdim2_bindings__push_ref(
     const char* metatable,
     int binding_index
 ) {
-    gdim2_bindings__TransformRef* ref = lua_newuserdatauv(lua, sizeof(*ref), 1);
+    gdim2_bindings__TransformRef* ref = lua_newuserdata(lua, sizeof(*ref));
     *ref = (gdim2_bindings__TransformRef) {
         .bindings = bindings,
         .storage = storage,
         .entity = entity,
         .vector_field = field
     };
-    luaL_setmetatable(lua, metatable);
-    // The parent object in binding_index keeps this reference alive; for
-    // entity references it is the bindings handle, for values the owner.
-    lua_pushvalue(lua, binding_index);
-    lua_setiuservalue(lua, -2, 1);
+    gdim2_bindings__set_owner(lua, metatable, binding_index);
 }
 
-// Reference uservalues either hold the bindings handle or a parent transform
-// reference, which itself keeps the bindings alive.
-static gdim2_bindings_State* gdim2_bindings__ref_bindings(lua_State* lua, int index) {
-    lua_getiuservalue(lua, index, 1);
-    gdim2_bindings_State* result = NULL;
-    gdim2_bindings_State** handle = luaL_testudata(lua, -1, GDIM2_BINDINGS_META);
-    if (handle != NULL) {
-        result = *handle;
-    } else {
-        gdim2_bindings__TransformRef* ref = luaL_testudata(lua, -1, GDIM2_BINDINGS_TRANSFORM_META);
-        result = ref != NULL ? ref->bindings : NULL;
-    }
-
-    lua_pop(lua, 1);
-    if (result == NULL || result->dim2 == NULL) {
+static gdim2_bindings_State* gdim2_bindings__ref_bindings(lua_State* lua, gdim2_bindings__TransformRef* ref) {
+    if (ref->bindings->dim2 == NULL) {
         luaL_error(lua, "2D module is no longer available");
     }
 
-    return result;
+    return ref->bindings;
 }
 
 static int gdim2_bindings__vector_index(lua_State* lua) {
     gdim2_bindings__TransformRef* ref = luaL_checkudata(lua, 1, GDIM2_BINDINGS_TRANSFORM_VEC_META);
-    gdim2_bindings_State* ctx = gdim2_bindings__ref_bindings(lua, 1);
+    gdim2_bindings_State* ctx = gdim2_bindings__ref_bindings(lua, ref);
     const char* key = luaL_checkstring(lua, 2);
     gvec2_Vec2 value =
         *gdim2_bindings__transform_vector(gdim2_bindings__ref_transform(lua, ctx, ref), ref->vector_field);
@@ -393,7 +405,7 @@ static int gdim2_bindings__vector_index(lua_State* lua) {
 
 static int gdim2_bindings__vector_newindex(lua_State* lua) {
     gdim2_bindings__TransformRef* ref = luaL_checkudata(lua, 1, GDIM2_BINDINGS_TRANSFORM_VEC_META);
-    gdim2_bindings_State* ctx = gdim2_bindings__ref_bindings(lua, 1);
+    gdim2_bindings_State* ctx = gdim2_bindings__ref_bindings(lua, ref);
     const char* key = luaL_checkstring(lua, 2);
     float value = (float)luaL_checknumber(lua, 3);
     gvec2_Vec2* vector =
@@ -403,7 +415,7 @@ static int gdim2_bindings__vector_newindex(lua_State* lua) {
     } else if (strcmp(key, "y") == 0) {
         vector->y = value;
     } else {
-        return luaL_error(lua, "unknown Vec2 field '%s'", key);
+        luaL_error(lua, "unknown Vec2 field '%s'", key);
     }
 
     return 0;
@@ -411,7 +423,7 @@ static int gdim2_bindings__vector_newindex(lua_State* lua) {
 
 static int gdim2_bindings__transform_index(lua_State* lua) {
     gdim2_bindings__TransformRef* ref = luaL_checkudata(lua, 1, GDIM2_BINDINGS_TRANSFORM_META);
-    gdim2_bindings_State* ctx = gdim2_bindings__ref_bindings(lua, 1);
+    gdim2_bindings_State* ctx = gdim2_bindings__ref_bindings(lua, ref);
     const char* key = luaL_checkstring(lua, 2);
     gdim2_Transform2D* transform = gdim2_bindings__ref_transform(lua, ctx, ref);
     if (strcmp(key, "rotation") == 0) {
@@ -428,7 +440,7 @@ static int gdim2_bindings__transform_index(lua_State* lua) {
 
 static int gdim2_bindings__transform_newindex(lua_State* lua) {
     gdim2_bindings__TransformRef* ref = luaL_checkudata(lua, 1, GDIM2_BINDINGS_TRANSFORM_META);
-    gdim2_bindings_State* ctx = gdim2_bindings__ref_bindings(lua, 1);
+    gdim2_bindings_State* ctx = gdim2_bindings__ref_bindings(lua, ref);
     const char* key = luaL_checkstring(lua, 2);
     if (strcmp(key, "rotation") == 0) {
         float value = (float)luaL_checknumber(lua, 3);
@@ -438,7 +450,7 @@ static int gdim2_bindings__transform_newindex(lua_State* lua) {
         int32_t field = strcmp(key, "position") == 0 ? 0 : strcmp(key, "scale") == 0 ? 1 : 2;
         *gdim2_bindings__transform_vector(gdim2_bindings__ref_transform(lua, ctx, ref), field) = value;
     } else {
-        return luaL_error(lua, "unknown Transform2D field '%s'", key);
+        luaL_error(lua, "unknown Transform2D field '%s'", key);
     }
 
     return 0;
@@ -449,14 +461,14 @@ static int gdim2_bindings__transform_new(lua_State* lua) {
     gdim2_bindings_State* ctx = gdim2_bindings__bindings(lua);
     int top = lua_gettop(lua);
     if (top != 0 && top != 4) {
-        return luaL_error(lua, "Transform2D.new expects no arguments or position, scale, origin, rotation");
+        luaL_error(lua, "Transform2D.new expects no arguments or position, scale, origin, rotation");
     }
 
-    gdim2_bindings__TransformRef* ref = lua_newuserdatauv(lua, sizeof(*ref) + sizeof(gdim2_Transform2D), 1);
+    gdim2_bindings__TransformRef* ref = lua_newuserdata(lua, sizeof(*ref) + sizeof(gdim2_Transform2D));
     gdim2_Transform2D* storage = (gdim2_Transform2D*)(ref + 1);
     *storage = (gdim2_Transform2D) {.scale = {1, 1}};
     *ref = (gdim2_bindings__TransformRef) {.bindings = ctx, .storage = storage};
-    luaL_setmetatable(lua, GDIM2_BINDINGS_TRANSFORM_META);
+    gdim2_bindings__set_owner(lua, GDIM2_BINDINGS_TRANSFORM_META, lua_upvalueindex(1));
     if (top != 0) {
         storage->position = gdim2_bindings__check_vec2(lua, ctx, 1);
         storage->scale = gdim2_bindings__check_vec2(lua, ctx, 2);
@@ -464,8 +476,6 @@ static int gdim2_bindings__transform_new(lua_State* lua) {
         storage->rotation = (float)luaL_checknumber(lua, 4);
     }
 
-    lua_pushvalue(lua, lua_upvalueindex(1));
-    lua_setiuservalue(lua, -2, 1);
     return 1;
 }
 
@@ -473,10 +483,10 @@ static int gdim2_bindings__transform_set(lua_State* lua) {
     gdim2_bindings_State* ctx = gdim2_bindings__bindings(lua);
     gecs_ID entity = gdim2_bindings__check_entity(lua, ctx, 1);
     gdim2_Transform2D transform = {.scale = {1, 1}};
-    gdim2_bindings__TransformRef* ref = luaL_testudata(lua, 2, GDIM2_BINDINGS_TRANSFORM_META);
+    gdim2_bindings__TransformRef* ref = gdim2_bindings__test_userdata(lua, 2, GDIM2_BINDINGS_TRANSFORM_META);
     if (ref != NULL) {
-        if (gdim2_bindings__ref_bindings(lua, 2)->dim2 != ctx->dim2) {
-            return luaL_error(lua, "Transform2D belongs to a different 2D module");
+        if (gdim2_bindings__ref_bindings(lua, ref)->dim2 != ctx->dim2) {
+            luaL_error(lua, "Transform2D belongs to a different 2D module");
         }
 
         transform = *gdim2_bindings__ref_transform(lua, ctx, ref);
@@ -489,7 +499,7 @@ static int gdim2_bindings__transform_set(lua_State* lua) {
 
     if (gecs_Component_set((gecs_Entity) {.world = ctx->dim2->world, .id = entity}, ctx->dim2->transform, &transform)
         == NULL) {
-        return luaL_error(lua, "could not allocate Transform2D component");
+        luaL_error(lua, "could not allocate Transform2D component");
     }
 
     gdim2_bindings__push_ref(lua, ctx, entity, NULL, 0, GDIM2_BINDINGS_TRANSFORM_META, lua_upvalueindex(1));
@@ -547,7 +557,22 @@ static int gdim2_bindings__animated_remove(lua_State* lua) {
 
 // Standalone values must not outlive the atlas they came from; every use
 // re-validates the asset against the module's live list.
-static void gdim2_bindings__check_asset(lua_State* lua, gdim2_bindings_State* ctx, gdim2__AtlasAsset* asset) {
+static void gdim2_bindings__check_asset(
+    lua_State* lua,
+    gdim2_bindings_State* ctx,
+    int index,
+    gdim2__AtlasAsset* asset
+) {
+    // A replacement module can reuse an old asset's address.
+    lua_rawgetp(lua, LUA_REGISTRYINDEX, &gdim2_bindings__owners_key);
+    lua_pushvalue(lua, index);
+    lua_rawget(lua, -2);
+    gdim2_bindings_State** owner = lua_touserdata(lua, -1);
+    if (owner == NULL || *owner != ctx) {
+        luaL_error(lua, "Atlas belongs to a different 2D module");
+    }
+    lua_pop(lua, 2);
+
     for (gdim2__AtlasAsset* current = ctx->dim2->assets; current != NULL; current = current->next) {
         if (current == asset) {
             return;
@@ -564,13 +589,11 @@ static void gdim2_bindings__push_sprite_value(
     int binding_index
 ) {
     size_t length = strlen(name);
-    gdim2_bindings__SpriteValue* value = lua_newuserdatauv(lua, sizeof(*value) + length + 1, 1);
+    gdim2_bindings__SpriteValue* value = lua_newuserdata(lua, sizeof(*value) + length + 1);
     char* storage = (char*)(value + 1);
     memcpy(storage, name, length + 1);
     *value = (gdim2_bindings__SpriteValue) {.asset = asset, .name = storage};
-    luaL_setmetatable(lua, GDIM2_BINDINGS_SPRITE_VALUE_META);
-    lua_pushvalue(lua, binding_index);
-    lua_setiuservalue(lua, -2, 1);
+    gdim2_bindings__set_owner(lua, GDIM2_BINDINGS_SPRITE_VALUE_META, binding_index);
 }
 
 static void gdim2_bindings__push_animated_value(
@@ -580,7 +603,7 @@ static void gdim2_bindings__push_animated_value(
     int binding_index
 ) {
     size_t length = strlen(player->animation->name);
-    gdim2_bindings__AnimatedSpriteValue* value = lua_newuserdatauv(lua, sizeof(*value) + length + 1, 1);
+    gdim2_bindings__AnimatedSpriteValue* value = lua_newuserdata(lua, sizeof(*value) + length + 1);
     char* storage = (char*)(value + 1);
     memcpy(storage, player->animation->name, length + 1);
     *value = (gdim2_bindings__AnimatedSpriteValue) {
@@ -589,9 +612,7 @@ static void gdim2_bindings__push_animated_value(
         .current_frame = player->current_frame,
         .time = player->time
     };
-    luaL_setmetatable(lua, GDIM2_BINDINGS_ANIMATED_VALUE_META);
-    lua_pushvalue(lua, binding_index);
-    lua_setiuservalue(lua, -2, 1);
+    gdim2_bindings__set_owner(lua, GDIM2_BINDINGS_ANIMATED_VALUE_META, binding_index);
 }
 
 // Rebuilds a player for a standalone value; the stored frame index is kept
@@ -619,14 +640,12 @@ static int gdim2_bindings__atlas_load(lua_State* lua) {
     const char* path = luaL_checkstring(lua, 1);
     gdim2__AtlasAsset* asset = gdim2__load_asset(ctx->alloc, ctx->dim2, path);
     if (asset == NULL) {
-        return luaL_error(lua, "could not load atlas '%s'", path);
+        luaL_error(lua, "could not load atlas '%s'", path);
     }
 
-    gdim2_bindings__AtlasValue* value = lua_newuserdatauv(lua, sizeof(*value), 1);
+    gdim2_bindings__AtlasValue* value = lua_newuserdata(lua, sizeof(*value));
     *value = (gdim2_bindings__AtlasValue) {.asset = asset};
-    luaL_setmetatable(lua, GDIM2_BINDINGS_ATLAS_META);
-    lua_pushvalue(lua, lua_upvalueindex(1));
-    lua_setiuservalue(lua, -2, 1);
+    gdim2_bindings__set_owner(lua, GDIM2_BINDINGS_ATLAS_META, lua_upvalueindex(1));
     return 1;
 }
 
@@ -634,9 +653,9 @@ static int gdim2_bindings__atlas_sprite(lua_State* lua) {
     gdim2_bindings_State* ctx = gdim2_bindings__bindings(lua);
     gdim2_bindings__AtlasValue* atlas = luaL_checkudata(lua, 1, GDIM2_BINDINGS_ATLAS_META);
     const char* name = luaL_checkstring(lua, 2);
-    gdim2_bindings__check_asset(lua, ctx, atlas->asset);
+    gdim2_bindings__check_asset(lua, ctx, 1, atlas->asset);
     if (gdim2_atlas_frame(&atlas->asset->atlas, name) == NULL) {
-        return luaL_error(lua, "atlas '%s' has no sprite '%s'", atlas->asset->path, name);
+        luaL_error(lua, "atlas '%s' has no sprite '%s'", atlas->asset->path, name);
     }
 
     gdim2_bindings__push_sprite_value(lua, atlas->asset, name, lua_upvalueindex(1));
@@ -647,10 +666,10 @@ static int gdim2_bindings__atlas_animation(lua_State* lua) {
     gdim2_bindings_State* ctx = gdim2_bindings__bindings(lua);
     gdim2_bindings__AtlasValue* atlas = luaL_checkudata(lua, 1, GDIM2_BINDINGS_ATLAS_META);
     const char* name = luaL_checkstring(lua, 2);
-    gdim2_bindings__check_asset(lua, ctx, atlas->asset);
+    gdim2_bindings__check_asset(lua, ctx, 1, atlas->asset);
     const gdim2_atlas_Animation* animation = gdim2_atlas_animation(&atlas->asset->atlas, name);
     if (animation == NULL) {
-        return luaL_error(lua, "atlas '%s' has no animation '%s'", atlas->asset->path, name);
+        luaL_error(lua, "atlas '%s' has no animation '%s'", atlas->asset->path, name);
     }
 
     gdim2_atlas_AnimationPlayer player = gdim2_atlas_AnimationPlayer_new(&atlas->asset->atlas, animation);
@@ -665,7 +684,7 @@ static int gdim2_bindings__sprite_load(lua_State* lua) {
     gdim2__AtlasAsset* asset = gdim2__load_asset(ctx->alloc, ctx->dim2, path);
     const gdim2_atlas_Frame* frame = asset != NULL ? gdim2_atlas_frame(&asset->atlas, name) : NULL;
     if (frame == NULL) {
-        return luaL_error(lua, "could not load sprite '%s' from atlas '%s'", name, path);
+        luaL_error(lua, "could not load sprite '%s' from atlas '%s'", name, path);
     }
 
     gdim2_bindings__push_sprite_value(lua, asset, name, lua_upvalueindex(1));
@@ -679,7 +698,7 @@ static int gdim2_bindings__animated_load(lua_State* lua) {
     gdim2__AtlasAsset* asset = gdim2__load_asset(ctx->alloc, ctx->dim2, path);
     const gdim2_atlas_Animation* animation = asset != NULL ? gdim2_atlas_animation(&asset->atlas, name) : NULL;
     if (animation == NULL) {
-        return luaL_error(lua, "could not load animation '%s' from atlas '%s'", name, path);
+        luaL_error(lua, "could not load animation '%s' from atlas '%s'", name, path);
     }
 
     gdim2_atlas_AnimationPlayer player = gdim2_atlas_AnimationPlayer_new(&asset->atlas, animation);
@@ -693,9 +712,9 @@ static int gdim2_bindings__sprite_set(lua_State* lua) {
     const char* name = NULL;
     const char* path = NULL;
     gdim2__AtlasAsset* asset = NULL;
-    gdim2_bindings__SpriteValue* value = luaL_testudata(lua, 2, GDIM2_BINDINGS_SPRITE_VALUE_META);
+    gdim2_bindings__SpriteValue* value = gdim2_bindings__test_userdata(lua, 2, GDIM2_BINDINGS_SPRITE_VALUE_META);
     if (value != NULL) {
-        gdim2_bindings__check_asset(lua, ctx, value->asset);
+        gdim2_bindings__check_asset(lua, ctx, 2, value->asset);
         asset = value->asset;
         name = value->name;
     } else {
@@ -706,13 +725,13 @@ static int gdim2_bindings__sprite_set(lua_State* lua) {
 
     const gdim2_atlas_Frame* frame = asset != NULL ? gdim2_atlas_frame(&asset->atlas, name) : NULL;
     if (frame == NULL) {
-        return luaL_error(lua, "could not load sprite '%s' from atlas '%s'", name, path != NULL ? path : asset->path);
+        luaL_error(lua, "could not load sprite '%s' from atlas '%s'", name, path != NULL ? path : asset->path);
     }
 
     gdim2__Sprite sprite = {asset, frame};
     if (gecs_Component_set((gecs_Entity) {.world = ctx->dim2->world, .id = entity}, ctx->dim2->sprite, &sprite)
         == NULL) {
-        return luaL_error(lua, "could not allocate Sprite component");
+        luaL_error(lua, "could not allocate Sprite component");
     }
 
     return 0;
@@ -724,7 +743,7 @@ static int gdim2_bindings__sprite_get(lua_State* lua) {
     gdim2__Sprite* sprite =
         gecs_Component_get((gecs_Entity) {.world = ctx->dim2->world, .id = entity}, ctx->dim2->sprite);
     if (sprite == NULL) {
-        return luaL_error(lua, "Entity does not have a Sprite component");
+        luaL_error(lua, "Entity does not have a Sprite component");
     }
 
     gdim2_bindings__push_sprite_value(lua, sprite->asset, sprite->frame->name, lua_upvalueindex(1));
@@ -737,9 +756,10 @@ static int gdim2_bindings__animated_set(lua_State* lua) {
     gdim2__AtlasAsset* asset = NULL;
     const char* name = NULL;
     const char* path = NULL;
-    gdim2_bindings__AnimatedSpriteValue* value = luaL_testudata(lua, 2, GDIM2_BINDINGS_ANIMATED_VALUE_META);
+    gdim2_bindings__AnimatedSpriteValue* value =
+        gdim2_bindings__test_userdata(lua, 2, GDIM2_BINDINGS_ANIMATED_VALUE_META);
     if (value != NULL) {
-        gdim2_bindings__check_asset(lua, ctx, value->asset);
+        gdim2_bindings__check_asset(lua, ctx, 2, value->asset);
         asset = value->asset;
         name = value->name;
     } else {
@@ -750,12 +770,7 @@ static int gdim2_bindings__animated_set(lua_State* lua) {
 
     const gdim2_atlas_Animation* animation = asset != NULL ? gdim2_atlas_animation(&asset->atlas, name) : NULL;
     if (animation == NULL) {
-        return luaL_error(
-            lua,
-            "could not load animation '%s' from atlas '%s'",
-            name,
-            path != NULL ? path : asset->path
-        );
+        luaL_error(lua, "could not load animation '%s' from atlas '%s'", name, path != NULL ? path : asset->path);
     }
 
     gdim2__AnimatedSprite animated = {asset, gdim2_atlas_AnimationPlayer_new(&asset->atlas, animation)};
@@ -765,7 +780,7 @@ static int gdim2_bindings__animated_set(lua_State* lua) {
 
     if (gecs_Component_set((gecs_Entity) {.world = ctx->dim2->world, .id = entity}, ctx->dim2->animated, &animated)
         == NULL) {
-        return luaL_error(lua, "could not allocate AnimatedSprite component");
+        luaL_error(lua, "could not allocate AnimatedSprite component");
     }
 
     return 0;
@@ -777,7 +792,7 @@ static int gdim2_bindings__animated_get(lua_State* lua) {
     gdim2__AnimatedSprite* animated =
         gecs_Component_get((gecs_Entity) {.world = ctx->dim2->world, .id = entity}, ctx->dim2->animated);
     if (animated == NULL) {
-        return luaL_error(lua, "Entity does not have an AnimatedSprite component");
+        luaL_error(lua, "Entity does not have an AnimatedSprite component");
     }
 
     gdim2_bindings__push_animated_value(lua, animated->asset, &animated->player, lua_upvalueindex(1));
@@ -785,7 +800,7 @@ static int gdim2_bindings__animated_get(lua_State* lua) {
 }
 
 static void gdim2_bindings__set_function(
-    galloc_Allocator alloc,
+    galloc_Allocator* alloc,
     lua_State* lua,
     int context,
     const char* name,
@@ -793,6 +808,6 @@ static void gdim2_bindings__set_function(
 ) {
     (void)alloc;
     lua_pushvalue(lua, context);
-    lua_pushcclosure(lua, fn, 1);
+    lua_pushcclosure(lua, fn, name, 1);
     lua_setfield(lua, -2, name);
 }

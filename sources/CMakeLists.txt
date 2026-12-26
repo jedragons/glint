@@ -1,4 +1,7 @@
 add_library(glint STATIC
+    ${GLINT_SCRIPT_C3_SOURCES}
+    glint/core/alloc.c3
+    glint/ecs/ecs.c3
     glint/vfs/vfs.c3
     glint/lib.c
     glint/platform/lib.c
@@ -31,7 +34,6 @@ install(TARGETS glint
 
 install(DIRECTORY glint/ DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/glint"
     FILES_MATCHING PATTERN "*.h"
-    PATTERN "script_internal.h" EXCLUDE
     PATTERN "dim2_internal.h" EXCLUDE
     PATTERN "names_internal.h" EXCLUDE
     PATTERN "raylib_internal.h" EXCLUDE

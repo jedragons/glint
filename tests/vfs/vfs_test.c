@@ -1,3 +1,5 @@
+#include "../core/test_allocator.h"
+
 #include <glint/unit/unit.h>
 #include <glint/vfs/vfs.h>
 
@@ -6,7 +8,7 @@
 #include <string.h>
 
 typedef struct gvfs__TestContext {
-    galloc_Allocator alloc;
+    galloc_Allocator* alloc;
     gvfs_Vfs* fs;
     void* data;
     char* text;
@@ -22,9 +24,9 @@ typedef struct gvfs__TestMountedFile {
     const char* text;
 } gvfs__TestMountedFile;
 
-static bool gvfs__test_mounted_exists(galloc_Allocator alloc, void* user, const char* path);
-static void* gvfs__test_mounted_read(galloc_Allocator alloc, void* user, const char* path, size_t* size);
-static void gvfs__test_mounted_destroy(galloc_Allocator alloc, void* user);
+static bool gvfs__test_mounted_exists(galloc_Allocator* alloc, void* user, const char* path);
+static void* gvfs__test_mounted_read(galloc_Allocator* alloc, void* user, const char* path, size_t* size);
+static void gvfs__test_mounted_destroy(galloc_Allocator* alloc, void* user);
 
 static bool gvfs__test_create(gvfs__TestContext* ctx);
 static bool gvfs__test_mount_assets(gvfs__TestContext* ctx);
@@ -33,21 +35,19 @@ static bool gvfs__test_mount_fallback(gvfs__TestContext* ctx);
 static bool gvfs__test_fixture(gvfs__TestContext* ctx, const char* path, const char* text);
 static void gvfs__test_free(void* user);
 
-static void* gvfs__test_fail_alloc(void* user, size_t bytes);
-static void* gvfs__test_fail_calloc(void* user, size_t count, size_t size);
 static bool gvfs__test_find_game(const char* path, void* user);
 static bool gvfs__test_stop_listing(const char* path, void* user);
 static bool gvfs__test_collect_point(const char* point, void* user);
-static bool gvfs__test_virtual_exists(galloc_Allocator alloc, void* ctx, const char* path);
-static void* gvfs__test_virtual_read(galloc_Allocator alloc, void* ctx, const char* path, size_t* size);
+static bool gvfs__test_virtual_exists(galloc_Allocator* alloc, void* ctx, const char* path);
+static void* gvfs__test_virtual_read(galloc_Allocator* alloc, void* ctx, const char* path, size_t* size);
 static bool gvfs__test_virtual_list(
-    galloc_Allocator alloc,
+    galloc_Allocator* alloc,
     void* ctx,
     const char* path,
     gvfs_EntryFn visit,
     void* user
 );
-static void gvfs__test_virtual_destroy(galloc_Allocator alloc, void* ctx);
+static void gvfs__test_virtual_destroy(galloc_Allocator* alloc, void* ctx);
 
 GUNIT_TEST(virtual_files_exist,
     gvfs__TestContext ctx = {0};
@@ -273,11 +273,10 @@ GUNIT_TEST(working_directory_allocation_failure,
     gvfs__TestContext ctx = {0};
     gunit_defer(gvfs__test_free, &ctx);
     gunit_assert("create VFS fixture", gvfs__test_create(&ctx));
-    galloc_FunctionTable table = *ctx.alloc.ftable;
-    table.alloc = gvfs__test_fail_alloc;
-    table.calloc = gvfs__test_fail_calloc;
-    galloc_Allocator failing = {.ftable = &table};
+    gtest_Allocations controls = {.fail_all = true};
+    galloc_Allocator* failing = gtest_allocator_new(&controls);
     ctx.cwd = gvfs_get_working_directory(failing);
+    gunit_check("test allocator has no leaks", gtest_allocator_free(failing) == 0);
     gunit_assert("working directory handles allocation failure", ctx.cwd == NULL);
 )
 
@@ -294,19 +293,6 @@ GUNIT_TEST(working_directory_mount,
 )
 
 gunit_main();
-
-static void* gvfs__test_fail_alloc(void* user, size_t bytes) {
-    (void)user;
-    (void)bytes;
-    return NULL;
-}
-
-static void* gvfs__test_fail_calloc(void* user, size_t count, size_t size) {
-    (void)user;
-    (void)count;
-    (void)size;
-    return NULL;
-}
 
 static bool gvfs__test_find_game(const char* path, void* user) {
     if (strcmp(path, "/assets/game.lua") == 0) {
@@ -338,13 +324,13 @@ static bool gvfs__test_collect_point(const char* point, void* user) {
     return points[2] == NULL;
 }
 
-static bool gvfs__test_mounted_exists(galloc_Allocator alloc, void* user, const char* path) {
+static bool gvfs__test_mounted_exists(galloc_Allocator* alloc, void* user, const char* path) {
     (void)alloc;
     const gvfs__TestMountedFile* file = user;
     return strcmp(path, file->path) == 0;
 }
 
-static void* gvfs__test_mounted_read(galloc_Allocator alloc, void* user, const char* path, size_t* size) {
+static void* gvfs__test_mounted_read(galloc_Allocator* alloc, void* user, const char* path, size_t* size) {
     const gvfs__TestMountedFile* file = user;
     if (!gvfs__test_mounted_exists(alloc, user, path)) {
         return NULL;
@@ -361,18 +347,18 @@ static void* gvfs__test_mounted_read(galloc_Allocator alloc, void* user, const c
     return data;
 }
 
-static void gvfs__test_mounted_destroy(galloc_Allocator alloc, void* user) {
+static void gvfs__test_mounted_destroy(galloc_Allocator* alloc, void* user) {
     (void)alloc;
     (void)user;
 }
 
-static bool gvfs__test_virtual_exists(galloc_Allocator alloc, void* ctx, const char* path) {
+static bool gvfs__test_virtual_exists(galloc_Allocator* alloc, void* ctx, const char* path) {
     (void)alloc;
     (void)ctx;
     return strcmp(path, "game.lua") == 0;
 }
 
-static void* gvfs__test_virtual_read(galloc_Allocator alloc, void* ctx, const char* path, size_t* size) {
+static void* gvfs__test_virtual_read(galloc_Allocator* alloc, void* ctx, const char* path, size_t* size) {
     (void)ctx;
     if (strcmp(path, "game.lua") != 0) {
         return NULL;
@@ -392,7 +378,7 @@ static void* gvfs__test_virtual_read(galloc_Allocator alloc, void* ctx, const ch
 }
 
 static bool gvfs__test_virtual_list(
-    galloc_Allocator alloc,
+    galloc_Allocator* alloc,
     void* ctx,
     const char* path,
     gvfs_EntryFn visit,
@@ -408,7 +394,7 @@ static bool gvfs__test_virtual_list(
     return true;
 }
 
-static void gvfs__test_virtual_destroy(galloc_Allocator alloc, void* ctx) {
+static void gvfs__test_virtual_destroy(galloc_Allocator* alloc, void* ctx) {
     (void)alloc;
     *(bool*)ctx = true;
 }

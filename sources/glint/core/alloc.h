@@ -1,46 +1,28 @@
 #pragma once
 
+#include <stdbool.h>
 #include <stddef.h>
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-typedef void* galloc_AllocFn(void* data, size_t bytes);
+typedef struct galloc_Allocator galloc_Allocator;
 
-typedef void galloc_FreeFn(void* data, void* ptr);
+/// Borrow the process-wide C3 libc allocator. The handle never needs to be released.
+galloc_Allocator* galloc_malloc_allocator(void);
 
-typedef void* galloc_CallocFn(void* data, size_t count, size_t size);
+/// Compare two borrowed handles, including copies held by an ECS world.
+bool galloc_same(const galloc_Allocator* a, const galloc_Allocator* b);
 
-typedef void* galloc_ReallocFn(void* data, void* ptr, size_t old_size, size_t new_size);
+void* galloc_alloc(galloc_Allocator* allocator, size_t bytes);
 
-typedef struct galloc_FunctionTable {
-    galloc_AllocFn* alloc;
-    galloc_FreeFn* free;
-    galloc_CallocFn* calloc;
-    galloc_ReallocFn* realloc;
-} galloc_FunctionTable;
+/// A null pointer is a no-op, even when the allocator is null.
+void galloc_free(galloc_Allocator* allocator, void* ptr);
 
-/// Allocator state and function table.
-///
-/// # Ownership
-///
-/// Both must outlive their users. Free memory with the allocator that allocated it.
-typedef struct galloc_Allocator {
-    void* data;
-    const galloc_FunctionTable* ftable;
-} galloc_Allocator;
+void* galloc_calloc(galloc_Allocator* allocator, size_t count, size_t size);
 
-void* galloc_alloc(galloc_Allocator alloc, size_t bytes);
-
-void galloc_free(galloc_Allocator alloc, void* ptr);
-
-void* galloc_calloc(galloc_Allocator alloc, size_t count, size_t size);
-
-void* galloc_realloc(galloc_Allocator alloc, void* ptr, size_t old_size, size_t new_size);
-
-/// Construct new galloc_Allocator implemented via libc malloc
-galloc_Allocator galloc_malloc_allocator(void);
+void* galloc_realloc(galloc_Allocator* allocator, void* ptr, size_t new_size);
 
 #ifdef __cplusplus
 }

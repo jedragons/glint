@@ -1,5 +1,6 @@
 ---@meta
 
+---An animation snapshot retains its playback time and frame while the frame remains available.
 ---@class AnimatedSprite
 AnimatedSprite = {}
 

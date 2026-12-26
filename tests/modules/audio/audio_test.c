@@ -16,7 +16,7 @@ static size_t gaudio__test_device_close_calls;
 static int gaudio__test_last_buffer_size;
 
 typedef struct gaudio__TestContext {
-    galloc_Allocator alloc;
+    galloc_Allocator* alloc;
     gaudio_Device owner;
     gaudio_Device borrowed;
     gecs_World* world;
@@ -297,7 +297,7 @@ GUNIT_TEST(high_pass_step_response_rejects_dc,
 gunit_main();
 
 static bool gaudio__test_import_audio_dependency(gmod_Modules* modules, gecs_World* world, void* user) {
-    galloc_Allocator alloc = glint_allocator(world);
+    galloc_Allocator* alloc = glint_allocator(world);
     (void)user;
     gmod_Module audio = gaudio_module();
     return gmod_Modules_import(alloc, modules, audio);
