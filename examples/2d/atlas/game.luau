@@ -1,3 +1,5 @@
+local game: Behavior = {}
+
 local function spawnAt(position: Vec2): Entity
 	local entity = spawn()
 	local transform: Transform2D = Transform2D.set(entity)
@@ -5,7 +7,7 @@ local function spawnAt(position: Vec2): Entity
 	return entity
 end
 
-local function setup(_entity: Entity)
+function game.setup(_entity: Entity)
 	local atlas: Atlas = Atlas.load("/atlas.json")
 
 	local still = spawnAt(Vec2.new(96, 64))
@@ -15,5 +17,4 @@ local function setup(_entity: Entity)
 	AnimatedSprite.set(animated, atlas:animation("walk"))
 end
 
-local game: Behavior = { setup = setup }
 return game
