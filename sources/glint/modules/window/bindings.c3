@@ -20,50 +20,52 @@ extern fn int width() @local @cname("gplatform_width");
 extern fn int height() @local @cname("gplatform_height");
 
 <* The clock and user data must outlive the VM. A null clock selects platform timing. *>
-fn bool bind(Allocator* allocator, State* l, FrameTimeFn clock, void* user) @export("gwindow_bindings_bind")
+fn bool bind(Allocator* allocator, Lua* lua, FrameTimeFn clock, void* user) @export("gwindow_bindings_bind")
 {
-    if (!l) return false;
-    Clock* ctx = l.new_userdata(Clock);
+    if (!lua) return false;
+    Clock* ctx = lua.create_userdata(Clock);
     *ctx = { clock, user };
-    l.register_type(WindowHandle, { { "__index", &window_index }, { "__newindex", &window_newindex } }, l.top());
-    l.pop();
-    l.new_userdata(WindowHandle);
-    l.set_global("window");
-    l.new_table();
-    l.set_global("Window");
+    lua.register_userdata_type(WindowHandle, {
+        { "__index", &window_index }, { "__newindex", &window_newindex },
+    }, lua.top());
+    lua.pop();
+    lua.create_userdata(WindowHandle);
+    lua.set_global("window");
+    lua.create_table();
+    lua.set_global("Window");
     return true;
 }
 
 <* Leave one VM diagnostic on a failed installation. *>
-fn bool install(Allocator* allocator, State* l, FrameTimeFn clock, void* user) @export("gwindow_bindings_install")
+fn bool install(Allocator* allocator, Lua* lua, FrameTimeFn clock, void* user) @export("gwindow_bindings_install")
 {
     Clock ctx = { clock, user };
-    return l && @ok(l.protect(&install_protected, &ctx));
+    return lua && @ok(lua.exec_raw(&install_protected, &ctx));
 }
 
-fn int install_protected(State* l) @local
+fn int install_protected(Lua* lua) @local
 {
-    Clock* ctx = l.context();
-    bind(null, l, ctx.frame_time, ctx.user);
+    Clock* ctx = lua.context();
+    bind(null, lua, ctx.frame_time, ctx.user);
     return 0;
 }
 
-fn int window_index(State* l) @local
+fn int window_index(Lua* lua) @local
 {
-    Clock* ctx = l.capture();
-    switch (l.check_string(2))
+    Clock* ctx = lua.capture();
+    switch (lua.check_string(2))
     {
-        case "dt": l.push(ctx.frame_time ? ctx.frame_time(ctx.user) : frame_time());
-        case "time": l.push(time());
-        case "width": l.push(width());
-        case "height": l.push(height());
-        default: l.push_nil();
+        case "dt": lua.pack(ctx.frame_time ? ctx.frame_time(ctx.user) : frame_time());
+        case "time": lua.pack(time());
+        case "width": lua.pack(width());
+        case "height": lua.pack(height());
+        default: lua.push_nil();
     }
     return 1;
 }
 
-fn int window_newindex(State* l) @local
+fn int window_newindex(Lua* lua) @local
 {
-    l.check_string(2);
-    l.raise("Window properties are read-only");
+    lua.check_string(2);
+    lua.raise("Window properties are read-only");
 }

@@ -69,268 +69,268 @@ struct StopwatchRef @local @tag("luau", "glint.Stopwatch")
 }
 
 <* Register in a protected frame. World and clock data must outlive the VM. *>
-fn bool install(State* l, World* world, FrameTimeFn clock, void* user) @export("gtime_bindings_install")
+fn bool install(Lua* lua, World* world, FrameTimeFn clock, void* user) @export("gtime_bindings_install")
 {
-    if (!l || !world) return false;
+    if (!lua || !world) return false;
     Bindings args = { .world = world, .clock = { clock, user } };
-    return @ok(l.protect(&install_protected, &args));
+    return @ok(lua.exec_raw(&install_protected, &args));
 }
 
-fn int install_protected(State* l) @local
+fn int install_protected(Lua* lua) @local
 {
-    Bindings* args = l.context();
-    if (!bind(l, args.world, args.clock.frame_time, args.clock.user)) l.raise("could not register time components");
+    Bindings* args = lua.context();
+    if (!bind(lua, args.world, args.clock.frame_time, args.clock.user)) lua.raise("could not register time components");
     return 0;
 }
 
 <* Bind constructors to this world. Instance methods resolve the receiver's original world. *>
-fn bool bind(State* l, World* world, FrameTimeFn clock, void* user) @export("gtime_bindings_bind")
+fn bool bind(Lua* lua, World* world, FrameTimeFn clock, void* user) @export("gtime_bindings_bind")
 {
-    if (!l || !world) return false;
+    if (!lua || !world) return false;
     Component timer = world.register_component("gtime_Timer", Timer::size, null);
     Component stopwatch = world.register_component("gtime_Stopwatch", Stopwatch::size, null);
     if (!timer || !stopwatch) return false;
 
-    Bindings* ctx = l.new_userdata(Bindings);
+    Bindings* ctx = lua.create_userdata(Bindings);
     *ctx = { world, { clock, user }, timer, stopwatch };
-    int context = l.top();
+    int context = lua.top();
 
-    l.register_type(TimerRef, {
+    lua.register_userdata_type(TimerRef, {
         { "__index", &timer_index }, { "__newindex", &timer_newindex }, { "tick", &timer_tick },
         { "reset", chain(TimerRef, &reset_timer) }, { "pause", chain(TimerRef, &pause_timer) },
         { "unpause", chain(TimerRef, &unpause_timer) }, { "finish", chain(TimerRef, &finish) },
         { "almost_finish", chain(TimerRef, &almost_finish) },
     });
-    l.namespace("Timer", {
+    lua.set_global_table("Timer", {
         { "new", &timer_new }, { "set", &timer_set }, { "get", &timer_get },
         { "has", &timer_has }, { "remove", &timer_remove },
     }, context);
 
-    l.register_type(StopwatchRef, {
+    lua.register_userdata_type(StopwatchRef, {
         { "__index", &stopwatch_index }, { "__newindex", &stopwatch_newindex }, { "tick", &stopwatch_tick },
         { "reset", chain(StopwatchRef, &reset_stopwatch) }, { "pause", chain(StopwatchRef, &pause_stopwatch) },
         { "unpause", chain(StopwatchRef, &unpause_stopwatch) }, { "is_paused", &stopwatch_paused },
     });
-    l.namespace("Stopwatch", {
+    lua.set_global_table("Stopwatch", {
         { "new", &stopwatch_new }, { "set", &stopwatch_set }, { "get", &stopwatch_get },
         { "has", &stopwatch_has }, { "remove", &stopwatch_remove },
     }, context);
-    l.pop();
+    lua.pop();
 
-    l.new_table(2);
-    l.field("once", (int)Mode.ONCE);
-    l.field("repeating", (int)Mode.REPEATING);
-    l.set_global("TimerMode");
+    lua.create_table(2);
+    lua.set("once", (int)Mode.ONCE);
+    lua.set("repeating", (int)Mode.REPEATING);
+    lua.set_global("TimerMode");
     return true;
 }
 
 <* Mutating methods return the original receiver to support chaining. *>
 macro CFunction chain($Ref, $action) @local
 {
-    return fn int(State* l)
+    return fn int(Lua* lua)
     {
-        $action(l.check_userdata($Ref, 1).resolve(l));
-        l.set_top(1);
+        $action(lua.borrow_userdata($Ref, 1).resolve(lua));
+        lua.set_top(1);
         return 1;
     };
 }
 
-fn Timer* TimerRef.resolve(&self, State* l)
+fn Timer* TimerRef.resolve(&self, Lua* lua)
 {
     if (!self.entity.world) return &self.value;
     Timer* timer = self.entity.get(self.component);
-    if (!timer) l.raise("Timer component no longer exists");
+    if (!timer) lua.raise("Timer component no longer exists");
     return timer;
 }
 
-fn Stopwatch* StopwatchRef.resolve(&self, State* l)
+fn Stopwatch* StopwatchRef.resolve(&self, Lua* lua)
 {
     if (!self.entity.world) return &self.value;
     Stopwatch* stopwatch = self.entity.get(self.component);
-    if (!stopwatch) l.raise("Stopwatch component no longer exists");
+    if (!stopwatch) lua.raise("Stopwatch component no longer exists");
     return stopwatch;
 }
 
-fn Mode check_mode(State* l, int index) @local
+fn Mode check_mode(Lua* lua, int index) @local
 {
-    int mode = l.check_int(index);
-    if (mode != (int)Mode.ONCE && mode != (int)Mode.REPEATING) l.arg_error(index, "invalid timer mode");
+    int mode = lua.check_int(index);
+    if (mode != (int)Mode.ONCE && mode != (int)Mode.REPEATING) lua.arg_error(index, "invalid timer mode");
     return (Mode)mode;
 }
 
-fn float Clock.delta(self, State* l)
+fn float Clock.delta(self, Lua* lua)
 {
-    if (!l.absent(2)) return l.check_float(2);
+    if (!lua.is_none_or_nil(2)) return lua.check_float(2);
     return self.frame_time ? self.frame_time(self.user) : 0;
 }
 
-fn int timer_new(State* l) @local
+fn int timer_new(Lua* lua) @local
 {
-    Bindings* ctx = l.capture();
-    Timer value = new_timer(l.check_float(1), check_mode(l, 2));
-    TimerRef* ref = l.new_userdata(TimerRef);
+    Bindings* ctx = lua.capture();
+    Timer value = new_timer(lua.check_float(1), check_mode(lua, 2));
+    TimerRef* ref = lua.create_userdata(TimerRef);
     ref.clock = ctx.clock;
     ref.value = value;
     return 1;
 }
 
-fn int stopwatch_new(State* l) @local
+fn int stopwatch_new(Lua* lua) @local
 {
-    Bindings* ctx = l.capture();
-    StopwatchRef* ref = l.new_userdata(StopwatchRef);
+    Bindings* ctx = lua.capture();
+    StopwatchRef* ref = lua.create_userdata(StopwatchRef);
     ref.clock = ctx.clock;
     ref.value = new_stopwatch();
     return 1;
 }
 
-fn int timer_set(State* l) @local
+fn int timer_set(Lua* lua) @local
 {
-    Bindings* ctx = l.capture();
-    Entity entity = script::check_live_entity(l, ctx.world);
-    Timer value = l.is_userdata(2) ? *l.check_userdata(TimerRef, 2).resolve(l)
-                                    : new_timer(l.check_float(2), check_mode(l, 3));
-    TimerRef* ref = l.new_userdata(TimerRef);
-    if (!entity.set(ctx.timer, &value)) l.raise("could not allocate Timer component");
+    Bindings* ctx = lua.capture();
+    Entity entity = script::check_live_entity(lua, ctx.world);
+    Timer value = lua.is_userdata(2) ? *lua.borrow_userdata(TimerRef, 2).resolve(lua)
+                                    : new_timer(lua.check_float(2), check_mode(lua, 3));
+    TimerRef* ref = lua.create_userdata(TimerRef);
+    if (!entity.set(ctx.timer, &value)) lua.raise("could not allocate Timer component");
     *ref = { .entity = entity, .component = ctx.timer, .clock = ctx.clock };
     return 1;
 }
 
-fn int stopwatch_set(State* l) @local
+fn int stopwatch_set(Lua* lua) @local
 {
-    Bindings* ctx = l.capture();
-    Entity entity = script::check_live_entity(l, ctx.world);
-    Stopwatch value = l.absent(2) ? new_stopwatch() : *l.check_userdata(StopwatchRef, 2).resolve(l);
-    StopwatchRef* ref = l.new_userdata(StopwatchRef);
-    if (!entity.set(ctx.stopwatch, &value)) l.raise("could not allocate Stopwatch component");
+    Bindings* ctx = lua.capture();
+    Entity entity = script::check_live_entity(lua, ctx.world);
+    Stopwatch value = lua.is_none_or_nil(2) ? new_stopwatch() : *lua.borrow_userdata(StopwatchRef, 2).resolve(lua);
+    StopwatchRef* ref = lua.create_userdata(StopwatchRef);
+    if (!entity.set(ctx.stopwatch, &value)) lua.raise("could not allocate Stopwatch component");
     *ref = { .entity = entity, .component = ctx.stopwatch, .clock = ctx.clock };
     return 1;
 }
 
-fn int timer_get(State* l) @local
+fn int timer_get(Lua* lua) @local
 {
-    Bindings* ctx = l.capture();
-    Entity entity = script::check_live_entity(l, ctx.world);
-    if (!entity.get(ctx.timer)) l.raise("Timer component does not exist");
-    TimerRef* ref = l.new_userdata(TimerRef);
+    Bindings* ctx = lua.capture();
+    Entity entity = script::check_live_entity(lua, ctx.world);
+    if (!entity.get(ctx.timer)) lua.raise("Timer component does not exist");
+    TimerRef* ref = lua.create_userdata(TimerRef);
     *ref = { .entity = entity, .component = ctx.timer, .clock = ctx.clock };
     return 1;
 }
 
-fn int stopwatch_get(State* l) @local
+fn int stopwatch_get(Lua* lua) @local
 {
-    Bindings* ctx = l.capture();
-    Entity entity = script::check_live_entity(l, ctx.world);
-    if (!entity.get(ctx.stopwatch)) l.raise("Stopwatch component does not exist");
-    StopwatchRef* ref = l.new_userdata(StopwatchRef);
+    Bindings* ctx = lua.capture();
+    Entity entity = script::check_live_entity(lua, ctx.world);
+    if (!entity.get(ctx.stopwatch)) lua.raise("Stopwatch component does not exist");
+    StopwatchRef* ref = lua.create_userdata(StopwatchRef);
     *ref = { .entity = entity, .component = ctx.stopwatch, .clock = ctx.clock };
     return 1;
 }
 
-fn int timer_has(State* l) @local
+fn int timer_has(Lua* lua) @local
 {
-    Bindings* ctx = l.capture();
-    l.push(script::check_live_entity(l, ctx.world).get(ctx.timer) != null);
+    Bindings* ctx = lua.capture();
+    lua.pack(script::check_live_entity(lua, ctx.world).get(ctx.timer) != null);
     return 1;
 }
 
-fn int stopwatch_has(State* l) @local
+fn int stopwatch_has(Lua* lua) @local
 {
-    Bindings* ctx = l.capture();
-    l.push(script::check_live_entity(l, ctx.world).get(ctx.stopwatch) != null);
+    Bindings* ctx = lua.capture();
+    lua.pack(script::check_live_entity(lua, ctx.world).get(ctx.stopwatch) != null);
     return 1;
 }
 
-fn int timer_remove(State* l) @local
+fn int timer_remove(Lua* lua) @local
 {
-    Bindings* ctx = l.capture();
-    script::check_live_entity(l, ctx.world).remove(ctx.timer);
+    Bindings* ctx = lua.capture();
+    script::check_live_entity(lua, ctx.world).remove(ctx.timer);
     return 0;
 }
 
-fn int stopwatch_remove(State* l) @local
+fn int stopwatch_remove(Lua* lua) @local
 {
-    Bindings* ctx = l.capture();
-    script::check_live_entity(l, ctx.world).remove(ctx.stopwatch);
+    Bindings* ctx = lua.capture();
+    script::check_live_entity(lua, ctx.world).remove(ctx.stopwatch);
     return 0;
 }
 
-fn int timer_index(State* l) @local
+fn int timer_index(Lua* lua) @local
 {
-    Timer* timer = l.check_userdata(TimerRef, 1).resolve(l);
-    switch (l.check_string(2))
+    Timer* timer = lua.borrow_userdata(TimerRef, 1).resolve(lua);
+    switch (lua.check_string(2))
     {
-        case "duration": l.push(timer.duration);
-        case "mode": l.push((int)timer.mode);
-        case "elapsed": l.push(timer.stopwatch.elapsed);
-        case "times_finished_this_tick": l.push((int)timer.times_finished);
-        case "is_finished": l.push(timer.finished);
-        case "just_finished": l.push(just_finished(timer));
-        case "is_paused": l.push(is_paused(timer));
-        case "remaining": l.push(remaining(timer));
-        case "fraction": l.push(fraction(timer));
+        case "duration": lua.pack(timer.duration);
+        case "mode": lua.pack((int)timer.mode);
+        case "elapsed": lua.pack(timer.stopwatch.elapsed);
+        case "times_finished_this_tick": lua.pack((int)timer.times_finished);
+        case "is_finished": lua.pack(timer.finished);
+        case "just_finished": lua.pack(just_finished(timer));
+        case "is_paused": lua.pack(is_paused(timer));
+        case "remaining": lua.pack(remaining(timer));
+        case "fraction": lua.pack(fraction(timer));
         default:
-            l.get_metatable(TimerRef::get_tag("luau"));
-            l.get_field(-1, l.check_zstring(2));
+            lua.get_metatable(TimerRef::get_tag("luau"));
+            lua.get_field(-1, lua.check_zstring(2));
     }
     return 1;
 }
 
-fn int timer_newindex(State* l) @local
+fn int timer_newindex(Lua* lua) @local
 {
-    Timer* timer = l.check_userdata(TimerRef, 1).resolve(l);
-    switch (l.check_string(2))
+    Timer* timer = lua.borrow_userdata(TimerRef, 1).resolve(lua);
+    switch (lua.check_string(2))
     {
-        case "duration": timer.duration = l.check_float(3);
-        case "mode": timer.mode = check_mode(l, 3);
-        case "elapsed": timer.stopwatch.elapsed = l.check_float(3);
-        default: l.raisef("Timer field '%s' is read-only or unknown", l.check_zstring(2));
+        case "duration": timer.duration = lua.check_float(3);
+        case "mode": timer.mode = check_mode(lua, 3);
+        case "elapsed": timer.stopwatch.elapsed = lua.check_float(3);
+        default: lua.raisef("Timer field '%s' is read-only or unknown", lua.check_zstring(2));
     }
     return 0;
 }
 
-fn int stopwatch_index(State* l) @local
+fn int stopwatch_index(Lua* lua) @local
 {
-    Stopwatch* watch = l.check_userdata(StopwatchRef, 1).resolve(l);
-    if (l.check_string(2) == "elapsed")
+    Stopwatch* watch = lua.borrow_userdata(StopwatchRef, 1).resolve(lua);
+    if (lua.check_string(2) == "elapsed")
     {
-        l.push(watch.elapsed);
+        lua.pack(watch.elapsed);
     }
     else
     {
-        l.get_metatable(StopwatchRef::get_tag("luau"));
-        l.get_field(-1, l.check_zstring(2));
+        lua.get_metatable(StopwatchRef::get_tag("luau"));
+        lua.get_field(-1, lua.check_zstring(2));
     }
     return 1;
 }
 
-fn int stopwatch_newindex(State* l) @local
+fn int stopwatch_newindex(Lua* lua) @local
 {
-    Stopwatch* watch = l.check_userdata(StopwatchRef, 1).resolve(l);
-    if (l.check_string(2) != "elapsed") l.raisef("unknown Stopwatch field '%s'", l.check_zstring(2));
-    watch.elapsed = l.check_float(3);
+    Stopwatch* watch = lua.borrow_userdata(StopwatchRef, 1).resolve(lua);
+    if (lua.check_string(2) != "elapsed") lua.raisef("unknown Stopwatch field '%s'", lua.check_zstring(2));
+    watch.elapsed = lua.check_float(3);
     return 0;
 }
 
-fn int timer_tick(State* l) @local
+fn int timer_tick(Lua* lua) @local
 {
-    TimerRef* ref = l.check_userdata(TimerRef, 1);
-    float dt = ref.clock.delta(l);
-    tick_timer(ref.resolve(l), dt);
-    l.set_top(1);
+    TimerRef* ref = lua.borrow_userdata(TimerRef, 1);
+    float dt = ref.clock.delta(lua);
+    tick_timer(ref.resolve(lua), dt);
+    lua.set_top(1);
     return 1;
 }
 
-fn int stopwatch_tick(State* l) @local
+fn int stopwatch_tick(Lua* lua) @local
 {
-    StopwatchRef* ref = l.check_userdata(StopwatchRef, 1);
-    float dt = ref.clock.delta(l);
-    tick_stopwatch(ref.resolve(l), dt);
-    l.set_top(1);
+    StopwatchRef* ref = lua.borrow_userdata(StopwatchRef, 1);
+    float dt = ref.clock.delta(lua);
+    tick_stopwatch(ref.resolve(lua), dt);
+    lua.set_top(1);
     return 1;
 }
 
-fn int stopwatch_paused(State* l) @local
+fn int stopwatch_paused(Lua* lua) @local
 {
-    l.push(l.check_userdata(StopwatchRef, 1).resolve(l).paused);
+    lua.pack(lua.borrow_userdata(StopwatchRef, 1).resolve(lua).paused);
     return 1;
 }

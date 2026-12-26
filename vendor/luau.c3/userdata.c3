@@ -2,23 +2,23 @@ module luau;
 import luau::raw;
 
 <* Push the named metatable, returning true if this call created it. *>
-fn bool State.new_metatable(&self, ZString name) => raw::luaL_newmetatable(self, name) != 0;
-fn void State.get_metatable(&self, ZString name) => raw::luaL_getmetatable(self, name);
-fn void State.set_metatable(&self, int index = -2) => raw::lua_setmetatable(self, index);
+fn bool Lua.create_metatable(&self, ZString name) => raw::luaL_newmetatable(self, name) != 0;
+fn void Lua.get_metatable(&self, ZString name) => raw::luaL_getmetatable(self, name);
+fn void Lua.set_metatable(&self, int index = -2) => raw::lua_setmetatable(self, index);
 
 <* Associate the top value with a registered metatable. *>
-fn void State.apply_metatable(&self, ZString name)
+fn void Lua.apply_metatable(&self, ZString name)
 {
     self.get_metatable(name);
     self.set_metatable();
 }
 
 <* Install the methods for a type marked @tag("luau", "namespace.Name"). *>
-macro void State.register_type(&self, $Type, Reg[] methods, int context = 0)
+macro void Lua.register_userdata_type(&self, $Type, Reg[] methods, int context = 0)
 {
     if (context) context = self.absolute(context);
-    self.new_metatable($Type::get_tag("luau"));
-    self.methods(methods, context);
+    self.create_metatable($Type::get_tag("luau"));
+    self.add_methods(methods, context);
     self.pop();
 }
 
@@ -27,7 +27,7 @@ macro void State.register_type(&self, $Type, Reg[] methods, int context = 0)
  A type's luau tag selects its registered metatable. Untagged types are useful
  for private closure state. Destructors must tolerate a zero-initialized value.
 *>
-macro State.new_userdata(&self, $Type, usz extra = 0, Destructor destroy = null)
+macro Lua.create_userdata(&self, $Type, usz extra = 0, Destructor destroy = null)
 {
     if (extra > usz::max - $Type::size) self.raise("userdata size overflow");
     usz size = $Type::size + extra;
@@ -40,18 +40,18 @@ macro State.new_userdata(&self, $Type, usz extra = 0, Destructor destroy = null)
 }
 
 <* Borrow a typed argument or raise a VM argument error. *>
-macro State.check_userdata(&self, $Type, int index)
+macro Lua.borrow_userdata(&self, $Type, int index)
 {
     return ($Type*)raw::luaL_checkudata(self, index, $Type::get_tag("luau"));
 }
 
-<* Probe overloaded arguments without changing the stack or raising a type error. *>
-macro State.test_userdata(&self, $Type, int index)
+<* Borrow a matching argument or return null, leaving the stack unchanged. *>
+macro Lua.try_borrow_userdata(&self, $Type, int index)
 {
     return ($Type*)find_userdata(self, index, $Type::get_tag("luau"));
 }
 
-fn void* find_userdata(State* self, int index, ZString name) @private
+fn void* find_userdata(Lua* self, int index, ZString name) @private
 {
     if (!self.is_userdata(index) || !raw::lua_getmetatable(self, index)) return null;
     self.get_metatable(name);
@@ -67,19 +67,19 @@ char owners_key @local;
  a borrowed pointer valid without rooting the view itself. Avoid cycles from
  the owner back to the view.
 *>
-fn void State.retain_owner(&self, int owner)
+fn void Lua.retain_owner(&self, int owner)
 {
     owner = self.absolute(owner);
-    self.registry_get(&owners_key);
+    self.registry_value_by_ptr(&owners_key);
     if (self.is_nil(-1))
     {
         self.pop();
-        self.new_table();
-        self.new_table();
-        self.field("__mode", "k");
+        self.create_table();
+        self.create_table();
+        self.set("__mode", "k");
         self.set_metatable();
         self.duplicate();
-        self.registry_set(&owners_key);
+        self.set_registry_value_by_ptr(&owners_key);
     }
     self.duplicate(-2);
     self.duplicate(owner);
@@ -88,10 +88,10 @@ fn void State.retain_owner(&self, int owner)
 }
 
 <* Push the retained owner of a view, or nil if no owner was recorded. *>
-fn void State.push_owner(&self, int index)
+fn void Lua.push_owner(&self, int index)
 {
     index = self.absolute(index);
-    self.registry_get(&owners_key);
+    self.registry_value_by_ptr(&owners_key);
     if (self.is_nil(-1)) return;
     self.duplicate(index);
     self.raw_get(-2);
