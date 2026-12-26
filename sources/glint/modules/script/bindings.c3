@@ -1,7 +1,11 @@
 module glint::modules::script;
-import glint::ecs, luau::raw, libc;
+import glint::ecs, luau;
 
-const ZString ENTITY_META @local = "glint.Entity";
+struct EntityHandle @local @tag("luau", "glint.Entity")
+{
+    Entity entity;
+}
+
 char runtime_key @local;
 
 struct DestroyFrame @private
@@ -25,15 +29,17 @@ extern fn void log_message(int level, ZString format, ...) @private @cname("glog
 <* Install the entity metatable once per VM. Call from a protected Luau frame. *>
 fn void register_entity(Allocator* allocator, State* l) @export("gscript_bindings_register_entity")
 {
-    if (raw::luaL_newmetatable(l, ENTITY_META) != 0)
+    if (l.new_metatable(EntityHandle::get_tag("luau")))
     {
-        method(l, "__index", &entity_index);
-        method(l, "__newindex", &entity_newindex);
-        method(l, "valid", &entity_valid);
-        method(l, "destroy", &entity_destroy);
-        method(l, "attach_module", &entity_attach);
+        l.methods({
+            { "__index", &entity_index },
+            { "__newindex", &entity_newindex },
+            { "valid", &entity_valid },
+            { "destroy", &entity_destroy },
+            { "attach_module", &entity_attach },
+        });
     }
-    raw::lua_pop(l, 1);
+    l.pop();
 }
 
 <* Install the global logging functions under VM protection. *>
@@ -50,15 +56,21 @@ fn void register_logging(State* l) @export("gscript_bindings_register_logging")
 <* Push a generation-checked handle. The world must outlive the VM. *>
 fn void push_entity(State* l, Entity entity) @export("gscript_bindings_push_entity")
 {
-    Entity* value = new_handle(l);
-    *value = entity;
+    l.new_userdata(EntityHandle).entity = entity;
 }
 
 <* Check the userdata type. A correctly typed handle can still refer to a dead entity. *>
 fn Entity check_entity(State* l, int index) @export("gscript_bindings_check_entity")
 {
-    Entity* value = raw::luaL_checkudata(l, index, ENTITY_META);
-    return *value;
+    return l.check_userdata(EntityHandle, index).entity;
+}
+
+<* Require a live entity from the world that owns the component binding. *>
+fn Entity check_live_entity(State* l, World* world, int index = 1)
+{
+    Entity entity = check_entity(l, index);
+    if (entity.world != world || !entity.alive()) l.raise("Entity is invalid or belongs to a different world");
+    return entity;
 }
 
 struct WorldBinding @private
@@ -72,7 +84,7 @@ fn bool bind_world(Runtime* rt, World* world) @export("gscript_bindings_bind_wor
 {
     if (!rt || !world) return false;
     WorldBinding binding = { rt, world };
-    return raw::lua_cpcall(rt.lua, &bind_protected, &binding) == raw::LUA_OK;
+    return @ok(rt.lua.protect(&bind_protected, &binding));
 }
 
 <* Discard only the specified entity generation's fields, including after native destruction. *>
@@ -80,106 +92,99 @@ fn void forget_entity(Runtime* rt, Entity entity) @export("gscript_bindings_forg
 {
     if (!rt || !entity.world) return;
     State* l = rt.lua;
-    int top  = raw::lua_gettop(l);
-    if (raw::lua_cpcall(l, &forget_protected, &entity) != raw::LUA_OK) raw::lua_settop(l, top);
+    int top  = l.top();
+    if (catch l.protect(&forget_protected, &entity)) l.set_top(top);
+}
+
+<* Preserve all 64 bits of the registry key, including the slot generation. *>
+fn void push_id(State* l, Id id) @local
+{
+    l.push((String)((char*)&id)[:Id::size]);
 }
 
 fn int forget_protected(State* l) @local
 {
-    Entity* entity = raw::lua_touserdata(l, 1);
-    if (raw::lua_rawgetp(l, raw::LUA_REGISTRYINDEX, entity.world) == raw::LUA_TTABLE)
+    Entity* entity = l.context();
+    l.registry_get(entity.world);
+    if (l.is_table(-1))
     {
-        raw::lua_pushlstring(l, (char*)&entity.id, Id::size);
-        raw::lua_pushnil(l);
-        raw::lua_rawset(l, -3);
+        push_id(l, entity.id);
+        l.push_nil();
+        l.raw_set(-3);
     }
     return 0;
 }
 
-fn void method(State* l, ZString name, CFunction func) @local
-{
-    raw::lua_pushcfunction(l, func, name);
-    raw::lua_setfield(l, -2, name);
-}
-
 fn int bind_protected(State* l) @local
 {
-    WorldBinding* binding = raw::lua_touserdata(l, 1);
-    raw::lua_pushlightuserdata(l, binding.rt);
-    raw::lua_rawsetp(l, raw::LUA_REGISTRYINDEX, &runtime_key);
-    raw::lua_newtable(l);
+    WorldBinding* binding = l.context();
+    l.push_pointer(binding.rt);
+    l.registry_set(&runtime_key);
+    l.new_table();
     find_method(l, binding.world, "find", true);
     find_method(l, binding.world, "try_find", false);
-    raw::lua_setglobal(l, "Entity");
-    raw::lua_pushlightuserdata(l, binding.world);
-    raw::lua_pushcclosure(l, &spawn, "spawn", 1);
-    raw::lua_setglobal(l, "spawn");
+    l.set_global("Entity");
+    l.push_pointer(binding.world);
+    l.push_function("spawn", &spawn, 1);
+    l.set_global("spawn");
     return 0;
 }
 
 fn void find_method(State* l, World* world, ZString name, bool required) @local
 {
-    raw::lua_pushlightuserdata(l, world);
-    raw::lua_pushboolean(l, (int)required);
-    raw::lua_pushcclosure(l, &entity_find, name, 2);
-    raw::lua_setfield(l, -2, name);
+    l.push_pointer(world);
+    l.push(required);
+    l.push_function(name, &entity_find, 2);
+    l.set_field(-2, name);
 }
 
 fn Runtime* runtime(State* l) @local
 {
-    raw::lua_rawgetp(l, raw::LUA_REGISTRYINDEX, &runtime_key);
-    Runtime* rt = raw::lua_touserdata(l, -1);
-    raw::lua_pop(l, 1);
+    l.registry_get(&runtime_key);
+    Runtime* rt = l.pointer(-1);
+    l.pop();
     return rt;
-}
-
-fn Entity* new_handle(State* l) @local
-{
-    Entity* value = raw::lua_newuserdata(l, Entity::size);
-    raw::luaL_getmetatable(l, ENTITY_META);
-    raw::lua_setmetatable(l, -2);
-    return value;
 }
 
 fn int entity_valid(State* l) @local
 {
-    raw::lua_pushboolean(l, (int)check_entity(l, 1).alive());
+    l.push(check_entity(l, 1).alive());
     return 1;
 }
 
 fn int entity_find(State* l) @local
 {
-    World* world  = raw::lua_touserdata(l, raw::lua_upvalueindex(1));
-    ZString name  = raw::luaL_checkstring(l, 1);
+    World* world  = l.capture();
+    ZString name  = l.check_zstring(1);
     Entity entity = name_find(world, name);
     if (entity.id)
     {
         push_entity(l, entity);
     }
-    else if (raw::lua_toboolean(l, raw::lua_upvalueindex(2)))
+    else if (l.boolean(luau::upvalue(2)))
     {
-        raw::luaL_error(l, "entity with name '%s' does not exist", name);
+        l.raisef("entity with name '%s' does not exist", name);
     }
     else
     {
-        raw::lua_pushnil(l);
+        l.push_nil();
     }
     return 1;
 }
 
 fn int spawn(State* l) @local
 {
-    World* world  = raw::lua_touserdata(l, raw::lua_upvalueindex(1));
-    ZString path  = raw::luaL_optstring(l, 1, null);
+    World* world  = l.capture();
+    ZString path  = l.opt_zstring(1);
     // Allocate the userdata first so a VM allocation failure cannot orphan a native entity.
-    Entity* value = new_handle(l);
+    Entity* value = &l.new_userdata(EntityHandle).entity;
     *value = world.spawn();
-    if (!value.id) raw::luaL_error(l, "could not create entity");
+    if (!value.id) l.raise("could not create entity");
     if (path && !attach(l, *value, path))
     {
         forget_entity(runtime(l), *value);
         value.destroy();
-        raw::lua_error(l);
+        l.rethrow();
     }
     return 1;
 }
@@ -187,9 +192,9 @@ fn int spawn(State* l) @local
 fn int entity_attach(State* l) @local
 {
     Entity entity = check_entity(l, 1);
-    ZString path  = raw::luaL_checkstring(l, 2);
-    if (!entity.alive()) raw::luaL_error(l, "cannot attach a script to an invalid entity");
-    if (!attach(l, entity, path)) raw::lua_error(l);
+    ZString path  = l.check_zstring(2);
+    if (!entity.alive()) l.raise("cannot attach a script to an invalid entity");
+    if (!attach(l, entity, path)) l.rethrow();
     return 0;
 }
 
@@ -197,20 +202,20 @@ fn bool attach(State* l, Entity entity, ZString path) @local
 {
     Runtime* rt = runtime(l);
     if (!rt || !rt.attach_callback) return fail(l, "script attachment is not configured");
-    int top = raw::lua_gettop(l);
+    int top = l.top();
     if (!rt.attach_callback(entity, path, rt.attach_user))
     {
-        if (raw::lua_gettop(l) <= top) return fail(l, "could not attach script");
+        if (l.top() <= top) return fail(l, "could not attach script");
         return false;
     }
-    raw::lua_settop(l, top);
+    l.set_top(top);
     return true;
 }
 
 fn int entity_destroy(State* l) @local
 {
     Entity entity = check_entity(l, 1);
-    if (!entity.alive()) raw::luaL_error(l, "cannot destroy an invalid entity");
+    if (!entity.alive()) l.raise("cannot destroy an invalid entity");
     Runtime* rt = runtime(l);
     if (rt && rt.destroy_callback)
     {
@@ -221,9 +226,9 @@ fn int entity_destroy(State* l) @local
         // Restore the chain even if a native callback raises a VM error.
         DestroyFrame frame = { entity, rt.destroying };
         rt.destroying = &frame;
-        int status = raw::lua_cpcall(l, &destroy_protected, rt);
+        bool ok = @ok(l.protect(&destroy_protected, rt));
         rt.destroying = frame.previous;
-        if (status != raw::LUA_OK) raw::lua_error(l);
+        if (!ok) l.rethrow();
     }
     forget_entity(rt, entity);
     entity.destroy();
@@ -232,11 +237,11 @@ fn int entity_destroy(State* l) @local
 
 fn int destroy_protected(State* l) @local
 {
-    Runtime* rt = raw::lua_touserdata(l, 1);
+    Runtime* rt = l.context();
     if (!rt.destroy_callback(rt.destroying.entity, rt.destroy_user))
     {
-        if (raw::lua_gettop(l) <= 1) raw::luaL_error(l, "entity destroy callback failed");
-        raw::lua_error(l);
+        if (l.top() <= 1) l.raise("entity destroy callback failed");
+        l.rethrow();
     }
     return 0;
 }
@@ -248,52 +253,49 @@ fn void push_data(State* l, Entity entity) @local
     Behavior* behavior = id ? entity.get(id) : null;
     if (behavior)
     {
-        if (behavior.lua != raw::lua_mainthread(l)) raw::luaL_error(l, "behavior belongs to a different Lua runtime");
-        raw::lua_getref(l, behavior.state_ref);
+        if (behavior.lua != l.main_thread()) l.raise("behavior belongs to a different Lua runtime");
+        l.push_ref(behavior.state_ref);
         return;
     }
-    if (raw::lua_rawgetp(l, raw::LUA_REGISTRYINDEX, entity.world) == raw::LUA_TNIL)
+    l.registry_get(entity.world);
+    if (l.is_nil(-1))
     {
-        raw::lua_pop(l, 1);
-        raw::lua_newtable(l);
-        raw::lua_pushvalue(l, -1);
-        raw::lua_rawsetp(l, raw::LUA_REGISTRYINDEX, entity.world);
+        l.pop();
+        l.new_table();
+        l.duplicate();
+        l.registry_set(entity.world);
     }
-    // Preserve all 64 bits, including the slot generation.
-    raw::lua_pushlstring(l, (char*)&entity.id, Id::size);
-    if (raw::lua_rawget(l, -2) == raw::LUA_TNIL)
+    push_id(l, entity.id);
+    l.raw_get(-2);
+    if (l.is_nil(-1))
     {
-        raw::lua_pop(l, 1);
-        raw::lua_newtable(l);
-        raw::lua_pushlstring(l, (char*)&entity.id, Id::size);
-        raw::lua_pushvalue(l, -2);
-        raw::lua_rawset(l, -4);
+        l.pop();
+        l.new_table();
+        push_id(l, entity.id);
+        l.duplicate(-2);
+        l.raw_set(-4);
     }
-    raw::lua_remove(l, -2);
-}
-
-fn bool is_name(State* l) @local
-{
-    return raw::lua_type(l, 2) == raw::LUA_TSTRING && raw::lua_strlen(l, 2) == 4 && libc::strcmp(raw::lua_tostring(l, 2), "name") == 0;
+    l.remove(-2);
 }
 
 fn int entity_index(State* l) @local
 {
     Entity entity = check_entity(l, 1);
-    raw::luaL_getmetatable(l, ENTITY_META);
-    raw::lua_pushvalue(l, 2);
-    if (raw::lua_rawget(l, -2) != raw::LUA_TNIL) return 1;
-    raw::lua_pop(l, 2);
-    if (!entity.alive()) raw::luaL_error(l, "cannot access fields of an invalid entity");
-    if (is_name(l))
+    l.get_metatable(EntityHandle::get_tag("luau"));
+    l.duplicate(2);
+    l.raw_get(-2);
+    if (!l.is_nil(-1)) return 1;
+    l.pop(2);
+    if (!entity.alive()) l.raise("cannot access fields of an invalid entity");
+    if (l.matches(2, "name"))
     {
-        raw::lua_pushstring(l, name_get(entity));
+        l.push(name_get(entity));
     }
     else
     {
         push_data(l, entity);
-        raw::lua_pushvalue(l, 2);
-        raw::lua_rawget(l, -2);
+        l.duplicate(2);
+        l.raw_get(-2);
     }
     return 1;
 }
@@ -301,47 +303,39 @@ fn int entity_index(State* l) @local
 fn int entity_newindex(State* l) @local
 {
     Entity entity = check_entity(l, 1);
-    if (!entity.alive()) raw::luaL_error(l, "cannot modify fields of an invalid entity");
-    if (is_name(l))
+    if (!entity.alive()) l.raise("cannot modify fields of an invalid entity");
+    if (l.matches(2, "name"))
     {
         ZString name;
-        if (!raw::lua_isnil(l, 3))
+        if (!l.is_nil(3))
         {
-            usz length;
-            name = raw::luaL_checklstring(l, 3, &length);
-            if ((usz)name.len() != length) raw::luaL_error(l, "entity name contains a zero byte");
+            String bytes = l.check_string(3);
+            name = (ZString)bytes.ptr;
+            if (name.len() != bytes.len) l.raise("entity name contains a zero byte");
         }
-        if (!name_set(entity, name)) raw::luaL_error(l, "could not set entity name (duplicate name or allocation failure)");
+        if (!name_set(entity, name)) l.raise("could not set entity name (duplicate name or allocation failure)");
         return 0;
     }
     push_data(l, entity);
-    raw::lua_pushvalue(l, 2);
-    raw::lua_pushvalue(l, 3);
-    raw::lua_rawset(l, -3);
+    l.duplicate(2);
+    l.duplicate(3);
+    l.raw_set(-3);
     return 0;
 }
 
 fn void logger(State* l, ZString name, int level, bool fatal) @local
 {
-    raw::lua_pushinteger(l, level);
-    raw::lua_pushboolean(l, (int)fatal);
-    raw::lua_pushcclosure(l, &write_log, name, 2);
-    raw::lua_setglobal(l, name);
+    l.push(level);
+    l.push(fatal);
+    l.push_function(name, &write_log, 2);
+    l.set_global(name);
 }
 
 fn int write_log(State* l) @local
 {
-    int level = raw::lua_tointeger(l, raw::lua_upvalueindex(1));
-    int count = raw::lua_gettop(l);
-    Strbuf buffer;
-    raw::luaL_buffinit(l, &buffer);
-    for (int i = 1; i <= count; i++)
-    {
-        if (i > 1) raw::luaL_addchar(&buffer, ' ');
-        raw::luaL_addvalueany(&buffer, i);
-    }
-    raw::luaL_pushresult(&buffer);
-    log_message(level, "%s", raw::lua_tostring(l, -1));
-    if (raw::lua_toboolean(l, raw::lua_upvalueindex(2))) raw::luaL_error(l, "log_fatal called");
+    int level = l.check_int(luau::upvalue());
+    l.join_args();
+    log_message(level, "%s", l.check_zstring(-1));
+    if (l.boolean(luau::upvalue(2))) l.raise("log_fatal called");
     return 0;
 }

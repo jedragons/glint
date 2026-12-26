@@ -31,6 +31,9 @@ endif()
 
 set(GLINT_C3_SOURCES
     "${PROJECT_SOURCE_DIR}/vendor/luau.c3/raw.c3"
+    "${PROJECT_SOURCE_DIR}/vendor/luau.c3/luau.c3"
+    "${PROJECT_SOURCE_DIR}/vendor/luau.c3/stack.c3"
+    "${PROJECT_SOURCE_DIR}/vendor/luau.c3/userdata.c3"
     "${PROJECT_SOURCE_DIR}/sources/glint/core/alloc.c3"
     "${PROJECT_SOURCE_DIR}/sources/glint/ecs/ecs.c3"
     "${PROJECT_SOURCE_DIR}/sources/glint/vfs/vfs.c3"
@@ -38,6 +41,11 @@ set(GLINT_C3_SOURCES
     "${PROJECT_SOURCE_DIR}/sources/glint/modules/script/bindings.c3"
     "${PROJECT_SOURCE_DIR}/sources/glint/modules/script/behaviors.c3"
     "${PROJECT_SOURCE_DIR}/sources/glint/modules/script/module.c3"
+    "${PROJECT_SOURCE_DIR}/sources/glint/modules/dim2/native.c3"
+    "${PROJECT_SOURCE_DIR}/sources/glint/modules/dim2/bindings.c3"
+    "${PROJECT_SOURCE_DIR}/sources/glint/modules/time/bindings.c3"
+    "${PROJECT_SOURCE_DIR}/sources/glint/modules/types/bindings.c3"
+    "${PROJECT_SOURCE_DIR}/sources/glint/modules/window/bindings.c3"
 )
 
 add_subdirectory(sources)

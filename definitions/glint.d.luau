@@ -48,6 +48,7 @@ declare window: Window
 
 -- Timers and stopwatches measure seconds. Omitting dt uses the frame delta.
 -- get and set return live references. Access after component removal raises an error.
+-- Existing values keep their original clock when the host rebinds the time module.
 declare extern type Stopwatch with
     elapsed: number
     function is_paused(self): boolean
@@ -117,6 +118,7 @@ declare Color: {
     -- Packed 0xRRGGBBAA or integer channels from 0 to 255. RGB defaults to opaque.
     new: (() -> Color) & ((rgba: number) -> Color)
         & ((r: number, g: number, b: number, a: number?) -> Color),
+    -- Named colors return fresh copies that scripts can modify.
     lightgray: Color, gray: Color, darkgray: Color,
     yellow: Color, gold: Color, orange: Color,
     pink: Color, red: Color, maroon: Color,

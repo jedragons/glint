@@ -1,5 +1,5 @@
 module glint::modules::script;
-import glint::core, glint::ecs, luau::raw, libc;
+import glint::core, glint::ecs, luau, libc;
 
 alias AttachFn = fn bool(Entity entity, ZString path, void* user);
 alias DestroyCallback = fn bool(Entity entity, void* user);
@@ -26,8 +26,8 @@ fn Runtime* new_runtime(Allocator* allocator) @export("gscript_lua_new")
     Runtime* rt = core::calloc(allocator, 1, Runtime::size);
     if (!rt) return null;
     rt.allocator = allocator;
-    rt.lua = raw::lua_newstate(&vm_allocate, allocator);
-    if (!rt.lua || raw::lua_cpcall(rt.lua, &open_libraries, allocator) != raw::LUA_OK)
+    rt.lua = luau::new_state(&vm_allocate, allocator) ?? null;
+    if (!rt.lua || !@ok(rt.lua.protect(&open_libraries, allocator)))
     {
         destroy_runtime(allocator, rt);
         return null;
@@ -39,7 +39,7 @@ fn Runtime* new_runtime(Allocator* allocator) @export("gscript_lua_new")
 fn void destroy_runtime(Allocator* allocator, Runtime* rt) @export("gscript_lua_destroy")
 {
     if (!rt) return;
-    if (rt.lua) raw::lua_close(rt.lua);
+    if (rt.lua) rt.lua.close();
     core::free(allocator, rt);
 }
 
@@ -59,8 +59,8 @@ fn bool run(Allocator* allocator, Runtime* rt, char* source, usz length, ZString
 *>
 fn int load_module(Allocator* allocator, Runtime* rt, char* source, usz length, ZString name) @export("gscript_lua_load_module")
 {
-    int ref = raw::LUA_NOREF;
-    if (!rt || !source || !execute(rt.lua, source, length, name, &ref)) return raw::LUA_NOREF;
+    int ref = luau::NO_REF;
+    if (!rt || !source || !execute(rt.lua, source, length, name, &ref)) return luau::NO_REF;
     return ref;
 }
 
@@ -69,12 +69,12 @@ fn bool call_module(Runtime* rt, int ref, ZString callback, Entity entity) @expo
 {
     if (!rt || !callback || !entity.alive()) return false;
     CallArgs args = { ref, callback, entity };
-    return raw::lua_cpcall(rt.lua, &call_protected, &args) == raw::LUA_OK;
+    return @ok(rt.lua.protect(&call_protected, &args));
 }
 
 fn void release_module(Allocator* allocator, Runtime* rt, int ref) @export("gscript_lua_release_module")
 {
-    if (rt) raw::lua_unref(rt.lua, ref);
+    if (rt) rt.lua.release(ref);
 }
 
 <* A null callback disconnects the behavior manager. *>
@@ -97,10 +97,9 @@ fn void set_entity_destroy(Runtime* rt, DestroyCallback callback, void* user) @e
 fn void take_error(Runtime* rt, char* error, usz size) @export("gscript_lua_take_error")
 {
     State* l        = state(rt);
-    bool present    = l && raw::lua_gettop(l) > 0;
-    ZString message = present && raw::lua_type(l, -1) == raw::LUA_TSTRING ? raw::lua_tostring(l, -1) : "Lua error";
+    ZString message = l ? l.message("Lua error") : "Lua error";
     if (error && size) libc::snprintf(error, size, "%s", message);
-    if (present) raw::lua_pop(l, 1);
+    if (l && l.top()) l.pop();
 }
 
 fn void* vm_allocate(void* context, void* ptr, usz old_size, usz size) @local
@@ -113,54 +112,26 @@ fn void* vm_allocate(void* context, void* ptr, usz old_size, usz size) @local
     return ptr ? core::realloc(context, ptr, size) : core::alloc(context, size);
 }
 
-fn void open_library(State* l, ZString name, CFunction func) @local
-{
-    raw::lua_pushcfunction(l, func, name);
-    raw::lua_pushstring(l, name);
-    raw::lua_call(l, 1, 0);
-}
-
 fn int open_libraries(State* l) @local
 {
-    register_entity(raw::lua_touserdata(l, 1), l);
-    open_library(l, "", &raw::luaopen_base);
-    open_library(l, raw::LUA_STRLIBNAME, &raw::luaopen_string);
-    open_library(l, raw::LUA_MATHLIBNAME, &raw::luaopen_math);
-    open_library(l, raw::LUA_TABLIBNAME, &raw::luaopen_table);
-    open_library(l, raw::LUA_DBLIBNAME, &raw::luaopen_debug);
+    register_entity(l.context(), l);
+    l.open_libraries({ BASE, STRING, MATH, TABLE, DEBUG });
     register_logging(l);
     return 0;
 }
 
-struct Chunk @private
-{
-    char* bytes;
-    usz size;
-    ZString name;
-    int* reference;
-}
-
-<* The compiler uses libc. Keep ownership outside the frames that Luau can leave via longjmp. *>
 fn bool execute(State* l, char* source, usz length, ZString name, int* reference) @local
 {
-    Chunk chunk = { .name = name ? name : "script", .reference = reference };
-    chunk.bytes = raw::luau_compile(source, length, null, &chunk.size);
-    if (!chunk.bytes) return fail(l, "could not allocate Luau bytecode");
-    defer libc::free(chunk.bytes);
-    return raw::lua_cpcall(l, &execute_protected, &chunk) == raw::LUA_OK;
+    if (length > (usz)sz::max) return fail(l, "Luau source is too large");
+    String text = (String)source[:(sz)length];
+    return @ok(l.run(text, name ? name : "script", reference ? &save_module : null, reference));
 }
 
-fn int execute_protected(State* l) @local
+fn void save_module(State* l, void* context) @local
 {
-    Chunk* chunk = raw::lua_touserdata(l, 1);
-    if (raw::luau_load(l, chunk.name, chunk.bytes, chunk.size, 0) != raw::LUA_OK) raw::lua_error(l);
-    raw::lua_call(l, 0, chunk.reference ? 1 : 0);
-    if (chunk.reference)
-    {
-        if (!raw::lua_istable(l, -1)) raw::luaL_error(l, "behavior script must return a table");
-        *chunk.reference = raw::lua_ref(l, -1);
-    }
-    return 0;
+    if (!l.is_table(-1)) l.raise("behavior script must return a table");
+    int* reference = context;
+    *reference = l.reference();
 }
 
 struct CallArgs @private
@@ -172,28 +143,20 @@ struct CallArgs @private
 
 fn int call_protected(State* l) @local
 {
-    CallArgs* args = raw::lua_touserdata(l, 1);
-    if (args.reference <= 0 || raw::lua_getref(l, args.reference) != raw::LUA_TTABLE)
-    {
-        raw::luaL_error(l, "invalid behavior module");
-    }
-    raw::lua_getfield(l, -1, args.callback);
-    if (raw::lua_isnil(l, -1)) return 0;
-    if (!raw::lua_isfunction(l, -1)) raw::luaL_error(l, "behavior callback must be a function");
+    CallArgs* args = l.context();
+    if (args.reference <= 0) l.raise("invalid behavior module");
+    l.push_ref(args.reference);
+    if (!l.is_table(-1)) l.raise("invalid behavior module");
+    l.get_field(-1, args.callback);
+    if (l.is_nil(-1)) return 0;
+    if (!l.is_function(-1)) l.raise("behavior callback must be a function");
     push_entity(l, args.entity);
-    raw::lua_call(l, 1, 0);
+    l.call(1);
     return 0;
 }
 
-<* Leave one error on the stack even if allocating the message fails. *>
 fn bool fail(State* l, ZString message) @private
 {
-    raw::lua_cpcall(l, &raise_message, message);
+    l.push_error(message);
     return false;
-}
-
-fn int raise_message(State* l) @local
-{
-    raw::lua_pushstring(l, (ZString)raw::lua_touserdata(l, 1));
-    raw::lua_error(l);
 }
