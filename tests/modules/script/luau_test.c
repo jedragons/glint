@@ -7,6 +7,7 @@
 #include <stdlib.h>
 
 extern int gtest_luau_register(lua_State* lua);
+extern bool gtest_luau_bindings(void);
 extern bool gtest_luau_raw(size_t debug, size_t callbacks, size_t reg, size_t strbuf, size_t options);
 
 static void gluau_test__close(void* lua);
@@ -38,6 +39,10 @@ GUNIT_TEST(call_luau_from_c3,
             sizeof(lua_CompileOptions)
         )
     );
+)
+
+GUNIT_TEST(c3_bindings,
+    gunit_assert("typed callbacks, protected errors and stack balance", gtest_luau_bindings());
 )
 
 gunit_main();

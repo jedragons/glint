@@ -1,5 +1,5 @@
 module glint::modules::script;
-import glint::core, glint::ecs, luau::raw, libc;
+import glint::core, glint::ecs, luau, libc;
 
 const ZString BEHAVIOR_TYPE @private = "gscript_behavior_Behavior";
 
@@ -7,13 +7,13 @@ const ZString BEHAVIOR_TYPE @private = "gscript_behavior_Behavior";
 struct Behavior
 {
     ScriptAsset* asset;
-    State* lua;
-    int state_ref;
+    Lua* lua;
+    RegistryKey state_ref;
 }
 
 struct ScriptAsset
 {
-    int reference;
+    RegistryKey reference;
     ZString path;
     ZString native_path;
     bool dirty;
@@ -117,33 +117,33 @@ fn Behaviors* new_behavior(Runtime* rt, World* world, Vfs* vfs, Cache* cache) @e
 fn bool behavior_attach(Behaviors* b, Entity entity, ZString path) @export("gscript_behavior_attach")
 {
     if (!b) return false;
-    State* l = b.rt.lua;
-    if (!path || entity.world != b.world || !entity.alive()) return fail(l, "invalid behavior path or entity");
-    if (b.shutting_down) return fail(l, "cannot attach a behavior during shutdown");
+    Lua* lua = b.rt.lua;
+    if (!path || entity.world != b.world || !entity.alive()) return fail(lua, "invalid behavior path or entity");
+    if (b.shutting_down) return fail(lua, "cannot attach a behavior during shutdown");
     usz index = find_entry(b, entity.id);
     if (index < b.count && b.items[index].destroying)
     {
-        return fail(l, "cannot attach a behavior during its destroy callback");
+        return fail(lua, "cannot attach a behavior during its destroy callback");
     }
 
     b.reload_failed = false;
     ScriptAsset* asset = cache_load(b.allocator, b.cache, "lua", path);
     if (!asset)
     {
-        if (!b.reload_failed) return fail(l, "could not allocate behavior asset");
+        if (!b.reload_failed) return fail(lua, "could not allocate behavior asset");
         b.reload_failed = false;
         return false;
     }
 
     detach_behavior(b, entity);
-    if (!entity.alive() || !reserve_entry(b)) return fail(l, "entity was destroyed or behavior allocation failed");
+    if (!entity.alive() || !reserve_entry(b)) return fail(lua, "entity was destroyed or behavior allocation failed");
 
-    Behavior component = { .asset = asset, .lua = l };
-    if (raw::lua_cpcall(l, &create_state, &component) != raw::LUA_OK) return false;
+    Behavior component = { .asset = asset, .lua = lua };
+    if (catch lua.exec_raw(&create_state, &component)) return false;
     if (!entity.set(b.component, &component))
     {
         release_state(&component);
-        return fail(l, "behavior component allocation failed");
+        return fail(lua, "behavior component allocation failed");
     }
 
     forget_entity(b.rt, entity);
@@ -235,18 +235,18 @@ fn bool behavior_destroy(Allocator* allocator, Behaviors* b) @export("gscript_be
     return true;
 }
 
-fn int create_state(State* l) @local
+fn int create_state(Lua* lua) @local
 {
-    Behavior* component = raw::lua_touserdata(l, 1);
-    raw::lua_newtable(l);
-    component.state_ref = raw::lua_ref(l, -1);
+    Behavior* component = lua.context();
+    lua.create_table();
+    component.state_ref = lua.create_registry_value();
     return 0;
 }
 
 fn void release_state(void* value) @local
 {
     Behavior* component = value;
-    raw::lua_unref(component.lua, component.state_ref);
+    component.lua.remove_registry_value(component.state_ref);
 }
 
 <* Return count for a missing ID. Callbacks can move entries, so never retain a row across a call. *>
@@ -285,21 +285,21 @@ fn void remove_entry(Behaviors* self, usz index) @local
 fn void call_behavior(Behaviors* self, ScriptAsset* asset, ZString callback, Entity entity) @local
 {
     if (asset.disabled) return;
-    State* l = self.rt.lua;
-    int top  = raw::lua_gettop(l);
+    Lua* lua = self.rt.lua;
+    int top  = lua.top();
     self.callback_depth++;
     bool ok = call_module(self.rt, asset.reference, callback, entity);
     self.callback_depth--;
     if (ok) return;
-    report_error(l, asset.path, top, "unknown Lua callback error");
+    report_error(lua, asset.path, top, "unknown Lua callback error");
     asset.disabled = true;
 }
 
-fn void report_error(State* l, ZString path, int top, ZString fallback) @local
+fn void report_error(Lua* lua, ZString path, int top, ZString fallback) @local
 {
-    ZString message = raw::lua_gettop(l) > top && raw::lua_type(l, -1) == raw::LUA_TSTRING ? raw::lua_tostring(l, -1) : fallback;
+    ZString message = lua.error_message(fallback, top);
     log_message(LOG_ERROR, "[LUA] %s: %s", path, message);
-    raw::lua_settop(l, top);
+    lua.set_top(top);
 }
 
 fn void detach_behavior(Behaviors* self, Entity entity) @local
@@ -346,10 +346,10 @@ fn bool asset_reload(Allocator* allocator, void* instance, ZString path, void* u
         return false;
     }
 
-    int top      = raw::lua_gettop(b.rt.lua);
+    int top      = b.rt.lua.top();
     usz length;
     char* source = vfs_read(allocator, b.vfs, path, &length);
-    int ref      = raw::LUA_NOREF;
+    RegistryKey ref = luau::NO_REF;
     if (source)
     {
         ref = load_module(allocator, b.rt, source, length, path);
@@ -360,9 +360,9 @@ fn bool asset_reload(Allocator* allocator, void* instance, ZString path, void* u
         fail(b.rt.lua, "could not read behavior script");
     }
 
-    if (ref == raw::LUA_NOREF)
+    if (ref == luau::NO_REF)
     {
-        if (asset.reference != raw::LUA_NOREF)
+        if (asset.reference != luau::NO_REF)
         {
             report_error(b.rt.lua, path, top, "reload failed");
             asset.dirty = false;
@@ -373,7 +373,7 @@ fn bool asset_reload(Allocator* allocator, void* instance, ZString path, void* u
         return false;
     }
 
-    if (asset.reference != raw::LUA_NOREF)
+    if (asset.reference != luau::NO_REF)
     {
         release_module(allocator, b.rt, asset.reference);
         log_message(LOG_INFO, "Behavior '%s' reloaded successfully", path);
@@ -388,7 +388,7 @@ fn bool asset_load(Allocator* allocator, void* instance, ZString path, void* use
 {
     Behaviors* b       = user;
     ScriptAsset* asset = instance;
-    asset.reference = raw::LUA_NOREF;
+    asset.reference = luau::NO_REF;
     usz size = (usz)path.len() + 1;
     asset.path = (ZString)core::alloc(allocator, size);
     if (asset.path) libc::memcpy(asset.path, path, size);

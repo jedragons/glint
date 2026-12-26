@@ -26,6 +26,7 @@ add_executable(glint_suites_test
     ${GLINT_C3_SOURCES}
     core/test_allocator.c3
     modules/script/luau_raw_test.c3
+    modules/script/luau_test.c3
     engine.c
     "${CMAKE_CURRENT_BINARY_DIR}/core.c"
     "${CMAKE_CURRENT_BINARY_DIR}/modules.c"
