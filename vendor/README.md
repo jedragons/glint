@@ -23,6 +23,10 @@ Files added:
 
 - CMakeLists.txt
 
+Local changes in `VM/include/luaconf.h` and `Compiler/include/luacode.h` select
+C linkage using `__cplusplus`. Keep these guards when updating Luau. Visual Studio
+shares target-wide compile definitions between C and C++ sources.
+
 The `Glint::luau` static library exposes the compiler and VM through `luacode.h`,
 `lua.h` and `lualib.h`. [luau.c3/raw.c3](luau.c3/raw.c3) binds those headers as `luau::raw`.
 Compile it alongside the importing C3 files and link the target to `Glint::luau`.

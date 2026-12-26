@@ -47,7 +47,11 @@
 
 // Can be used to reconfigure visibility/exports for public APIs
 #ifndef LUA_API
+#ifdef __cplusplus
+#define LUA_API extern "C"
+#else
 #define LUA_API extern
+#endif
 #endif
 
 #define LUALIB_API LUA_API

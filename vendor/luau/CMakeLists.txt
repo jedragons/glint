@@ -70,12 +70,8 @@ target_include_directories(luau
         "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/luau>"
 )
 
-# Use Luau's C ABI and keep VM errors from throwing through C frames.
-target_compile_definitions(luau PUBLIC
-    LUA_USE_LONGJMP=1
-    "$<$<COMPILE_LANGUAGE:CXX>:LUA_API=extern \"C\">"
-    "$<$<COMPILE_LANGUAGE:CXX>:LUACODE_API=extern \"C\">"
-)
+# Keep VM errors from throwing through C frames.
+target_compile_definitions(luau PUBLIC LUA_USE_LONGJMP=1)
 
 if(MSVC)
     target_compile_definitions(luau PRIVATE _CRT_SECURE_NO_WARNINGS)
