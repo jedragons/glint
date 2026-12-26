@@ -23,9 +23,6 @@ C3 `long` is 64 bits, while C `long` is 32 bits on 64-bit Windows.
 See the [C interoperability reference](https://c3-lang.org/language-common/cinterop/)
 and [guide for C programmers](https://c3-lang.org/c-to-c3/a-guide-for-c-programmers/).
 
-Linux TinyCC presets compile C with TinyCC and link with the target GCC driver.
-The system linker handles the C3 runtime's thread-local storage and the target libc.
-
 ## Target platforms
 
 Consider these targets when making platform and ABI decisions.
@@ -96,12 +93,6 @@ See the [build notes](README.md#building) for platform requirements.
 | `just configure linux-gcc-arm64` | `just build linux-gcc-arm64` |
 | `just configure linux-gcc-arm64-debug` | `just build linux-gcc-arm64-debug` |
 | `just configure linux-gcc-arm64-release` | `just build linux-gcc-arm64-release` |
-| `just configure linux-tcc-x86_64` | `just build linux-tcc-x86_64` |
-| `just configure linux-tcc-x86_64-debug` | `just build linux-tcc-x86_64-debug` |
-| `just configure linux-tcc-x86_64-release` | `just build linux-tcc-x86_64-release` |
-| `just configure linux-tcc-arm64` | `just build linux-tcc-arm64` |
-| `just configure linux-tcc-arm64-debug` | `just build linux-tcc-arm64-debug` |
-| `just configure linux-tcc-arm64-release` | `just build linux-tcc-arm64-release` |
 | `just configure linux-clang-x86_64` | `just build linux-clang-x86_64` |
 | `just configure linux-clang-x86_64-debug` | `just build linux-clang-x86_64-debug` |
 | `just configure linux-clang-x86_64-release` | `just build linux-clang-x86_64-release` |

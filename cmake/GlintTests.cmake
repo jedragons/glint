@@ -36,7 +36,7 @@ add_executable(glint_suites_test
 glint_compile_c3(glint_suites_test)
 # These sources already form balanced unity batches; keep OS and raylib headers apart.
 set_target_properties(glint_suites_test PROPERTIES UNITY_BUILD OFF)
-glint_require_c11(glint_suites_test PRIVATE)
+target_compile_features(glint_suites_test PRIVATE c_std_11)
 target_include_directories(glint_suites_test PRIVATE
     ${PROJECT_SOURCE_DIR}/sources
     ${PROJECT_SOURCE_DIR}/vendor/raylib/src
@@ -134,7 +134,7 @@ function(glint_unit_runner_test name source fatal_source script)
     add_executable(glint_${name}_test ${source})
     add_executable(glint_${name}_fatal_test ${fatal_source})
     foreach(target glint_${name}_test glint_${name}_fatal_test)
-        glint_require_c11(${target} PRIVATE)
+        target_compile_features(${target} PRIVATE c_std_11)
         target_include_directories(${target} PRIVATE ${PROJECT_SOURCE_DIR}/sources)
     endforeach()
     add_test(NAME glint_${name} COMMAND ${CMAKE_COMMAND}

@@ -55,30 +55,6 @@
         {"name": "linux-gcc-arm64-debug", "inherits": "linux-gcc-arm64"},
         {"name": "linux-gcc-arm64-release", "inherits": "linux-gcc-arm64", "cacheVariables": {"CMAKE_BUILD_TYPE": "RelWithDebInfo"}},
         {
-            "name": "linux-tcc-x86_64",
-            "inherits": "linux",
-            "description": "Linux x86_64 with tcc; cross builds require target libraries and a matching toolchain/sysroot. Cross compiler: x86_64-tcc.",
-            "toolchainFile": "${sourceDir}/cmake/toolchains/linux.cmake",
-            "cacheVariables": {
-                "GLINT_TOOLCHAIN_COMPILER": "tcc",
-                "GLINT_TARGET_ARCH": "x86_64"
-            }
-        },
-        {"name": "linux-tcc-x86_64-debug", "inherits": "linux-tcc-x86_64"},
-        {"name": "linux-tcc-x86_64-release", "inherits": "linux-tcc-x86_64", "cacheVariables": {"CMAKE_BUILD_TYPE": "RelWithDebInfo"}},
-        {
-            "name": "linux-tcc-arm64",
-            "inherits": "linux",
-            "description": "Linux arm64 with tcc; cross builds require target libraries and a matching toolchain/sysroot. Cross compiler: arm64-tcc.",
-            "toolchainFile": "${sourceDir}/cmake/toolchains/linux.cmake",
-            "cacheVariables": {
-                "GLINT_TOOLCHAIN_COMPILER": "tcc",
-                "GLINT_TARGET_ARCH": "arm64"
-            }
-        },
-        {"name": "linux-tcc-arm64-debug", "inherits": "linux-tcc-arm64"},
-        {"name": "linux-tcc-arm64-release", "inherits": "linux-tcc-arm64", "cacheVariables": {"CMAKE_BUILD_TYPE": "RelWithDebInfo"}},
-        {
             "name": "linux-clang-x86_64",
             "inherits": "linux",
             "description": "Linux x86_64 with clang; cross builds require target libraries and a matching toolchain/sysroot.",
@@ -266,12 +242,6 @@
         {"name": "linux-gcc-arm64", "configurePreset": "linux-gcc-arm64"},
         {"name": "linux-gcc-arm64-debug", "configurePreset": "linux-gcc-arm64-debug"},
         {"name": "linux-gcc-arm64-release", "configurePreset": "linux-gcc-arm64-release"},
-        {"name": "linux-tcc-x86_64", "configurePreset": "linux-tcc-x86_64"},
-        {"name": "linux-tcc-x86_64-debug", "configurePreset": "linux-tcc-x86_64-debug"},
-        {"name": "linux-tcc-x86_64-release", "configurePreset": "linux-tcc-x86_64-release"},
-        {"name": "linux-tcc-arm64", "configurePreset": "linux-tcc-arm64"},
-        {"name": "linux-tcc-arm64-debug", "configurePreset": "linux-tcc-arm64-debug"},
-        {"name": "linux-tcc-arm64-release", "configurePreset": "linux-tcc-arm64-release"},
         {"name": "linux-clang-x86_64", "configurePreset": "linux-clang-x86_64"},
         {"name": "linux-clang-x86_64-debug", "configurePreset": "linux-clang-x86_64-debug"},
         {"name": "linux-clang-x86_64-release", "configurePreset": "linux-clang-x86_64-release"},
@@ -322,12 +292,6 @@
         {"name": "linux-gcc-arm64", "inherits": "test-base", "configurePreset": "linux-gcc-arm64"},
         {"name": "linux-gcc-arm64-debug", "inherits": "test-base", "configurePreset": "linux-gcc-arm64-debug"},
         {"name": "linux-gcc-arm64-release", "inherits": "test-base", "configurePreset": "linux-gcc-arm64-release"},
-        {"name": "linux-tcc-x86_64", "inherits": "test-base", "configurePreset": "linux-tcc-x86_64"},
-        {"name": "linux-tcc-x86_64-debug", "inherits": "test-base", "configurePreset": "linux-tcc-x86_64-debug"},
-        {"name": "linux-tcc-x86_64-release", "inherits": "test-base", "configurePreset": "linux-tcc-x86_64-release"},
-        {"name": "linux-tcc-arm64", "inherits": "test-base", "configurePreset": "linux-tcc-arm64"},
-        {"name": "linux-tcc-arm64-debug", "inherits": "test-base", "configurePreset": "linux-tcc-arm64-debug"},
-        {"name": "linux-tcc-arm64-release", "inherits": "test-base", "configurePreset": "linux-tcc-arm64-release"},
         {"name": "linux-clang-x86_64", "inherits": "test-base", "configurePreset": "linux-clang-x86_64"},
         {"name": "linux-clang-x86_64-debug", "inherits": "test-base", "configurePreset": "linux-clang-x86_64-debug"},
         {"name": "linux-clang-x86_64-release", "inherits": "test-base", "configurePreset": "linux-clang-x86_64-release"},
