@@ -12,8 +12,10 @@ elseif(config STREQUAL "MinSizeRel")
 else()
     set(optimization -O2)
 endif()
+# --obj-out alone still makes c3c create a system temp directory. Parallel
+# Windows builds can race there, so use the target's private working directory.
 execute_process(COMMAND "${compiler}" compile-only --target "${triple}" ${optimization}
-    --obj-out . --single-module=yes --no-entry --reloc=pic ${inputs}
+    --build-dir . --obj-out . --single-module=yes --no-entry --reloc=pic ${inputs}
     WORKING_DIRECTORY "${scratch}" COMMAND_ERROR_IS_FATAL ANY)
 file(GLOB objects "${scratch}/*.o" "${scratch}/*.obj")
 list(LENGTH objects count)
