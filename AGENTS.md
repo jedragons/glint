@@ -1,6 +1,6 @@
 Follow [STYLEGUIDE.md](STYLEGUIDE.md) when writing C code.
-When changing a Lua binding, update its LuaLS stub under `definitions/` by hand for editor
-completion and type checking.
+When changing a Luau binding, update `definitions/glint.d.luau` by hand for editor
+completion and type checking. Run `just luau-check` to check the examples.
 
 ## Working with C3
 

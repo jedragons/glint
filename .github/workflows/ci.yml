@@ -14,7 +14,7 @@ jobs:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.runner }}
     env:
-      C3_TAG: v0.8.6
+      C3_TAG: v0.8.7
       LLVM_TAG: llvm_23.1.5
     strategy:
       fail-fast: false

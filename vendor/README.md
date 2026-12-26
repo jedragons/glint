@@ -3,22 +3,6 @@
 Please keep categories (`##` level) listed alphabetically and matching their
 respective folder names.
 
-## Lua
-
-Disabled during the migration to Luau.
-
-- Upstream: https://www.lua.org/
-- Version: [5.4.8](https://www.lua.org/ftp/lua-5.4.8.tar.gz)
-- License: MIT
-
-Files extracted:
-
-- src/
-
-Files added:
-
-- CMakeLists.txt
-
 ## Luau
 
 - Upstream: https://github.com/luau-lang/luau

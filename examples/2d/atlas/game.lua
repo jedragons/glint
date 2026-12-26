@@ -1,6 +1,6 @@
 local m = {}
 
-function m.setup(e)
+function m.setup(_e: Entity)
 	log_info("2D example running!")
 
 	local sprite = spawn()

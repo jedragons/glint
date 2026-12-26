@@ -10,27 +10,24 @@ build preset='default':
 test preset='default': (build preset)
     ctest --preset "{{ preset }}"
 
-check: tidy luals-check cargo-check
+check: tidy luau-check
 
-check-fix: tidy-fix luals-check cargo-check
+check-fix: tidy-fix luau-check
 
 tidy *args: configure build
     run-clang-tidy -quiet -p build/default 'sources/.*\.c$' 'sources/.*\.h$' {{ args }}
 
 tidy-fix: (tidy "-fix")
 
-luals-check:
-    lua-language-server --check=. --configpath=.luarc.json --checklevel=Warning --logpath=build/lua-check
-
-cargo-check:
-    cargo check --workspace
+luau-check:
+    luau-lsp analyze --platform=standard --flag:LuauSolverV2=true --definitions=@glint=definitions/glint.d.luau examples
 
 fmt:
     #!/usr/bin/env sh
     set -eu
 
     find sources tests \( -iname '*.c' -o -iname '*.h' \) -exec clang-format -i {} +
-    stylua examples
+    stylua --syntax Luau examples
 
 precommit: fmt check-fix
 

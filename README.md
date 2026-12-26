@@ -59,6 +59,16 @@ or through just, which also makes sure it is built first:
 just run-example glint_basic
 ```
 
+## Checking Luau scripts
+
+The examples use Luau with strict type checking and keep their `.lua` entry points.
+Run `just luau-check` with [luau-lsp](https://github.com/JohnnyMorganz/luau-lsp)
+(tested with 1.70.1). This check also runs as part of `just check`.
+
+The VS Code workspace configures luau-lsp for the examples. In other editors,
+select the standard platform and load [Glint's definitions](definitions/glint.d.luau)
+as a global definition file. The 2D globals require the 2D module at runtime.
+
 ## Using glint in your own project
 
 The C API takes a borrowed `galloc_Allocator*` handle. Use
