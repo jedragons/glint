@@ -7,7 +7,7 @@ add_library(glint STATIC
 glint_compile_c3(glint)
 add_library(Glint::glint ALIAS glint)
 
-glint_require_c11(glint PUBLIC)
+target_compile_features(glint PUBLIC c_std_11)
 
 target_include_directories(glint PUBLIC
     "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>"

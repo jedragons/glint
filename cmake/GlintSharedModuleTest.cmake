@@ -7,7 +7,7 @@ function(glint_shared_module_test name module_source host_source)
         ${module_source}
     )
 
-    glint_require_c11(${name} PRIVATE)
+    target_compile_features(${name} PRIVATE c_std_11)
 
     target_include_directories(${name} PRIVATE
         ${PROJECT_SOURCE_DIR}/sources
