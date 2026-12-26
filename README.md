@@ -2,100 +2,103 @@
 
 > /ɡlɪnt/ \[*noun*] &mdash; a small, bright flash of light
 
-Simple Game Engine with ECS and Luau Scripting
+Glint is a small game engine written in C and C3. It uses an entity component
+system (ECS) for game state, Luau for scripting, and raylib for graphics and audio.
 
 ## Building
 
-Building Glint requires CMake, a C compiler, a C++17 compiler for Luau and `c3c` (tested with 0.8.7).
-The presets use Ninja.
+Install [just](https://github.com/casey/just), CMake 3.25 or newer, Ninja, a C11
+compiler, a C++17 compiler, and `c3c` (tested with 0.8.7). Glint bundles
+[Luau and raylib](vendor/README.md).
 
-Glint bundles Luau and raylib under `vendor/`. To test the Luau compiler, VM
-and [raw C3 bindings](vendor/README.md#luau) independently, run
+Run these commands from the repository root.
 
-```bash
-just configure luau
-just build luau
-just test luau
-```
-
-The script preset runs the C runtime, entity lifecycle and behavior tests against
-the C3 script module, ECS, asset cache and virtual filesystem.
-
-```bash
-just configure script
-just build script
-just test script
-```
-
-The full engine commands are
-
-```bash
+```sh
 just configure
 just build
 just test
 ```
 
-These commands default to `build/default/`. To debug one engine suite directly, run
-for example `build/default/tests/glint_suites_test ecs`.
+The default build writes the engine, examples, and tests to `build/default/`.
+Pass `release` to all three commands for an optimized build in `build/release/`.
 
-- On Linux, the bundled GLFW builds both Wayland and X11 backends. Install `wayland-scanner`,
-  `pkg-config`, and the development files for Wayland, xkbcommon and X11.
-- On macOS, use Clang. The vendored Cocoa code uses Apple Blocks, which Homebrew GCC cannot compile.
-- Cross builds need the target SDK and libraries. The Windows ARM64 MinGW preset uses LLVM-MinGW.
-  Set `CMAKE_CROSSCOMPILING_EMULATOR` to run cross-built tests with a custom runner.
+### Platform notes
+
+- **Linux** — GLFW builds both Wayland and X11 backends. Install `wayland-scanner`,
+  `pkg-config`, and the development packages for Wayland, xkbcommon, X11, and OpenGL.
+- **macOS** — Use Clang for the Apple Blocks support required by the Cocoa backend.
+- **Windows** — Run MSVC presets from a Visual Studio developer shell.
+  The ARM64 MinGW preset uses LLVM-MinGW.
+- **Cross-compilation** — Install the target SDK and libraries. Set
+  `CMAKE_CROSSCOMPILING_EMULATOR` to use a custom test runner.
 
 ## Examples
 
-Building the project also builds the examples under `examples/` (`basic`, `2d/atlas`).
-Run one directly from the build output:
+Each command builds and launches a graphical example. The C entry point selects
+the initial script. The script returns a `Behavior` table with the hooks it uses.
 
-```bash
-./build/default/examples/glint_basic
-```
+| Run | Luau source |
+| --- | --- |
+| `just run-example glint_basic` | [Tick a repeating timer every two seconds](examples/basic/game.luau) |
+| `just run-example glint_atlas` | [Draw a static sprite and an animation from one atlas](examples/2d/atlas/game.luau) |
 
-or through just, which also makes sure it is built first:
+Run `just luau-check` to type-check both examples with
+[luau-lsp](https://github.com/JohnnyMorganz/luau-lsp) (tested with 1.70.1).
+The [VS Code settings](.vscode/settings.json) configure the standard platform
+and load [Glint's global definitions](definitions/glint.d.luau). Use the same
+settings in other editors. The 2D globals require the 2D module at runtime.
 
-```bash
-just run-example glint_basic
-```
-
-## Checking Luau scripts
-
-Both examples use strict Luau and return a typed `Behavior` table.
-The [basic example](examples/basic/game.luau) ticks a repeating timer.
-The [atlas example](examples/2d/atlas/game.luau) loads one atlas for a static sprite and an animation.
-Run `just luau-check` with [luau-lsp](https://github.com/JohnnyMorganz/luau-lsp)
-(tested with 1.70.1). This check also runs as part of `just check`.
-
-The VS Code workspace configures luau-lsp for the examples. In other editors,
-select the standard platform and load [Glint's definitions](definitions/glint.d.luau)
-as a global definition file. The 2D globals require the 2D module at runtime.
-
-## Using glint in your own project
-
-The C API takes a borrowed `galloc_Allocator*` handle. Use
-`galloc_Allocator* alloc = galloc_malloc_allocator();` for the default heap.
-Pass the same handle to game creation, frame and loop calls, and destruction.
-If you supply a C3 allocator, keep its handle and backing state alive for that entire time.
+## Using Glint in your project
 
 ### CMake
 
-Enable C and C++ in your project, add glint as a subdirectory and link against the `glint` target.
+Enable C and C++ in your project. To build Glint alongside your application,
+add its directory and link your executable.
 
 ```cmake
 add_subdirectory(path/to/glint)
-target_link_libraries(your-app PRIVATE glint)
+target_link_libraries(your_app PRIVATE Glint::glint)
 ```
+
+For an installed package, replace `add_subdirectory(...)` with
+`find_package(Glint CONFIG REQUIRED)`.
+
+- Link `Glint::glint` if your application provides `main` and manages the game
+  through the [C API](sources/glint/glint.h).
+- Link `Glint::main` for Glint's graphical game loop. Implement `glint_main`
+  to return the game configuration, as in the [basic example](examples/basic/main.c).
+
+When managing the game yourself, pass the same `galloc_Allocator*` to all game
+operations. Use `galloc_malloc_allocator()` for the default heap. Keep a custom
+allocator and its backing state alive through callbacks and game destruction.
 
 ### Xmake
 
-The root `xmake.lua` exposes a package that wraps this repository's own CMake build, so xmake based
-projects can depend on it directly, without going through xmake-repo.
+The [local Xmake package](xmake.lua) builds Glint through CMake.
 
 ```lua
 includes("path/to/glint")
 add_requires("glint")
 
-target("your-app")
+target("your_app")
     add_packages("glint")
 ```
+
+## Development
+
+Use the same [preset](CMakePresets.json) for all three steps to run a subset of tests.
+
+```sh
+just configure script
+just build script
+just test script
+```
+
+| Preset | Coverage |
+| --- | --- |
+| `ecs` | Entity and component management |
+| `script` | Script runtime, entity lifecycle, and behaviors |
+| `luau` | Luau compiler, VM, and [raw C3 bindings](vendor/README.md#luau) |
+
+To debug one suite from a full build, run `build/default/tests/glint_suites_test ecs`.
+Use `just check` for clang-tidy and Luau checks, and `just fmt` to format C and Luau.
