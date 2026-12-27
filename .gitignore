@@ -76,3 +76,7 @@ Testing/
 
 # MSVC debug information
 *.pdb
+
+# Baursak
+.baursak/cache/
+/meta/

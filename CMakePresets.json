@@ -225,7 +225,7 @@
                     "Windows"
                 ]
             },
-            "description": "Browser wasm32; just configure invokes emcmake on Linux, macOS and Windows."
+            "description": "Browser wasm32; bk configure invokes emcmake on Linux, macOS and Windows."
         },
         {"name": "emscripten-debug", "inherits": "emscripten"},
         {"name": "emscripten-release", "inherits": "emscripten", "cacheVariables": {"CMAKE_BUILD_TYPE": "MinSizeRel"}}
