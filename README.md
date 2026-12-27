@@ -6,13 +6,13 @@ A small game engine with an ECS and Luau scripting.
 
 ## Building
 
-Install just, CMake 3.25+, Ninja, C11 and C++17 compilers, and `c3c` (tested with 0.8.7).
+Install [Baursak](https://github.com/jedragons/baursak) (`bk`), CMake 3.25+, Ninja, C11 and C++17 compilers, and `c3c` (tested with 0.8.7).
 Luau and raylib are bundled in [vendor/](vendor/README.md).
 
 ```sh
-just configure
-just build
-just test
+bk configure
+bk build
+bk test
 ```
 
 The default build goes into `build/default/`. Pass `release` to all three commands
@@ -25,8 +25,8 @@ for an optimized build.
 ## Examples
 
 ```sh
-just run-example glint_basic
-just run-example glint_atlas
+bk example:run glint_basic
+bk example:run glint_atlas
 ```
 
 See the Luau scripts for the [timer](examples/basic/game.luau) and
