@@ -38,10 +38,18 @@ fn Allocator* new_test_allocator(Allocations* counters) @export("gtest_allocator
 <* Report outstanding allocations and release tracking state after fixture teardown. *>
 fn usz free_test_allocator(Allocator* handle) @export("gtest_allocator_free")
 {
-    if (!handle) return 0;
+    if (!handle)
+    {
+        return 0;
+    }
+
     TestAllocator* state = handle.ptr;
     usz live = (usz)state.tracker.allocation_count();
-    if (live) state.tracker.print_report();
+    if (live)
+    {
+        state.tracker.print_report();
+    }
+
     state.tracker.free();
     alloc::free(mem, state);
     return live;
@@ -53,14 +61,22 @@ fn bool deny(Allocations* counters, bool resize) @local
     bool denied = counters.fail_all || counters.fail_next || (resize && counters.fail_realloc) ||
         call == counters.fail_at || (counters.fail_from && call >= counters.fail_from);
     counters.fail_next = false;
-    if (denied) counters.denied++;
+    if (denied)
+    {
+        counters.denied++;
+    }
+
     return denied;
 }
 
 <* Track successful allocations only. *>
 fn void*? TestAllocator.acquire(&self, sz size, AllocInitType init_type, sz alignment) @dynamic
 {
-    if (deny(self.counters, false)) return mem::OUT_OF_MEMORY~;
+    if (deny(self.counters, false))
+    {
+        return mem::OUT_OF_MEMORY~;
+    }
+
     void* ptr = self.tracker.acquire(size, init_type, alignment)!;
     self.counters.live++;
     return ptr;
@@ -69,7 +85,11 @@ fn void*? TestAllocator.acquire(&self, sz size, AllocInitType init_type, sz alig
 <* A failed resize preserves the original pointer and live count. *>
 fn void*? TestAllocator.resize(&self, void* ptr, sz size, sz alignment) @dynamic
 {
-    if (deny(self.counters, true)) return mem::OUT_OF_MEMORY~;
+    if (deny(self.counters, true))
+    {
+        return mem::OUT_OF_MEMORY~;
+    }
+
     return self.tracker.resize(ptr, size, alignment);
 }
 
