@@ -1,5 +1,5 @@
 module glint::modules::script;
-import glint::core, glint::ecs, luau, libc;
+import glint::core, glint::ecs, glint::modules::assets, glint::platform::log, glint::vfs, luau, libc;
 
 const ZString BEHAVIOR_TYPE @private = "gscript_behavior_Behavior";
 
@@ -19,30 +19,6 @@ struct ScriptAsset
     bool dirty;
     bool disabled;
 }
-
-typedef Vfs = void;
-typedef Cache = void;
-alias AssetLoad @local = fn bool(Allocator* allocator, void* instance, ZString path, void* user);
-alias AssetUnload @local = fn void(Allocator* allocator, void* instance, void* user);
-
-extern fn bool cache_busy(Cache* cache) @local @cname("gasset_Cache_busy");
-extern fn bool cache_register(
-    Allocator* allocator,
-    Cache* cache,
-    ZString kind,
-    usz size,
-    AssetLoad load,
-    AssetLoad reload,
-    AssetUnload unload,
-    void* user
-) @local @cname("gasset_Cache_register");
-extern fn bool cache_unregister(Allocator* allocator, Cache* cache, ZString kind) @local @cname("gasset_Cache_unregister");
-extern fn void* cache_load(Allocator* allocator, Cache* cache, ZString kind, ZString path) @local @cname("gasset_Cache_load");
-extern fn bool cache_reload(Allocator* allocator, Cache* cache, ZString kind, ZString path) @local @cname("gasset_Cache_reload");
-extern fn bool cache_watch(Allocator* allocator, Cache* cache, ZString kind, ZString path, ZString native_path) @local @cname("gasset_Cache_watch");
-extern fn void cache_poll(Allocator* allocator, Cache* cache) @local @cname("gasset_Cache_poll");
-extern fn char* vfs_read(Allocator* allocator, Vfs* vfs, ZString path, usz* size) @local @cname("gvfs_read");
-extern fn ZString real_path(Allocator* allocator, Vfs* vfs, ZString path) @local @cname("gvfs_real_path");
 
 struct Snapshot @private
 {
@@ -99,7 +75,7 @@ fn Behaviors* new_behavior(Runtime* rt, World* world, Vfs* vfs, Cache* cache) @e
         return null;
     }
     b.component = world.register_component(BEHAVIOR_TYPE, Behavior::size, &release_state);
-    if (!b.component || !cache_register(allocator, cache, "lua", ScriptAsset::size, &asset_load, &asset_reload, &asset_unload, b))
+    if (!b.component || !assets::register(allocator, cache, "lua", ScriptAsset::size, &asset_load, &asset_reload, &asset_unload, b))
     {
         world.unobserve_destroy(&on_native_destroy, b);
         core::free(allocator, b);
@@ -127,7 +103,7 @@ fn bool behavior_attach(Behaviors* b, Entity entity, ZString path) @export("gscr
     }
 
     b.reload_failed = false;
-    ScriptAsset* asset = cache_load(b.allocator, b.cache, "lua", path);
+    ScriptAsset* asset = assets::load(b.allocator, b.cache, "lua", path);
     if (!asset)
     {
         if (!b.reload_failed) return fail(lua, "could not allocate behavior asset");
@@ -164,8 +140,14 @@ fn bool behavior_update(Allocator* allocator, Behaviors* b) @export("gscript_beh
 *>
 fn bool update(Allocator* allocator, Behaviors* b, bool poll) @private
 {
-    if (!b) return false;
-    if (poll && !b.reload_failed) cache_poll(allocator, b.cache);
+    if (!b)
+    {
+        return false;
+    }
+    if (poll && !b.reload_failed)
+    {
+        assets::poll(allocator, b.cache);
+    }
     if (b.reload_failed)
     {
         b.reload_failed = false;
@@ -174,7 +156,7 @@ fn bool update(Allocator* allocator, Behaviors* b, bool poll) @private
     for (usz i = 0; i < b.count; i++)
     {
         ScriptAsset* asset = b.items[i].asset;
-        if (asset.dirty && !cache_reload(allocator, b.cache, "lua", asset.path))
+        if (asset.dirty && !assets::reload(allocator, b.cache, "lua", asset.path))
         {
             b.reload_failed = false;
             if (asset.dirty) return false;
@@ -211,18 +193,30 @@ fn bool update(Allocator* allocator, Behaviors* b, bool poll) @private
 *>
 fn bool behavior_destroy(Allocator* allocator, Behaviors* b) @export("gscript_behavior_destroy")
 {
-    if (!b) return true;
-    if (b.shutting_down || b.callback_depth || cache_busy(b.cache)) return false;
+    if (!b)
+    {
+        return true;
+    }
+    if (b.shutting_down || b.callback_depth || assets::busy(b.cache))
+    {
+        return false;
+    }
     b.shutting_down = true;
     while (b.count)
     {
         Entity entity = { b.world, b.items[b.count - 1].key.id };
-        if (entity.alive()) detach_behavior(b, entity);
+        if (entity.alive())
+        {
+            detach_behavior(b, entity);
+        }
         usz index = find_entry(b, entity.id);
-        if (index < b.count) remove_entry(b, index);
+        if (index < b.count)
+        {
+            remove_entry(b, index);
+        }
         forget_entity(b.rt, entity);
     }
-    if (!cache_unregister(allocator, b.cache, "lua"))
+    if (!assets::unregister(allocator, b.cache, "lua"))
     {
         b.shutting_down = false;
         return false;
@@ -298,7 +292,7 @@ fn void call_behavior(Behaviors* self, ScriptAsset* asset, ZString callback, Ent
 fn void report_error(Lua* lua, ZString path, int top, ZString fallback) @local
 {
     ZString message = lua.error_message(fallback, top);
-    log_message(LOG_ERROR, "[LUA] %s: %s", path, message);
+    log::log(log::Level.ERROR, "[LUA] %s: %s", path, message);
     lua.set_top(top);
 }
 
@@ -348,7 +342,7 @@ fn bool asset_reload(Allocator* allocator, void* instance, ZString path, void* u
 
     int top      = b.rt.lua.top();
     usz length;
-    char* source = vfs_read(allocator, b.vfs, path, &length);
+    char* source = (char*)vfs::read(allocator, b.vfs, path, &length);
     RegistryKey ref = luau::NO_REF;
     if (source)
     {
@@ -376,7 +370,7 @@ fn bool asset_reload(Allocator* allocator, void* instance, ZString path, void* u
     if (asset.reference != luau::NO_REF)
     {
         release_module(allocator, b.rt, asset.reference);
-        log_message(LOG_INFO, "Behavior '%s' reloaded successfully", path);
+        log::log(log::Level.INFO, "Behavior '%s' reloaded successfully", path);
     }
     asset.reference = ref;
     asset.dirty = false;
@@ -391,9 +385,12 @@ fn bool asset_load(Allocator* allocator, void* instance, ZString path, void* use
     asset.reference = luau::NO_REF;
     usz size = (usz)path.len() + 1;
     asset.path = (ZString)core::alloc(allocator, size);
-    if (asset.path) libc::memcpy(asset.path, path, size);
-    asset.native_path = real_path(allocator, b.vfs, path);
-    if (!asset.path || (asset.native_path && !cache_watch(allocator, b.cache, "lua", path, asset.native_path)))
+    if (asset.path)
+    {
+        libc::memcpy(asset.path, path, size);
+    }
+    asset.native_path = (ZString)vfs::real_path(allocator, b.vfs, path);
+    if (!asset.path || (asset.native_path && !assets::watch(allocator, b.cache, "lua", path, asset.native_path)))
     {
         b.reload_failed = true;
         asset_unload(allocator, instance, user);
@@ -404,7 +401,7 @@ fn bool asset_load(Allocator* allocator, void* instance, ZString path, void* use
         asset_unload(allocator, instance, user);
         return false;
     }
-    log_message(LOG_INFO, "Behavior '%s' loaded successfully", path);
+    log::log(log::Level.INFO, "Behavior '%s' loaded successfully", path);
     return true;
 }
 

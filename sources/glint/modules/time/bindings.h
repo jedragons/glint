@@ -8,7 +8,7 @@ typedef struct lua_State lua_State;
 extern "C" {
 #endif
 
-/// Bind Timer, Stopwatch and TimerMode. A NULL clock supplies zero delta.
+/// Bind Timer and Stopwatch. A NULL clock supplies zero delta.
 ///
 /// # Ownership
 ///

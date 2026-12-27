@@ -1,7 +1,5 @@
 module glint::modules::window;
-import luau;
-
-alias FrameTimeFn = fn float(void* user);
+import glint::platform::window, luau;
 
 struct Clock @local
 {
@@ -16,17 +14,12 @@ struct WindowHandle @local luau::@Type("glint.Window")
 
 fn float WindowHandle.get_dt(&self, Ctx{Clock} ctx) luau::@Get("dt")
 {
-    return ctx.ptr.frame_time ? ctx.ptr.frame_time(ctx.ptr.user) : frame_time();
+    return ctx.ptr.frame_time ? ctx.ptr.frame_time(ctx.ptr.user) : glint::platform::window::frame_time();
 }
 
-fn double WindowHandle.get_time(&self) luau::@Get("time") => time();
-fn int WindowHandle.get_width(&self) luau::@Get("width") => width();
-fn int WindowHandle.get_height(&self) luau::@Get("height") => height();
-
-extern fn float frame_time() @local @cname("gplatform_frame_time");
-extern fn double time() @local @cname("gplatform_time");
-extern fn int width() @local @cname("gplatform_width");
-extern fn int height() @local @cname("gplatform_height");
+fn double WindowHandle.get_time(&self) luau::@Get("time") => glint::platform::window::time();
+fn int WindowHandle.get_width(&self) luau::@Get("width") => glint::platform::window::width();
+fn int WindowHandle.get_height(&self) luau::@Get("height") => glint::platform::window::height();
 
 <* The clock and user data must outlive the VM. A null clock selects platform timing. *>
 fn bool bind(Allocator* allocator, Lua* lua, FrameTimeFn clock, void* user) @export("gwindow_bindings_bind")
