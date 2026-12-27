@@ -51,12 +51,12 @@ task("test", {
 
 --- Run static checks (clang-tidy and luau-lsp)
 task("check", {
-	depends = { "tidy", "luau-check" },
+	depends = { "tidy", "luau:check" },
 })
 
 --- Apply clang-tidy fixes and run Luau checks
-task("check-fix", {
-	depends = { "tidy-fix", "luau-check" },
+task("check:fix", {
+	depends = { "tidy:fix", "luau:check" },
 })
 
 --- Run clang-tidy on engine C sources and headers
@@ -77,7 +77,7 @@ task("tidy", {
 })
 
 --- Run clang-tidy with -fix on engine C sources and headers
-task("tidy-fix", {
+task("tidy:fix", {
 	tools = { "cmake", "ninja", "c3c", "run-clang-tidy" },
 	run = function()
 		run("tidy", { "-fix" })
@@ -85,7 +85,7 @@ task("tidy-fix", {
 })
 
 --- Type-check Luau examples with luau-lsp
-task("luau-check", {
+task("luau:check", {
 	tools = { "luau-lsp" },
 	run = function()
 		sh({
@@ -119,12 +119,12 @@ task("precommit", {
 	tools = { "clang-format", "stylua", "cmake", "ninja", "c3c", "run-clang-tidy", "luau-lsp" },
 	run = function()
 		run("fmt")
-		run("check-fix")
+		run("check:fix")
 	end,
 })
 
 --- Build and run an example target
-task("run-example", {
+task("example:run", {
 	args = { "name" },
 	depends = { "configure" },
 	run = function(args)
@@ -134,7 +134,7 @@ task("run-example", {
 })
 
 --- Build and smoke-test an example target for 2 seconds
-task("test-example", {
+task("example:test", {
 	args = { "name" },
 	depends = { "configure" },
 	run = function(args)
@@ -147,10 +147,10 @@ task("test-example", {
 })
 
 --- Smoke-test all example targets
-task("test-all-examples", {
+task("example:test:all", {
 	tools = { "cmake", "ninja", "c3c" },
 	run = function()
-		run("test-example", { "glint_basic" })
-		run("test-example", { "glint_atlas" })
+		run("example:test", { "glint_basic" })
+		run("example:test", { "glint_atlas" })
 	end,
 })

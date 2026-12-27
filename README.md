@@ -25,8 +25,8 @@ for an optimized build.
 ## Examples
 
 ```sh
-bk run-example glint_basic
-bk run-example glint_atlas
+bk example:run glint_basic
+bk example:run glint_atlas
 ```
 
 See the Luau scripts for the [timer](examples/basic/game.luau) and

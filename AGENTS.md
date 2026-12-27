@@ -1,6 +1,6 @@
 Follow [STYLEGUIDE.md](STYLEGUIDE.md) when writing C code.
 When changing a Luau binding, update `definitions/glint.d.luau` by hand for editor
-completion and type checking. Run `bk luau-check` to check the examples.
+completion and type checking. Run `bk luau:check` to check the examples.
 
 ## Working with C3
 
