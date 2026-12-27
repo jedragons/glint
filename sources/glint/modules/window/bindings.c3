@@ -9,10 +9,19 @@ struct Clock @local
     void* user;
 }
 
-struct WindowHandle @local @tag("luau", "glint.Window")
+struct WindowHandle @local luau::@Type("glint.Window")
 {
     char reserved;
 }
+
+fn float WindowHandle.get_dt(&self, Ctx{Clock} ctx) luau::@Get("dt")
+{
+    return ctx.ptr.frame_time ? ctx.ptr.frame_time(ctx.ptr.user) : frame_time();
+}
+
+fn double WindowHandle.get_time(&self) luau::@Get("time") => time();
+fn int WindowHandle.get_width(&self) luau::@Get("width") => width();
+fn int WindowHandle.get_height(&self) luau::@Get("height") => height();
 
 extern fn float frame_time() @local @cname("gplatform_frame_time");
 extern fn double time() @local @cname("gplatform_time");
@@ -25,9 +34,7 @@ fn bool bind(Allocator* allocator, Lua* lua, FrameTimeFn clock, void* user) @exp
     if (!lua) return false;
     Clock* ctx = lua.create_userdata(Clock);
     *ctx = { clock, user };
-    lua.register_userdata_type(WindowHandle, {
-        { "__index", &window_index }, { "__newindex", &window_newindex },
-    }, lua.top());
+    lua.register_type(WindowHandle, lua.top());
     lua.pop();
     lua.create_userdata(WindowHandle);
     lua.set_global("window");
@@ -48,24 +55,4 @@ fn int install_protected(Lua* lua) @local
     Clock* ctx = lua.context();
     bind(null, lua, ctx.frame_time, ctx.user);
     return 0;
-}
-
-fn int window_index(Lua* lua) @local
-{
-    Clock* ctx = lua.capture();
-    switch (lua.check_string(2))
-    {
-        case "dt": lua.pack(ctx.frame_time ? ctx.frame_time(ctx.user) : frame_time());
-        case "time": lua.pack(time());
-        case "width": lua.pack(width());
-        case "height": lua.pack(height());
-        default: lua.push_nil();
-    }
-    return 1;
-}
-
-fn int window_newindex(Lua* lua) @local
-{
-    lua.check_string(2);
-    lua.raise("Window properties are read-only");
 }
