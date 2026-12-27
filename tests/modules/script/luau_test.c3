@@ -22,13 +22,13 @@ fn void Box.luau_destroy(Box* self)
     box_destroyed_value = self.value;
 }
 
-fn Self Box.add(&self, int delta)
+fn Box* Box.add(&self, int delta)
 {
     self.value += delta;
-    return {};
+    return self;
 }
 
-fn Self? Box.checked_add(&self, int delta)
+fn Box*? Box.checked_add(&self, int delta)
 {
     if (delta < 0)
     {
@@ -36,8 +36,12 @@ fn Self? Box.checked_add(&self, int delta)
     }
 
     self.value += delta;
-    return {};
+    return self;
 }
+
+Box other_box @local = { 88 };
+
+fn Box* Box.other(&self) => &other_box;
 
 struct Other @local luau::@Type("test.Other")
 {
@@ -49,6 +53,8 @@ struct WrapContext @local
     int bias;
 }
 
+MethodOnly other_method_only @local = { 99 };
+
 struct MethodOnly @local luau::@Type("test.MethodOnly")
 {
     int value;
@@ -56,11 +62,14 @@ struct MethodOnly @local luau::@Type("test.MethodOnly")
 
 fn int MethodOnly.get(&self) luau::@Method => self.value;
 
-fn Self MethodOnly.inc(&self, int n) luau::@MethodAs("inc")
+fn MethodOnly* MethodOnly.inc(&self, int n) luau::@MethodAs("inc")
 {
     self.value += n;
-    return {};
+    return self;
 }
+
+fn MethodOnly* MethodOnly.maybe_self(&self, bool keep) luau::@Method => keep ? self : null;
+fn MethodOnly* MethodOnly.other(&self) luau::@Method => &other_method_only;
 
 struct Counter @local luau::@Type("test.Counter")
 {
@@ -86,10 +95,10 @@ fn int Counter.get_biased(&self, Ctx{WrapContext} ctx) luau::@Get("biased")
     return self.value + ctx.ptr.bias;
 }
 
-fn Self Counter.bump(&self, int d) luau::@Method
+fn Counter* Counter.bump(&self, int d) luau::@Method
 {
     self.value += d;
-    return {};
+    return self;
 }
 
 fn int Counter.raw_sum(&self, Lua* lua) luau::@RawAs("sum_args")
@@ -193,11 +202,13 @@ fn void ProxyTarget.set_checked_pos(&self, Point p) luau::@Set("checked_pos")
     self.pos = p;
 }
 
-fn Self ProxyTarget.add_value(&self, int n) luau::@MethodAs("add")
+fn ProxyTarget* ProxyTarget.add_value(&self, int n) luau::@MethodAs("add")
 {
     self.value += n;
-    return {};
+    return self;
 }
+
+fn ProxyTarget* ProxyTarget.other(&self) luau::@Method => &proxy_pool[1 - proxy_active_slot];
 
 fn void ProxyTarget.move_to(&self, Point p) luau::@MethodAs("move_to")
 {
@@ -237,6 +248,7 @@ fn int test_userdata(Lua* lua) @local
         {
             { "add", luau::wrap(&Box.add) },
             { "checked_add", luau::wrap(&Box.checked_add) },
+            { "other", luau::wrap(&Box.other) },
         }
     );
     lua.set_field(-2, "__index");
@@ -269,6 +281,7 @@ fn int test_userdata(Lua* lua) @local
 }
 
 fn int answer() @local => 42;
+fn char echo_byte(char value) @local => value;
 fn String echo(String text) @local => text;
 fn void consume(bool value) @local {}
 fn double add(double x, int y) @local => x + y;
@@ -387,6 +400,7 @@ fn int install(Lua* lua) @local
         "Test",
         {
             { "answer", luau::wrap(&answer) },
+            { "echo_byte", luau::wrap(&echo_byte) },
             { "echo", luau::wrap(&echo) },
             { "consume", luau::wrap(&consume) },
             { "add", luau::wrap(&add) },
@@ -547,11 +561,23 @@ fn bool test_wrapped_calls(Lua* lua) @local
 {
     String source =
         "assert(Test.answer() == 42)\n"
+        "assert(Test.echo_byte(0) == 0)\n"
+        "assert(Test.echo_byte(255) == 255)\n"
         "assert(Test.add(40.5, 2) == 42.5)\n"
         "assert(Test.echo('a\\0b') == 'a\\0b')\n"
         "assert(select('#', Test.consume(true)) == 0)\n";
 
     if (catch lua.exec(source))
+    {
+        return false;
+    }
+
+    if (!expect_exec_error(lua, "Test.echo_byte(-1)", luau::RUNTIME_ERROR, 1, "0..255"))
+    {
+        return false;
+    }
+
+    if (!expect_exec_error(lua, "Test.echo_byte(256)", luau::RUNTIME_ERROR, 1, "0..255"))
     {
         return false;
     }
@@ -778,7 +804,18 @@ fn bool test_wrap_features(Lua* lua) @local
         return false;
     }
 
-    return expect_exec_error(lua, "Test.make_box(10):checked_add(-1)", luau::RUNTIME_ERROR, 1, "BAD_ACTION");
+    if (!expect_exec_error(lua, "Test.make_box(10):checked_add(-1)", luau::RUNTIME_ERROR, 1, "BAD_ACTION"))
+    {
+        return false;
+    }
+
+    return expect_exec_error(
+        lua,
+        "Test.make_box(10):other()",
+        luau::RUNTIME_ERROR,
+        1,
+        "cannot wrap returned pointer as userdata"
+    );
 }
 
 fn bool test_register_type(Lua* lua) @local
@@ -786,6 +823,10 @@ fn bool test_register_type(Lua* lua) @local
     String method_only_src =
         "local m = Test.make_method_only(10)\n"
         "assert(m:inc(3):get() == 13)\n"
+        "assert(m:maybe_self(true) == m)\n"
+        "assert(m:maybe_self(false) == nil)\n"
+        "local copy = m:other()\n"
+        "assert(copy ~= m and copy:get() == 99)\n"
         "assert(m.value == nil)\n"
         "assert(m.__index == nil)\n";
 
@@ -951,6 +992,17 @@ fn bool test_proxy_resolve(Lua* lua) @local
         luau::RUNTIME_ERROR,
         1,
         "read-only"
+    ))
+    {
+        return false;
+    }
+
+    if (!expect_exec_error(
+        lua,
+        "local r = Test.make_proxy(1, 2, 3); r:other()",
+        luau::RUNTIME_ERROR,
+        1,
+        "cannot wrap returned pointer as userdata"
     ))
     {
         return false;

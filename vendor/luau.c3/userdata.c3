@@ -247,13 +247,18 @@ macro CFunction wrap_resolved($Ref, $func)
         $endforeach
 
         var target = ref.resolve(lua);
+        var $TargetPtr = $Typefrom($Typeof(&$Ref.resolve)::returns);
         $if $Typefrom($Typeof($func)::params[0].type)::kind == POINTER:
             args.$eval($Typeof($func)::params[0].name) = target;
+            $if $Ret::typeid == $TargetPtr::typeid ||| ($Ret::kind == OPTIONAL &&& $Ret::inner == $TargetPtr::typeid):
+                return @push_return_self(lua, $Ret, $TargetPtr, target, $func(...args));
+            $else
+                return @push_return(lua, $Ret, $func(...args));
+            $endif
         $else
             args.$eval($Typeof($func)::params[0].name) = *target;
+            return @push_return(lua, $Ret, $func(...args));
         $endif
-
-        return @push_return(lua, $Ret, $func(...args));
     };
 }
 

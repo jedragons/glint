@@ -42,12 +42,6 @@ struct Ctx <Type> @tag("luau_ctx", true)
     Type* ptr;
 }
 
-<* Marker return type for fluent methods that return the original receiver at stack slot 1. *>
-struct Self
-{
-    char reserved;
-}
-
 fn int Lua.top(&self) @inline => raw::lua_gettop(self);
 fn void Lua.set_top(&self, int index) @inline => raw::lua_settop(self, index);
 fn int Lua.absolute(&self, int index) @inline => raw::lua_absindex(self, index);
@@ -68,6 +62,7 @@ macro void Lua.pack(&self, value)
     var $Type = $Typeof(value);
     $switch:
         $case $Type == bool: raw::lua_pushboolean(self, (int)value);
+        $case $Type == char: raw::lua_pushunsigned(self, (uint)value);
         $case $Type == int:  raw::lua_pushinteger(self, value);
         $case $Type == uint: raw::lua_pushunsigned(self, value);
         $case $Type == float:
@@ -112,6 +107,13 @@ macro Lua.unpack(&self, $Type, int index)
 {
     $switch:
         $case $Type == bool:    return raw::luaL_checkboolean(self, index) != 0;
+        $case $Type == char:
+            int n = self.check_int(index);
+            if (n < 0 || n > char::max)
+            {
+                self.arg_error(index, "expected byte in 0..255");
+            }
+            return (char)n;
         $case $Type == int:     return self.check_int(index);
         $case $Type == uint:    return raw::luaL_checkunsigned(self, index);
         $case $Type == float:   return self.check_float(index);
@@ -186,6 +188,9 @@ macro CFunction wrap($func)
         $else
             $Typefrom($Typeof($func)::param_struct) args;
             var $slot = 1;
+            var $has_self = false;
+            var $self_param = "";
+            var $self_type = void::typeid;
             $foreach $param : $Typeof($func)::params:
                 $switch:
                     $case $param.type == Lua*::typeid:
@@ -193,14 +198,57 @@ macro CFunction wrap($func)
                     $case $Typefrom($param.type)::kind == STRUCT &&& $Typefrom($param.type)::has_tag("luau_ctx"):
                         args.$eval($param.name).ptr = lua.capture();
                     $default:
+                        $if $slot == 1 &&& $Typefrom($param.type)::kind == POINTER:
+                            $has_self = true;
+                            $self_param = $param.name;
+                            $self_type = $param.type;
+                        $endif
                         args.$eval($param.name) = lua.unpack($Typefrom($param.type), $slot);
                         $slot = $slot + 1;
                 $endswitch
             $endforeach
 
-            return @push_return(lua, $Ret, $func(...args));
+            $if $has_self &&& ($Ret::typeid == $self_type ||| ($Ret::kind == OPTIONAL &&& $Ret::inner == $self_type)):
+                return @push_return_self(lua, $Ret, $Typefrom($self_type), args.$eval($self_param), $func(...args));
+            $else
+                return @push_return(lua, $Ret, $func(...args));
+            $endif
         $endif
     };
+}
+
+macro int @push_return_self(Lua* lua, $Ret, $SelfPtr, self_ptr, #call)
+{
+    var $Inner = $Typefrom($SelfPtr::inner);
+    $if $Ret::kind == OPTIONAL:
+        $Ret res = #call;
+        if (catch err = res)
+        {
+            lua.raisef("%.*s", (int)err.description.len, err.description.ptr);
+        }
+        $SelfPtr ptr = res;
+    $else
+        $SelfPtr ptr = #call;
+    $endif
+
+    if (ptr == self_ptr)
+    {
+        lua.set_top(1);
+        return 1;
+    }
+
+    if (ptr == null)
+    {
+        lua.push_nil();
+        return 1;
+    }
+
+    $if $Inner::kind == STRUCT &&& $Inner::has_tag("luau") &&& !$defined(($Inner*){}.luau_destroy):
+        lua.pack(*ptr);
+        return 1;
+    $else
+        lua.raise("cannot wrap returned pointer as userdata");
+    $endif
 }
 
 macro int @push_return(Lua* lua, $Ret, #call)
@@ -209,23 +257,12 @@ macro int @push_return(Lua* lua, $Ret, #call)
         $case $Ret == void:
             #call;
             return 0;
-        $case $Ret == Self:
-            #call;
-            lua.set_top(1);
-            return 1;
         $case $Ret::kind == OPTIONAL &&& $Ret::inner == void:
             if (catch err = #call)
             {
                 lua.raisef("%.*s", (int)err.description.len, err.description.ptr);
             }
             return 0;
-        $case $Ret::kind == OPTIONAL &&& $Ret::inner == Self:
-            if (catch err = #call)
-            {
-                lua.raisef("%.*s", (int)err.description.len, err.description.ptr);
-            }
-            lua.set_top(1);
-            return 1;
         $case $Ret::kind == OPTIONAL:
             $Ret res = #call;
             if (catch err = res)
