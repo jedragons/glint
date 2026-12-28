@@ -18,7 +18,9 @@ int main(int argc, char** argv) {
     }
 
     lua_State* lua = luaL_newstate();
-    if (lua == NULL) return 1;
+    if (lua == NULL) {
+        return 1;
+    }
     const int status = gtest_load_chunk(lua);
     lua_close(lua);
     return status;

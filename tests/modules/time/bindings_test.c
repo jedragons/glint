@@ -43,7 +43,7 @@ GUNIT_TEST(lua_timer_components,
 
     GUNIT_SECTION("ticks with host and explicit deltas", {
         const char* source =
-            "Timer.set(e, 2, TimerMode.repeating)\n"
+            "Timer.set(e, 2, 'repeating')\n"
             "assert(Timer.has(e))\n"
             "local timer = Timer.get(e)\n"
             "assert(timer:tick().elapsed == 0.5)\n"
@@ -56,7 +56,7 @@ GUNIT_TEST(lua_timer_components,
 
     GUNIT_SECTION("keeps elapsed time while paused", {
         const char* source =
-            "local timer = Timer.set(e, 2, TimerMode.repeating)\n"
+            "local timer = Timer.set(e, 2, 'repeating')\n"
             "timer:tick(0.5)\n"
             "timer:pause():tick(3)\n"
             "assert(timer.is_paused)\n"
@@ -66,19 +66,23 @@ GUNIT_TEST(lua_timer_components,
 
     GUNIT_SECTION("updates progress when its properties change", {
         const char* source =
-            "local timer = Timer.set(e, 2, TimerMode.repeating)\n"
+            "local timer = Timer.set(e, 2, 'repeating')\n"
             "timer:pause():unpause()\n"
             "timer.elapsed = 1\n"
             "timer.duration = 4\n"
-            "timer.mode = TimerMode.once\n"
+            "timer.mode = 'once'\n"
+            "assert(timer.mode == 'once')\n"
             "assert(timer.remaining == 3)\n"
-            "assert(timer.fraction == 0.25)\n";
+            "assert(timer.fraction == 0.25)\n"
+            "assert(not pcall(function() timer.mode = 'invalid' end))\n"
+            "assert(not pcall(function() Timer.new(1, 'invalid') end))\n"
+            "assert(TimerMode == nil)\n";
         gunit_assert("updates progress when its properties change", gtime__test_run(&context, source));
     })
 
     GUNIT_SECTION("invalidates references when removed", {
         const char* source =
-            "local timer = Timer.set(e, 2, TimerMode.once)\n"
+            "local timer = Timer.set(e, 2, 'once')\n"
             "Timer.remove(e)\n"
             "assert(not Timer.has(e))\n"
             "assert(not pcall(function() return timer.elapsed end))\n";
@@ -266,11 +270,11 @@ static bool gtime__test_create(gtime__TestContext* context, bool rebind) {
         const char* source =
             "old_timer = Timer\n"
             "old_stopwatch = Stopwatch\n"
-            "first_timer = Timer.set(e1, 10, TimerMode.once)\n"
+            "first_timer = Timer.set(e1, 10, 'once')\n"
             "timer_alias = Timer.get(e1)\n"
             "first_stopwatch = Stopwatch.set(e1)\n"
             "stopwatch_alias = Stopwatch.get(e1)\n"
-            "standalone_timer = Timer.new(10, TimerMode.once)\n"
+            "standalone_timer = Timer.new(10, 'once')\n"
             "standalone_stopwatch = Stopwatch.new()\n";
         if (!gtime__test_run(context, source)) {
             return false;

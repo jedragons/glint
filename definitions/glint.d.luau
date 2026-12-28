@@ -66,11 +66,11 @@ declare Stopwatch: {
     remove: (entity: Entity) -> (),
 }
 
-declare TimerMode: { once: number, repeating: number }
+export type TimerMode = "once" | "repeating"
 
 declare extern type Timer with
     duration: number
-    mode: number
+    mode: TimerMode
     elapsed: number
     read times_finished_this_tick: number
     read is_finished: boolean
@@ -87,9 +87,9 @@ declare extern type Timer with
 end
 
 declare Timer: {
-    new: (duration: number, mode: number) -> Timer,
+    new: (duration: number, mode: TimerMode) -> Timer,
     set: ((entity: Entity, timer: Timer) -> Timer)
-        & ((entity: Entity, duration: number, mode: number) -> Timer),
+        & ((entity: Entity, duration: number, mode: TimerMode) -> Timer),
     get: (entity: Entity) -> Timer,
     has: (entity: Entity) -> boolean,
     remove: (entity: Entity) -> (),
