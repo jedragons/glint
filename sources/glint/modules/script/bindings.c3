@@ -306,9 +306,7 @@ fn int destroy_protected(Lua* lua) @local
 <* Resolve on each access so existing handles follow a replacement behavior. *>
 fn void push_data(Lua* lua, Entity entity) @local
 {
-    Component id       = entity.world.find_component(BEHAVIOR_TYPE);
-    Behavior* behavior = id ? entity.get(id) : null;
-    if (behavior)
+    if (try behavior = entity.@get(Behavior))
     {
         if (behavior.lua != lua.main_thread())
         {

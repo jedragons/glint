@@ -25,6 +25,8 @@ set(GLINT_TEST_GAME_SYMBOLS glint__RaylibState glint__WindowContext glint__test_
 add_executable(glint_suites_test
     ${GLINT_C3_SOURCES}
     core/test_allocator.c3
+    ecs/typed_test.c3
+    meta/validation_test.c3
     modules/script/luau_raw_test.c3
     modules/script/luau_test.c3
     engine.c

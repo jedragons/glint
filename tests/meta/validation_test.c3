@@ -1,0 +1,145 @@
+module glint::tests::meta_validation;
+import glint::meta;
+
+fn TypeDesc* example_desc() @export("gtest_meta_example") => meta::describe(Example);
+fn TypeDesc* counter_desc() @export("gtest_meta_counter") => meta::describe(Counter);
+fn TypeDesc* texture_desc() @export("gtest_meta_texture") => meta::describe(Texture);
+
+// The test runner compiles these assertions even when no VM is available.
+fn void check_declarations()
+{
+    meta::validate(Example);
+    meta::validate(Texture);
+    $assert meta::validation_error(int) != "";
+    $assert meta::validation_error(Missing) != "";
+    $assert meta::validation_error(Conflict) != "";
+    $assert meta::validation_error(Unnamed) != "";
+    $assert meta::validation_error(Truncated) != "";
+    $assert meta::validation_error(EmptyField) != "";
+    $assert meta::validation_error(Hidden) != "";
+    $assert meta::validation_error(Nested) == "Nested.value: Unsafe.data: unsupported field type void*; use @Ignore to hide it";
+    $assert meta::validation_error(Duplicate) == "Duplicate.other: duplicate public name 'count' already used by count";
+}
+
+fn void check_methods()
+{
+    meta::validate(Counter);
+    var $count = 0;
+    $foreach $name : Counter::methods:
+        var $method = meta::reflect_method(Counter, $name);
+        $if meta::method_kind($method) != meta::MethodKind.HIDDEN:
+            $count++;
+        $endif
+    $endforeach
+    $assert $count == 5;
+    var $add = meta::reflect_method(Counter, "increment");
+    $assert meta::method_kind($add) == meta::MethodKind.METHOD;
+    $assert meta::method_name($add) == "add";
+    $assert $Typefrom($add.type)::params[1].type == int::typeid;
+    $assert $Typefrom($add.type)::returns == Counter*::typeid;
+    $assert meta::method_name(meta::reflect_method(Counter, "reset")) == "reset";
+    $assert meta::method_kind(meta::reflect_method(Counter, "read")) == meta::MethodKind.GETTER;
+    $assert meta::method_kind(meta::reflect_method(Counter, "write")) == meta::MethodKind.SETTER;
+    $assert meta::method_name(meta::reflect_method(Counter, "read")) == "total";
+    $assert meta::validation_error(Overlap) != "";
+    $assert meta::validation_error(Alias) != "";
+    $assert meta::validation_error(Mismatch) != "";
+    $assert meta::validation_error(BadGetter) != "";
+    $assert meta::validation_error(BadSetter) != "";
+    $assert meta::validation_error(BadArgument) != "";
+    $assert meta::validation_error(UnsafeArgument) != "";
+    $assert meta::validation_error(BadReturn) != "";
+    $assert meta::validation_error(BadTags) != "";
+}
+
+struct Point meta::@Value("Point")
+{
+    float x, y;
+}
+
+fn Point Point.plus(self, Point other) meta::@Method => { self.x + other.x, self.y + other.y };
+
+enum Mode { ONCE, REPEATING }
+
+struct Example meta::@Component("Example")
+{
+    Point position;
+    Mode mode;
+    uint count meta::@ReadOnly meta::@Name("total");
+    void* total meta::@Ignore;
+}
+
+struct Texture meta::@Resource("Texture")
+{
+    int width;
+    bool ready;
+}
+
+fn void Texture.configure(&self, int width, bool ready) meta::@Method
+{
+    self.width = width;
+    self.ready = ready;
+}
+
+// A deliberately broken fluent method: never expose its return as a new handle.
+fn Texture* Texture.wrong_self(&self, int) meta::@Method => null;
+
+struct Missing { int x; }
+struct Conflict meta::@Value("A") meta::@Resource("B") { int x; }
+struct Unnamed meta::@Component("") { int x; }
+struct Truncated meta::@Component("Health\0Extra") { int x; }
+struct EmptyField meta::@Value("EmptyField") { int x meta::@Name(""); }
+struct Hidden meta::@Value("Hidden") { int x meta::@Ignore meta::@ReadOnly; }
+struct Unsafe meta::@Value("Unsafe") { void* data; }
+struct Nested meta::@Component("Nested") { Unsafe value; }
+
+struct Duplicate meta::@Component("Duplicate")
+{
+    int count;
+    int other meta::@Name("count");
+}
+
+struct Counter meta::@Component("Counter")
+{
+    int total meta::@Ignore;
+}
+
+fn int Counter.read(self) meta::@Get("total") => self.total;
+fn void Counter.write(&self, int n) meta::@Set("total") { self.total = n; }
+fn bool Counter.empty(self) meta::@Get("is_empty") => !self.total;
+fn Counter* Counter.increment(&self, int n) meta::@Method meta::@Name("add")
+{
+    self.total += n;
+    return self;
+}
+fn void Counter.reset(&self) meta::@Method { self.total = 0; }
+fn void Counter.internal(&self, void* data) {}
+
+struct Overlap meta::@Value("Overlap") { int total; }
+fn int Overlap.read(self) meta::@Get("total") => self.total;
+
+struct Alias meta::@Value("Alias") { int value; }
+fn int Alias.read(self) meta::@Get("total") => self.value;
+fn void Alias.reset(&self) meta::@Method meta::@Name("total") { self.value = 0; }
+
+struct Mismatch meta::@Value("Mismatch") { int value; }
+fn void Mismatch.write(&self, float n) meta::@Set("total") { self.value = (int)n; }
+fn int Mismatch.read(self) meta::@Get("total") => self.value;
+
+struct BadGetter meta::@Value("BadGetter") { int value; }
+fn int BadGetter.read(self, int n) meta::@Get("total") => self.value + n;
+
+struct BadSetter meta::@Value("BadSetter") { int value; }
+fn void BadSetter.write(self, int n) meta::@Set("total") { self.value = n; }
+
+struct BadArgument meta::@Value("BadArgument") { int value; }
+fn void BadArgument.write(&self, void* data) meta::@Method {}
+
+struct UnsafeArgument meta::@Value("UnsafeArgument") { int value; }
+fn void UnsafeArgument.write(&self, Unsafe data) meta::@Method {}
+
+struct BadReturn meta::@Value("BadReturn") { int value; }
+fn int* BadReturn.read(&self) meta::@Method => &self.value;
+
+struct BadTags meta::@Value("BadTags") { int value; }
+fn int BadTags.read(self) meta::@Get("total") meta::@Method => self.value;

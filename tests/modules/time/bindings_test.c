@@ -1,9 +1,11 @@
 #include <glint/core/alloc.h>
 #include <glint/ecs/ecs.h>
+#include <glint/meta/meta.h>
 #include <glint/modules/script/bindings.h>
 #include <glint/modules/script/script.h>
 #include <glint/modules/time/bindings.h>
 #include <glint/modules/time/module.h>
+#include <glint/modules/time/time.h>
 #include <glint/modules/types/bindings.h>
 #include <glint/unit/unit.h>
 
@@ -185,6 +187,44 @@ GUNIT_TEST(lua_rebound_time_bindings,
     })
 )
 
+GUNIT_TEST(invoke_timer_attachment,
+    gtime__TestContext context = {0};
+    gunit_defer(gtime__test_free, &context);
+    gunit_assert("bind time API", gtime__test_create(&context, false));
+    gunit_assert("attach timer from Luau", gtime__test_run(&context, "Timer.set(e, 10, 'once')"));
+
+    gecs_Component id = gecs_Component_find(context.first, "gtime_Timer");
+    gecs_ComponentRef ref = gecs_Component_ref(context.e1, id);
+    const gmeta_TypeDesc* timer = gecs_Component_meta(context.first, id);
+    const gmeta_Method* set = gmeta_TypeDesc_method(timer, "elapsed", GMETA_SETTER);
+    const gmeta_Method* get = gmeta_TypeDesc_method(timer, "elapsed", GMETA_GETTER);
+    const gmeta_Method* pause = gmeta_TypeDesc_method(timer, "pause", GMETA_METHOD);
+    gunit_assert("reflected timer operations", set && get && pause);
+    float elapsed = 3;
+    gmeta_CallSlot slot = {get->result, &elapsed, sizeof(elapsed)};
+    gunit_assert("set elapsed", gecs_ComponentRef_invoke(ref, set, &slot, 1, NULL) == GMETA_OK);
+    gunit_assert("pause timer", gecs_ComponentRef_invoke(ref, pause, NULL, 0, NULL) == GMETA_OK);
+    const char* source =
+        "local t = Timer.get(e)\n"
+        "assert(t.is_paused and t.elapsed == 3)\n"
+        "t.elapsed = 4\n";
+    gunit_assert("observe native calls in Luau", gtime__test_run(&context, source));
+    gunit_assert("get elapsed", gecs_ComponentRef_invoke(ref, get, NULL, 0, &slot) == GMETA_OK && elapsed == 4);
+
+    gecs_Component other = gecs_Component_find(context.first, "gtime_Stopwatch");
+    const gmeta_Method* wrong = gmeta_TypeDesc_method(gecs_Component_meta(context.first, other), "pause", GMETA_METHOD);
+    gunit_assert("stopwatch method", wrong != NULL);
+    gunit_assert("different owner", gecs_ComponentRef_invoke(ref, wrong, NULL, 0, NULL) == GMETA_INVALID_RECEIVER);
+    gunit_assert("missing method", gecs_ComponentRef_invoke(ref, NULL, NULL, 0, NULL) == GMETA_INVALID_METHOD);
+    gunit_assert("replace attachment", gtime__test_run(&context, "Timer.remove(e); Timer.set(e, 10, 'once')"));
+    gunit_assert("reject old reference", gecs_ComponentRef_invoke(ref, pause, NULL, 0, NULL) == GMETA_STALE_RECEIVER);
+    gunit_assert("replacement untouched", gtime__test_run(&context, "assert(not Timer.get(e).is_paused)"));
+    ref = gecs_Component_ref(context.e1, id);
+    gunit_assert("fresh reference", gecs_ComponentRef_invoke(ref, pause, NULL, 0, NULL) == GMETA_OK);
+    gecs_Entity_destroy(context.e1);
+    gunit_assert("dead entity", gecs_ComponentRef_invoke(ref, get, NULL, 0, &slot) == GMETA_STALE_RECEIVER);
+)
+
 GUNIT_TEST(lua_rebind_does_not_alias_unrelated_components,
     gtime__TestContext context = {0};
     gunit_defer(gtime__test_free, &context);
@@ -193,10 +233,22 @@ GUNIT_TEST(lua_rebind_does_not_alias_unrelated_components,
     gecs_Component first_timer = gecs_Component_find(context.first, "gtime_Timer");
     gecs_Component second_timer = gecs_Component_find(context.second, "gtime_Timer");
     gunit_assert("worlds use different timer IDs", first_timer != second_timer);
+    const gmeta_TypeDesc* timer = gecs_Component_meta(context.first, first_timer);
+    gunit_assert("worlds share timer metadata", timer && timer == gecs_Component_meta(context.second, second_timer));
+    const gmeta_Field* finished = gmeta_TypeDesc_field(timer, "is_finished");
+    gunit_assert("read-only timer field", finished && finished->readonly);
+    gunit_assert("offset agrees with C", finished->offset == offsetof(gtime_Timer, is_finished));
+    gunit_assert("private stopwatch", gmeta_TypeDesc_field(timer, "stopwatch") == NULL);
+    gunit_assert("elapsed getter", gmeta_TypeDesc_method(timer, "elapsed", GMETA_GETTER) != NULL);
+    gunit_assert("elapsed setter", gmeta_TypeDesc_method(timer, "elapsed", GMETA_SETTER) != NULL);
+    const gmeta_Method* reset = gmeta_TypeDesc_method(timer, "reset", GMETA_METHOD);
+    gunit_assert("fluent timer method", reset && reset->returns_self && reset->result == timer);
 
     gecs_Component first_stopwatch = gecs_Component_find(context.first, "gtime_Stopwatch");
     gecs_Component second_stopwatch = gecs_Component_find(context.second, "gtime_Stopwatch");
     gunit_assert("worlds use different stopwatch IDs", first_stopwatch != second_stopwatch);
+    const gmeta_TypeDesc* stopwatch = gecs_Component_meta(context.first, first_stopwatch);
+    gunit_assert("stopwatch method", stopwatch && gmeta_TypeDesc_method(stopwatch, "is_paused", GMETA_METHOD));
 
     const char* source =
         "first_timer:tick()\n"

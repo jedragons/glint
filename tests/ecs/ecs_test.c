@@ -1,11 +1,19 @@
 #include "../core/test_allocator.h"
 
 #include <glint/ecs/ecs.h>
+#include <glint/meta/meta.h>
 #include <glint/unit/unit.h>
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+extern gecs_Component gtest_meta_register_health(gecs_World* world);
+extern bool gtest_ecs_damage_player(gecs_Entity player);
+extern bool gtest_ecs_typed_access(gecs_World* world);
+extern bool gtest_ecs_typed_refs(gecs_World* world);
+extern bool gtest_ecs_typed_identity(gecs_World* world);
+extern bool gtest_ecs_typed_assignment(gecs_World* world);
 
 typedef struct {
     int32_t x;
@@ -144,6 +152,213 @@ GUNIT_TEST(component_registration_is_consistent,
         "find registered component",
         gecs_Component_find(context.world, "gecs__TestPosition") == context.position
     );
+    const gecs_ComponentDesc desc = gecs_Component_desc(context.world, context.position);
+    gunit_assert(
+        "native size and alignment",
+        desc.size == sizeof(gecs__TestPosition) && desc.alignment == _Alignof(gecs__TestPosition)
+    );
+    gunit_assert("native component has no destructor", desc.destroy == NULL);
+    gunit_assert("unknown component has no descriptor", gecs_Component_desc(context.world, UINT32_MAX).name == NULL);
+)
+
+GUNIT_TEST(reflected_components_share_the_native_registry,
+    gecs__TestContext context = {0};
+    gunit_defer(gecs__test_context_free, &context);
+    gunit_assert("create test world", gecs__test_context_create(&context));
+    const gecs_Component type = gtest_meta_register_health(context.world);
+    gunit_assert("C3 registered the public name", type != 0 && gecs_Component_find(context.world, "Health") == type);
+    gunit_assert("native name stays private", gecs_Component_find(context.world, "NativeHealth") == 0);
+    const gmeta_TypeDesc* metadata = gecs_Component_meta(context.world, type);
+    gunit_assert("public descriptor", metadata && strcmp(metadata->name, "Health") == 0);
+    gunit_assert("unknown component", gecs_Component_meta(context.world, UINT32_MAX) == NULL);
+    const gmeta_Field* maximum = gmeta_TypeDesc_field(metadata, "maximum");
+    gunit_assert("second field", maximum && maximum->offset == sizeof(int32_t));
+    const gecs_ComponentDesc desc = {"Health", 2 * sizeof(int32_t), _Alignof(int32_t), NULL};
+    gunit_assert("C sees the same layout and ID", gecs_Component_register_desc(context.world, desc) == type);
+    gunit_assert("C registration preserves metadata", gecs_Component_meta(context.world, type) == metadata);
+    gecs_World_freeze(context.world);
+    gunit_assert("repeat after freeze", gtest_meta_register_health(context.world) == type);
+    gunit_assert("stable metadata", gecs_Component_meta(context.world, type) == metadata);
+)
+
+GUNIT_TEST(typed_component_operations,
+    gecs__TestContext context = {0};
+    GUNIT_SETUP({
+        gunit_defer(gecs__test_context_free, &context);
+        gunit_assert("create test world", gecs__test_context_create(&context));
+    })
+
+    GUNIT_SECTION("typed edits reach the original C row", {
+        const gecs_ComponentDesc desc = {"Health", 2 * sizeof(int32_t), _Alignof(int32_t), NULL};
+        const gecs_Component type = gecs_Component_register_desc(context.world, desc);
+        const gecs_Entity player = gecs_spawn(context.world);
+        int32_t initial[] = {100, 100};
+        int32_t* health = gecs_Component_set(player, type, initial);
+        gunit_assert("C created the component", health != NULL);
+        gunit_assert("C3 can edit a C registration directly", gtest_ecs_damage_player(player));
+        gunit_assert("C observes the edit", health[0] == 90 && health[1] == 100);
+        gunit_assert("typed access leaves registration alone", gecs_Component_meta(context.world, type) == NULL);
+        gunit_assert("C3 registration returns the same ID", gtest_meta_register_health(context.world) == type);
+        gunit_assert("metadata is now available", gecs_Component_meta(context.world, type) != NULL);
+    })
+
+    GUNIT_SECTION("freeze prevents adding metadata to a C registration", {
+        const gecs_ComponentDesc desc = {"Health", 2 * sizeof(int32_t), _Alignof(int32_t), NULL};
+        const gecs_Component type = gecs_Component_register_desc(context.world, desc);
+        gunit_assert("layout registered", type != 0);
+        gecs_World_freeze(context.world);
+        gunit_assert("registration cannot attach metadata", gtest_meta_register_health(context.world) == 0);
+        gunit_assert("layout remains unreflected", gecs_Component_meta(context.world, type) == NULL);
+    })
+
+    GUNIT_SECTION("incompatible layout cannot be bound", {
+        const gecs_ComponentDesc desc = {"Health", 2 * sizeof(int32_t), 8, NULL};
+        const gecs_Component type = gecs_Component_register_desc(context.world, desc);
+        const gecs_Entity player = gecs_spawn(context.world);
+        gunit_assert("created incompatible row", gecs_Component_set(player, type, NULL) != NULL);
+        gunit_assert("C3 refuses typed access", !gtest_ecs_damage_player(player));
+        gunit_assert("C3 rejects the layout", gtest_meta_register_health(context.world) == 0);
+        gunit_assert("no metadata published", gecs_Component_meta(context.world, type) == NULL);
+    })
+
+    GUNIT_SECTION("size alone cannot establish alignment", {
+        const gecs_Component type = gecs_Component_register(context.world, "Health", 2 * sizeof(int32_t), NULL);
+        const gecs_Entity player = gecs_spawn(context.world);
+        gunit_assert("created size-only row", gecs_Component_set(player, type, NULL) != NULL);
+        gunit_assert("C3 requires a layout", !gtest_ecs_damage_player(player));
+        gunit_assert("typed registration supplies the alignment", gtest_meta_register_health(context.world) == type);
+        gunit_assert("C3 can now edit the row", gtest_ecs_damage_player(player));
+    })
+
+    GUNIT_SECTION("native and reflected access", {
+        gunit_assert("typed operations respect freeze", gtest_ecs_typed_access(context.world));
+    })
+
+    GUNIT_SECTION("attachment lifetime", {
+        gunit_assert("references follow moves and reject stale handles", gtest_ecs_typed_refs(context.world));
+    })
+
+    GUNIT_SECTION("component identity", {
+        gunit_assert("equal layouts do not alias", gtest_ecs_typed_identity(context.world));
+    })
+
+    GUNIT_SECTION("ownership", {
+        gunit_assert("self-assignment skips destruction", gtest_ecs_typed_assignment(context.world));
+    })
+)
+
+GUNIT_TEST(component_descriptors_validate_layout_and_identity,
+    gecs__TestContext context = {0};
+    char name[] = "RuntimeType";
+    gecs_ComponentDesc desc = {name, 8, 4, gecs__test_clear_bytes};
+
+    GUNIT_SETUP({
+        gunit_defer(gecs__test_context_free, &context);
+        gunit_assert("create test world", gecs__test_context_create(&context));
+    })
+
+    GUNIT_SECTION("the world owns the name and preserves the descriptor across registry growth", {
+        const gecs_Component type = gecs_Component_register_desc(context.world, desc);
+        gunit_assert("registered descriptor", type != 0);
+        const gecs_ComponentDesc snapshot = gecs_Component_desc(context.world, type);
+        name[0] = 'X';
+        for (int i = 0; i < 16; i++) {
+            char extra[32];
+            snprintf(extra, sizeof(extra), "extra%d", i);
+            gunit_assert("grow registry", gecs_Component_register(context.world, extra, 1, NULL) != 0);
+        }
+        gunit_assert("copied name survives", snapshot.name != NULL && strcmp(snapshot.name, "RuntimeType") == 0);
+        gunit_assert("layout survives", snapshot.size == 8 && snapshot.alignment == 4);
+        gunit_assert("destructor survives", snapshot.destroy == desc.destroy);
+        gecs_World_freeze(context.world);
+        gunit_assert(
+            "frozen world resolves identical descriptor",
+            gecs_Component_register_desc(context.world, snapshot) == type
+        );
+        gunit_assert("frozen world rejects new descriptor", gecs_Component_register_desc(context.world, desc) == 0);
+    })
+
+    GUNIT_SECTION("invalid layouts never publish a type", {
+        desc.alignment = 0;
+        gunit_assert("missing alignment", gecs_Component_register_desc(context.world, desc) == 0);
+        desc.size = 9;
+        desc.alignment = 3;
+        gunit_assert("non-power-of-two alignment", gecs_Component_register_desc(context.world, desc) == 0);
+        desc.alignment = 4;
+        gunit_assert("misaligned stride", gecs_Component_register_desc(context.world, desc) == 0);
+        desc.size = 0;
+        gunit_assert("empty value", gecs_Component_register_desc(context.world, desc) == 0);
+        gunit_assert("no registration", gecs_Component_find(context.world, name) == 0);
+        desc.size = 8;
+        desc.name = NULL;
+        gunit_assert("missing name", gecs_Component_register_desc(context.world, desc) == 0);
+    })
+
+    GUNIT_SECTION("size-only callers can supply an ordinary alignment later", {
+        const gecs_Component type = gecs_Component_register(context.world, name, desc.size, desc.destroy);
+        gunit_assert(
+            "size-only alignment is unspecified",
+            type != 0 && gecs_Component_desc(context.world, type).alignment == 0
+        );
+        gunit_assert("add alignment", gecs_Component_register_desc(context.world, desc) == type);
+        desc.alignment = 8;
+        gunit_assert("reject conflicting alignment", gecs_Component_register_desc(context.world, desc) == 0);
+        desc.alignment = 4;
+        desc.destroy = NULL;
+        gunit_assert("reject conflicting destructor", gecs_Component_register_desc(context.world, desc) == 0);
+        gunit_assert("unchanged alignment", gecs_Component_desc(context.world, type).alignment == 4);
+    })
+
+    GUNIT_SECTION("a size-only pool cannot promise stronger alignment for existing rows", {
+        const gecs_Component type = gecs_Component_register(context.world, name, 64, NULL);
+        const gecs_Entity entity = gecs_spawn(context.world);
+        gunit_assert("create row", gecs_Component_set(entity, type, NULL) != NULL);
+        const gecs_ComponentDesc aligned = {name, 64, 64, NULL};
+        gunit_assert("reject stronger alignment", gecs_Component_register_desc(context.world, aligned) == 0);
+        gecs_World_freeze(context.world);
+        const gecs_ComponentDesc ordinary = {name, 64, 4, NULL};
+        gunit_assert("freeze prevents layout changes", gecs_Component_register_desc(context.world, ordinary) == 0);
+        gunit_assert("layout stays unspecified", gecs_Component_desc(context.world, type).alignment == 0);
+    })
+)
+
+GUNIT_TEST(overaligned_components_survive_pool_growth,
+    gecs__TestContext context = {0};
+    gunit_defer(gecs__test_context_free, &context);
+    gunit_assert("create test world", gecs__test_context_create(&context));
+    const gecs_ComponentDesc desc = {"Aligned", 64, 64, NULL};
+    const gecs_Component type = gecs_Component_register_desc(context.world, desc);
+    gunit_assert("register aligned component", type != 0);
+    gecs_ComponentRef first = {0};
+    for (size_t i = 0; i < GECS_TEST_ENTITY_CAPACITY; i++) {
+        context.entities[i] = gecs_spawn(context.world);
+        gunit_assert("spawn entity", context.entities[i].id != 0);
+        if (i == 8) {
+            // The first dense growth allocates rows, then the aligned data buffer.
+            const size_t live = context.allocator.live;
+            context.allocator.fail_at = context.allocator.calls + 2;
+            gunit_assert("aligned allocation fails", gecs_Component_set(context.entities[i], type, NULL) == NULL);
+            gunit_assert("temporary rows released", context.allocator.live == live);
+            gunit_assert("failed growth preserves count", gecs_Component_count(context.world, type) == i);
+            const uint8_t* stored = gecs_ComponentRef_resolve(first);
+            gunit_assert("failed growth preserves reference", stored != NULL && *stored == 1);
+        }
+        uint8_t* data = gecs_Component_set(context.entities[i], type, NULL);
+        gunit_assert("new row is aligned", data != NULL && (uintptr_t)data % desc.alignment == 0);
+        *data = (uint8_t)(i + 1);
+        if (i == 0) {
+            first = gecs_Component_ref(context.entities[i], type);
+        }
+    }
+    for (size_t i = 0; i < GECS_TEST_ENTITY_CAPACITY; i++) {
+        const uint8_t* data = gecs_Component_get(context.entities[i], type);
+        gunit_assert("relocated row is aligned", data != NULL && (uintptr_t)data % desc.alignment == 0);
+        gunit_assert("relocated row keeps value", *data == i + 1);
+    }
+    gunit_assert(
+        "reference follows growth",
+        gecs_ComponentRef_resolve(first) == gecs_Component_get(context.entities[0], type)
+    );
 )
 
 GUNIT_TEST(runtime_registration_copies_names_and_zeroes_missing_values,
@@ -167,6 +382,62 @@ GUNIT_TEST(runtime_registration_copies_names_and_zeroes_missing_values,
     component = gecs_Component_set(entity, context.position, NULL);
     gunit_assert("replacement resets the value", component != NULL && *component == 0);
     gunit_assert("replacement keeps one row", gecs_Component_count(context.world, context.position) == 1);
+)
+
+GUNIT_TEST(component_references_follow_one_attachment,
+    gecs__TestContext context = {0};
+    gecs_Entity entity = {0};
+    gecs_ComponentRef ref = {0};
+
+    GUNIT_SETUP({
+        gunit_defer(gecs__test_context_free, &context);
+        gunit_assert("create test world", gecs__test_context_create(&context));
+        gunit_assert("create position fixtures", gecs__test_positions_create(&context, 2));
+        entity = context.entities[0];
+        ref = gecs_Component_ref(entity, context.position);
+        gunit_assert("attached component is live", gecs_ComponentRef_alive(ref));
+    })
+
+    GUNIT_SECTION("replacement updates the value visible through the original reference", {
+        const gecs__TestPosition value = {.x = 42, .y = 7};
+        void* stored = gecs_Component_set(entity, context.position, &value);
+        gunit_assert("replace position", stored != NULL);
+        gecs__TestPosition* position = gecs_ComponentRef_resolve(ref);
+        gunit_assert("reference borrows the replacement", position == stored && position->x == 42);
+        position->y = 9;
+        const gecs__TestPosition* current = gecs_Component_get(entity, context.position);
+        gunit_assert("writes reach the component", current != NULL && current->y == 9);
+    })
+
+    GUNIT_SECTION("swap removal moves the survivor and invalidates only the removed attachment", {
+        const gecs_Entity other = context.entities[1];
+        const gecs_ComponentRef survivor = gecs_Component_ref(other, context.position);
+        gunit_assert("remove the first row", gecs_Component_remove(entity, context.position));
+        gunit_assert("removed reference is stale", !gecs_ComponentRef_alive(ref));
+        const gecs__TestPosition* moved = gecs_ComponentRef_resolve(survivor);
+        gunit_assert("surviving reference follows the moved value", moved != NULL && moved->x == 4);
+        gunit_assert("survivor retains its owner", moved == gecs_Component_get(other, context.position));
+    })
+
+    GUNIT_SECTION("reattaching in the same row cannot revive a reference", {
+        const gecs_Entity last = context.entities[1];
+        const gecs_ComponentRef old = gecs_Component_ref(last, context.position);
+        gunit_assert("remove last position", gecs_Component_remove(last, context.position));
+        const gecs_ComponentRef absent = gecs_Component_ref(last, context.position);
+        void* fresh = gecs_Component_set(last, context.position, NULL);
+        gunit_assert("attach a new position", fresh != NULL);
+        gunit_assert("original attachment stays stale", gecs_ComponentRef_resolve(old) == NULL);
+        gunit_assert("missing attachment stays stale", !gecs_ComponentRef_alive(absent));
+        const gecs_ComponentRef current = gecs_Component_ref(last, context.position);
+        gunit_assert("new reference resolves", gecs_ComponentRef_resolve(current) == fresh);
+    })
+
+    GUNIT_SECTION("empty references and unknown types are invalid", {
+        const gecs_ComponentRef empty = {0};
+        gunit_assert("empty reference is invalid", gecs_ComponentRef_resolve(empty) == NULL);
+        const gecs_ComponentRef unknown = gecs_Component_ref(entity, UINT32_MAX);
+        gunit_assert("unknown component has no reference", !gecs_ComponentRef_alive(unknown));
+    })
 )
 
 GUNIT_TEST(component_removal_preserves_remaining_entities,
@@ -216,12 +487,15 @@ GUNIT_TEST(component_replacement_destroys_previous_value,
     gunit_assert("register owned value fixtures", gecs__test_owned_create(&context));
     gecs_Entity entity = gecs_spawn(context.world);
     gunit_assert("store original owned component", gecs__test_put_owned(&context, entity, false, 1));
+    const gecs_ComponentRef ref = gecs_Component_ref(entity, context.owned);
 
     gunit_assert("replace owned component", gecs__test_put_owned(&context, entity, false, 2));
     gunit_assert("replacement destroys old value", gecs__test_destroyed == 1);
+    gunit_assert("replacement preserves attachment", gecs_ComponentRef_alive(ref));
 
     gecs_Entity_destroy(entity);
     gunit_assert("entity destruction frees owned value", gecs__test_destroyed == 2);
+    gunit_assert("entity destruction invalidates reference", gecs_ComponentRef_resolve(ref) == NULL);
 )
 
 GUNIT_TEST(recycled_entities_reject_stale_component_writes,
@@ -230,6 +504,7 @@ GUNIT_TEST(recycled_entities_reject_stale_component_writes,
     gunit_assert("create test world", gecs__test_context_create(&context));
     gunit_assert("create position fixtures", gecs__test_positions_create(&context, 1));
     gecs_Entity stale = context.entities[0];
+    const gecs_ComponentRef ref = gecs_Component_ref(stale, context.position);
     gecs_Entity_destroy(stale);
     gecs_Entity replacement = gecs_spawn(context.world);
     gecs__TestPosition position = {3, 4};
@@ -240,6 +515,10 @@ GUNIT_TEST(recycled_entities_reject_stale_component_writes,
         gecs_Component_set(stale, context.position, &position) == NULL
     );
     gunit_assert("replacement entity alive", gecs_Entity_alive(replacement));
+    gunit_assert("attach to replacement", gecs_Component_set(replacement, context.position, &position) != NULL);
+    gunit_assert("slot reuse does not revive reference", !gecs_ComponentRef_alive(ref));
+    const gecs_ComponentRef missing = gecs_Component_ref(stale, context.position);
+    gunit_assert("stale entity cannot acquire reference", !gecs_ComponentRef_alive(missing));
 )
 
 GUNIT_TEST(context_replacement_and_removal_destroy_values,
@@ -275,8 +554,11 @@ GUNIT_TEST(world_clear_destroys_values_and_invalidates_handles,
     gunit_defer(gecs__test_context_free, &context);
     gunit_assert("create test world", gecs__test_context_create(&context));
     gunit_assert("create clear fixtures", gecs__test_clear_create(&context));
+    const gecs_ComponentRef ref = gecs_Component_ref(context.entities[0], context.position);
+    gunit_assert("position is live before clear", gecs_ComponentRef_alive(ref));
     gecs_World_clear(context.world);
     gunit_assert("all values destroyed", gecs__test_clear_destroyed == 3);
+    gunit_assert("clear invalidates component reference", gecs_ComponentRef_resolve(ref) == NULL);
     gunit_assert(
         "old handles invalid",
         !gecs_Entity_alive(context.entities[0]) && !gecs_Entity_alive(context.entities[1])
@@ -488,10 +770,12 @@ GUNIT_TEST(component_replacement_with_failing_allocator_preserves_value,
     gunit_assert("create byte component fixtures", gecs__test_bytes_create(&context));
     const gecs__TestBytes first = {{0, 1, 2, 3, 4, 5, 6, 7}};
     const gecs__TestBytes second = {{8, 9, 10, 11, 12, 13, 14, 15}};
+    const gecs_ComponentRef ref = gecs_Component_ref(context.entities[0], context.bytes);
     context.allocator.fail_all = true;
     void* replaced = gecs_Component_set(context.entities[0], context.bytes, &second);
     const gecs__TestBytes* expected = replaced != NULL ? &second : &first;
     const gecs__TestBytes* stored = gecs_Component_get(context.entities[0], context.bytes);
+    gunit_assert("replacement attempt preserves reference", gecs_ComponentRef_resolve(ref) == stored);
     gunit_assert(
         "replacement retains old value on failure or new value on success",
         stored != NULL && memcmp(stored, expected, sizeof(*expected)) == 0
@@ -528,6 +812,7 @@ GUNIT_TEST(component_insertions_preserve_aliased_values_with_failing_allocator,
     gunit_assert("create test world", gecs__test_context_create(&context));
     gunit_assert("create byte component fixtures", gecs__test_bytes_create(&context));
     const size_t count = sizeof(context.entities) / sizeof(context.entities[0]);
+    const gecs_ComponentRef ref = gecs_Component_ref(context.entities[0], context.bytes);
     for (size_t i = 2; i < count; i++) {
         context.allocator.fail_all = false;
         context.entities[i] = gecs_spawn(context.world);
@@ -545,6 +830,7 @@ GUNIT_TEST(component_insertions_preserve_aliased_values_with_failing_allocator,
             );
             source = gecs_Component_get(context.entities[0], context.bytes);
             gunit_assert("failed insertion leaves the source component present", source != NULL);
+            gunit_assert("failed growth preserves reference", gecs_ComponentRef_resolve(ref) == source);
             gunit_assert("failed insertion preserves source bytes", memcmp(source, &expected, sizeof(expected)) == 0);
             context.allocator.fail_all = false;
             inserted = gecs_Component_set(context.entities[i], context.bytes, source);
@@ -557,6 +843,8 @@ GUNIT_TEST(component_insertions_preserve_aliased_values_with_failing_allocator,
         );
         gunit_assert("target entity has the inserted component", stored != NULL);
         gunit_assert("inserted component matches the source bytes", memcmp(stored, &expected, sizeof(expected)) == 0);
+        source = gecs_Component_get(context.entities[0], context.bytes);
+        gunit_assert("reference survives pool growth", source != NULL && gecs_ComponentRef_resolve(ref) == source);
     }
 )
 

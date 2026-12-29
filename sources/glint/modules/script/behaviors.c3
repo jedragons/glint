@@ -1,14 +1,12 @@
 module glint::modules::script;
-import glint::core, glint::ecs, glint::modules::assets, glint::platform::log, glint::vfs, luau, libc;
-
-const ZString BEHAVIOR_TYPE @private = "gscript_behavior_Behavior";
+import glint::core, glint::ecs, glint::meta, glint::modules::assets, glint::platform::log, glint::vfs, luau, libc;
 
 <* Manager-owned ECS component. The registry reference pins this entity's table until removal. *>
-struct Behavior
+struct Behavior meta::@Component("gscript_behavior_Behavior")
 {
-    ScriptAsset* asset;
-    Lua* lua;
-    RegistryKey state_ref;
+    ScriptAsset* asset meta::@Ignore;
+    Lua* lua meta::@Ignore;
+    RegistryKey state_ref meta::@Ignore;
 }
 
 struct ScriptAsset
@@ -74,7 +72,7 @@ fn Behaviors* new_behavior(Runtime* rt, World* world, Vfs* vfs, Cache* cache) @e
         core::free(allocator, b);
         return null;
     }
-    b.component = world.register_component(BEHAVIOR_TYPE, Behavior::size, &release_state);
+    b.component = world.@register_component(Behavior, &release_state);
     if (!b.component || !assets::register(allocator, cache, "lua", ScriptAsset::size, &asset_load, &asset_reload, &asset_unload, b))
     {
         world.unobserve_destroy(&on_native_destroy, b);

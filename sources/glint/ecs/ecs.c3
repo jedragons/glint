@@ -1,4 +1,5 @@
 module glint::ecs;
+import glint::meta;
 import std::collections::list;
 import std::core::mem, std::core::mem::alloc;
 
@@ -17,6 +18,15 @@ typedef Component = uint;
  Release resources owned by one value before replacement or removal. The ECS owns the storage at value.
 *>
 alias DestroyFn = fn void(void* value);
+
+<* The size includes any tail padding needed to align consecutive values. *>
+struct ComponentDesc
+{
+    ZString name;
+    usz size;
+    usz alignment;
+    DestroyFn destroy;
+}
 
 <*
  Called while the entity and its components are still accessible, before component destructors run.
@@ -54,6 +64,16 @@ struct Entity
 {
     World* world;
     Id id;
+}
+
+<*
+ A reference to one component attachment. The world must outlive every use of the reference.
+*>
+struct ComponentRef
+{
+    Entity entity;
+    Component component;
+    ulong instance;
 }
 
 <*
@@ -242,8 +262,8 @@ fn void World.free(World* self) @export("gecs_World_free")
     {
         alloc::free(allocator, pool.name);
         alloc::free(allocator, pool.sparse.ptr);
-        alloc::free(allocator, pool.entities.ptr);
-        alloc::free(allocator, pool.data.ptr);
+        alloc::free(allocator, pool.rows.ptr);
+        pool.free_data(allocator);
     }
     foreach (&context : self.contexts)
     {
@@ -305,21 +325,33 @@ struct Slot @private
 
 <*
  Stores one registered component type. Each live dense row pairs an entity ID with size bytes of data.
- For a live row i, sparse[entities[i].index()] equals i + 1. Zero marks an absent component.
+ For a live row i, sparse[rows[i].entity.index()] equals i + 1. Zero marks an absent component.
 *>
 struct Pool @private
 {
     ZString name;
     sz size;
+    sz alignment;
     DestroyFn destroy;
+    TypeDesc* metadata;
 
     // Slot to dense index plus one. Zero means absent.
     uint[] sparse;
     // These slices span capacity. Only the first count rows are live.
-    Id[] entities;
+    Row[] rows;
     char[] data;
 
     sz count;
+    ulong last_instance;
+}
+
+<*
+ Both IDs move with the value during swap removal. Replacement keeps the same instance.
+*>
+struct Row @private
+{
+    Id entity;
+    ulong instance;
 }
 
 <*
@@ -446,11 +478,41 @@ fn Component World.find_component(&self, ZString name) @export("gecs_Component_f
  @param destroy : "Optional callback that releases resources held by each stored value."
  @return "The component ID, or zero if registration fails. Existing types still resolve after freezing."
  @require self != null : "A world is required to register a component."
- @require name != null : "Pass a null-terminated component name."
 *>
 fn Component World.register_component(&self, ZString name, usz size, DestroyFn destroy) @export("gecs_Component_register")
 {
     return register_type{Pool}(&self.pools, self.frozen, name, size, destroy);
+}
+
+<*
+ Register a runtime layout. Every row must satisfy the alignment, including after pool growth.
+ Return zero for invalid layouts and incompatible re-registrations.
+*>
+fn Component World.register_component_desc(&self, ComponentDesc desc) @export("gecs_Component_register_desc")
+{
+    if (!desc.alignment || !mem::is_valid_alignment(desc.alignment) || desc.size % desc.alignment)
+    {
+        return (Component)0;
+    }
+    return register_type{Pool}(&self.pools, self.frozen, desc.name, desc.size, desc.destroy, (sz)desc.alignment);
+}
+
+<*
+ Copy the layout so that later registrations can move the pool array.
+ The name belongs to the world. Size-only registration leaves alignment unspecified (zero).
+*>
+fn ComponentDesc World.component_desc(&self, Component component) @export("gecs_Component_desc")
+{
+    Pool* pool = self.pool(component);
+    if (!pool) return {};
+    return { pool.name, (usz)pool.size, (usz)pool.alignment, pool.destroy };
+}
+
+<* The type belongs to its defining module, independent of pool and row relocation. *>
+fn TypeDesc* World.component_meta(&self, Component component) @export("gecs_Component_meta")
+{
+    Pool* pool = self.pool(component);
+    return pool ? pool.metadata : null;
 }
 
 <*
@@ -459,11 +521,44 @@ fn Component World.register_component(&self, ZString name, usz size, DestroyFn d
 *>
 fn void* Entity.get(self, Component component) @export("gecs_Component_get")
 {
-    if (!self.alive()) return null;
-    Pool* pool = self.world.pool(component);
-    if (!pool) return null;
-    uint pos = pool.position(self.id.index());
-    return pos ? pool.at((sz)pos - 1) : null;
+    sz row;
+    Pool* pool = lookup_component(self, component, &row);
+    return pool ? pool.at(row) : null;
+}
+
+<*
+ Capture the current attachment without retaining its address. Return a zero reference if absent.
+*>
+fn ComponentRef Entity.ref(self, Component component) @export("gecs_Component_ref")
+{
+    sz row;
+    Pool* pool = lookup_component(self, component, &row);
+    if (!pool) return {};
+    return { self, component, pool.rows[row].instance };
+}
+
+<*
+ Borrow the current value as with Entity.get. Removing and reattaching a component
+ leaves old references stale even when the entity and dense index are unchanged.
+*>
+fn void* ComponentRef.resolve(self) @export("gecs_ComponentRef_resolve")
+{
+    sz row;
+    Pool* pool = lookup_attachment(self, &row);
+    return pool ? pool.at(row) : null;
+}
+
+fn bool ComponentRef.alive(self) @export("gecs_ComponentRef_alive") => self.resolve() != null;
+
+<* Resolve once, using the pool's actual descriptor and storage for the receiver. *>
+fn CallStatus ComponentRef.invoke(self, Method* method, CallSlot* args, usz count, CallSlot* result)
+    @export("gecs_ComponentRef_invoke")
+{
+    sz row;
+    Pool* pool = lookup_attachment(self, &row);
+    if (!pool) return STALE_RECEIVER;
+    if (!method || !method.invoke) return INVALID_METHOD;
+    return method.invoke({ pool.metadata, pool.at(row), (usz)pool.size }, args, count, result);
 }
 
 <*
@@ -507,6 +602,8 @@ fn bool Entity.remove(self, Component component) @export("gecs_Component_remove"
 
     sz row = (sz)pos - 1;
     sz last = --pool.count;
+    // Invalidate references before calling user code.
+    pool.sparse[index] = 0;
     if (pool.destroy)
     {
         pool.destroy(pool.at(row));
@@ -516,11 +613,10 @@ fn bool Entity.remove(self, Component component) @export("gecs_Component_remove"
     if (row != last)
     {
         mem::copy(pool.at(row), pool.at(last), pool.size);
-        Id moved = pool.entities[last];
-        pool.entities[row] = moved;
-        pool.sparse[moved.index()] = pos;
+        Row moved = pool.rows[last];
+        pool.rows[row] = moved;
+        pool.sparse[moved.entity.index()] = pos;
     }
-    pool.sparse[index] = 0;
     return true;
 }
 
@@ -545,7 +641,7 @@ fn Entity World.component_entity(&self, Component component, usz row) @export("g
 {
     Pool* pool = self.pool(component);
     if (!pool || row >= (usz)pool.count) return {};
-    return { self, pool.entities[row] };
+    return { self, pool.rows[row].entity };
 }
 
 <*
@@ -669,17 +765,29 @@ fn Component find_type(List{Entry}* entries, ZString name) <Entry> @private
 
  @require entries != null : "Pass the destination registry."
  @require entries.allocator != null : "Initialize the registry with the world's allocator."
- @require name != null : "A type registration needs a name."
  @ensure (uint)return <= (usz)entries.len() : "A registered ID must have a registry entry."
 *>
-fn Component register_type(List{Entry}* entries, bool frozen, ZString name, usz size, DestroyFn destroy) <Entry> @private
+fn Component register_type(List{Entry}* entries, bool frozen, ZString name, usz size,
+                           DestroyFn destroy, sz alignment = 0, TypeDesc* metadata = null) <Entry> @private
 {
     if (!name || !name[0] || !size || size > (usz)sz::max) return (Component)0;
     Component id = find_type{Entry}(entries, name);
     if (id)
     {
         Entry* entry = &(*entries)[(sz)id - 1];
-        return entry.size == (sz)size && entry.destroy == destroy ? id : (Component)0;
+        if (entry.size != (sz)size || entry.destroy != destroy) return (Component)0;
+        $if Entry == Pool:
+            // A layout-only registration can acquire metadata once, before freeze.
+            if (metadata && entry.metadata != metadata && (entry.metadata || frozen)) return (Component)0;
+            if (alignment && entry.alignment != alignment)
+            {
+                // A size-only registration already has ordinary allocator alignment.
+                if (frozen || entry.alignment || alignment > mem::DEFAULT_MEM_ALIGNMENT) return (Component)0;
+                entry.alignment = alignment;
+            }
+            if (!entry.metadata && metadata) entry.metadata = metadata;
+        $endif
+        return id;
     }
     if (frozen || (usz)entries.len() >= uint::max) return (Component)0;
 
@@ -687,12 +795,36 @@ fn Component register_type(List{Entry}* entries, bool frozen, ZString name, usz 
     char* copy = alloc::malloc_try(entries.allocator, bytes) ?? null;
     if (!copy) return (Component)0;
     mem::copy(copy, name, bytes);
-    if (!try_push{Entry}(entries, { .name = (ZString)copy, .size = (sz)size, .destroy = destroy }))
+    Entry entry = { .name = (ZString)copy, .size = (sz)size, .destroy = destroy };
+    $if Entry == Pool:
+        entry.alignment = alignment;
+        entry.metadata = metadata;
+    $endif
+    if (!try_push{Entry}(entries, entry))
     {
         alloc::free(entries.allocator, copy);
         return (Component)0;
     }
     return (Component)entries.len();
+}
+
+fn Pool* lookup_attachment(ComponentRef ref, sz* row) @private
+{
+    Pool* pool = lookup_component(ref.entity, ref.component, row);
+    if (!pool || pool.rows[*row].instance != ref.instance) return null;
+    return pool;
+}
+
+<* Find a live component in one sparse lookup. The dense row is valid only on success. *>
+fn Pool* lookup_component(Entity entity, Component component, sz* row) @private
+{
+    if (!entity.alive()) return null;
+    Pool* pool = entity.world.pool(component);
+    if (!pool) return null;
+    uint pos = pool.position(entity.id.index());
+    if (!pos) return null;
+    *row = (sz)pos - 1;
+    return pool;
 }
 
 <*
@@ -721,7 +853,7 @@ fn Context* World.context(&self, Component id)
  Look up a slot's dense row plus one. Slots outside the sparse array have no component.
 
  @require self != null : "A pool is required for sparse lookup."
- @ensure return <= (usz)self.entities.len : "A sparse entry points beyond dense storage."
+ @ensure return <= (usz)self.rows.len : "A sparse entry points beyond dense storage."
 *>
 fn uint Pool.position(&self, uint index)
 {
@@ -733,8 +865,8 @@ fn uint Pool.position(&self, uint index)
 
  @require self != null : "A pool is required to address a row."
  @require self.size > 0 : "A component must occupy at least one byte."
- @require row >= 0 && row < self.entities.len : "The dense row is outside the allocated capacity."
- @require self.data.len / self.size == self.entities.len : "The value and entity buffers must have matching capacities."
+ @require row >= 0 && row < self.rows.len : "The dense row is outside the allocated capacity."
+ @require self.data.len / self.size == self.rows.len : "The value and row buffers must have matching capacities."
 *>
 fn char* Pool.at(&self, sz row) => &self.data[row * self.size];
 
@@ -818,7 +950,7 @@ fn void* Pool.replace(&self, Allocator allocator, sz row, void* value)
  @require self != null : "A pool is required to insert a value."
  @require allocator != null : "Use the pool's backing allocator for dense storage."
  @require self.size > 0 : "A component must occupy at least one byte."
- @require self.count >= 0 && self.count <= self.entities.len : "The live row count exceeds dense storage."
+ @require self.count >= 0 && self.count <= self.rows.len : "The live row count exceeds dense storage."
  @require id.index() != 0 && id.generation() != 0 : "A component needs a valid entity ID."
  @require id.index() < (usz)self.sparse.len : "Reserve the sparse slot before appending."
  @require self.sparse[id.index()] == 0 : "Replace the existing component instead of appending a duplicate."
@@ -827,39 +959,48 @@ fn void* Pool.replace(&self, Allocator allocator, sz row, void* value)
 fn void* Pool.append(&self, Allocator allocator, Id id, void* value)
 {
     sz row = self.count;
-    if ((usz)row >= uint::max) return null;
-    if (row == self.entities.len)
+    // Never wrap and reuse an instance held by an old reference.
+    if ((usz)row >= uint::max || self.last_instance == ulong::max) return null;
+    if (row == self.rows.len)
     {
-        if (row > sz::max / Id::size / 2) return null;
+        if (row > sz::max / Row::size / 2) return null;
         sz capacity = row ? row * 2 : 8;
         if (capacity > sz::max / self.size) return null;
 
-        Id* entities = alloc::malloc_try(allocator, capacity * Id::size) ?? null;
-        if (!entities) return null;
-        char* data = alloc::malloc_try(allocator, capacity * self.size) ?? null;
+        Row* rows = alloc::malloc_try(allocator, capacity * Row::size) ?? null;
+        if (!rows) return null;
+        sz alignment = self.alignment > mem::DEFAULT_MEM_ALIGNMENT ? self.alignment : 0;
+        char* data = allocator.acquire(capacity * self.size, NO_ZERO, alignment) ?? null;
         if (!data)
         {
-            alloc::free(allocator, entities);
+            alloc::free(allocator, rows);
             return null;
         }
         if (row)
         {
-            mem::copy(entities, self.entities.ptr, row * Id::size);
+            mem::copy(rows, self.rows.ptr, row * Row::size);
             mem::copy(data, self.data.ptr, row * self.size);
         }
 
         // The input may point inside the old buffer. Keep it alive until copied.
         copy_value(data + row * self.size, value, self.size);
-        alloc::free(allocator, self.entities.ptr);
-        alloc::free(allocator, self.data.ptr);
-        self.entities = entities[:capacity];
+        alloc::free(allocator, self.rows.ptr);
+        self.free_data(allocator);
+        self.rows = rows[:capacity];
         self.data = data[:capacity * self.size];
     }
     else
     {
         copy_value(self.at(row), value, self.size);
     }
-    self.entities[row] = id;
+    self.last_instance++;
+    self.rows[row] = { id, self.last_instance };
     self.sparse[id.index()] = (uint)++self.count;
     return self.at(row);
+}
+
+<* Windows requires the release operation to match the allocation's alignment mode. *>
+fn void Pool.free_data(&self, Allocator allocator)
+{
+    if (self.data.ptr) allocator.release(self.data.ptr, self.alignment > mem::DEFAULT_MEM_ALIGNMENT);
 }

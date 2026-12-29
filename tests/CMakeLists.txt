@@ -8,6 +8,7 @@ add_test(NAME glint_luau_exports
 glint_unit_runner_test(unit_runner unit/runner_test.c unit/fatal_test.c unit/check_runner.cmake)
 
 glint_add_test(ecs ecs/ecs_test.c)
+glint_add_test(meta meta/descriptors_test.c)
 # Balance the smaller example batch with parser and asset-cache cases.
 glint_add_test(json json/json_test.c GROUP examples)
 glint_add_test(math math/math_test.c)

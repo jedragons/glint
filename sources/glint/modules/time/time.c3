@@ -1,15 +1,18 @@
 module glint::modules::time;
-import luau;
+import glint::meta, luau;
+
+// Keep the existing Luau adapter and reflected fields on the same public name.
+attrmacro @ReadOnlyField(name) @local = meta::@ReadOnly, meta::@Name(name), luau::@ReadOnlyAs(name);
 
 struct FrameTime
 {
     float delta;
 }
 
-struct Stopwatch
+struct Stopwatch meta::@Component("gtime_Stopwatch")
 {
     float elapsed luau::@Field;
-    bool paused;
+    bool paused meta::@Ignore;
 }
 
 enum Mode : int
@@ -18,13 +21,13 @@ enum Mode : int
     REPEATING,
 }
 
-struct Timer
+struct Timer meta::@Component("gtime_Timer")
 {
-    Stopwatch stopwatch;
+    Stopwatch stopwatch meta::@Ignore;
     float duration luau::@Field;
-    uint times_finished luau::@ReadOnlyAs("times_finished_this_tick");
+    uint times_finished @ReadOnlyField("times_finished_this_tick");
     Mode mode luau::@Field;
-    bool finished luau::@ReadOnlyAs("is_finished");
+    bool finished @ReadOnlyField("is_finished");
 }
 
 extern fn Stopwatch new_stopwatch() @cname("gtime_Stopwatch_new");
