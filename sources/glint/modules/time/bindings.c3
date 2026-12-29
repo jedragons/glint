@@ -23,19 +23,17 @@ struct Bindings @local
     Component timer, stopwatch;
 }
 
-<* Each handle remembers its own clock and component ID across rebinding. *>
+<* Each handle remembers its clock and original attachment across rebinding. *>
 struct TimerRef @local luau::@Type("glint.Timer")
 {
-    Entity entity;
-    Component component;
+    ComponentRef attachment;
     Clock clock;
     Timer value;
 }
 
 struct StopwatchRef @local luau::@Type("glint.Stopwatch")
 {
-    Entity entity;
-    Component component;
+    ComponentRef attachment;
     Clock clock;
     Stopwatch value;
 }
@@ -104,11 +102,11 @@ fn float Clock.delta(self) => self.frame_time ? self.frame_time(self.user) : 0;
 
 fn Timer* TimerRef.resolve(&self, Lua* lua)
 {
-    if (!self.entity.world)
+    if (!self.attachment.instance)
     {
         return &self.value;
     }
-    Timer* timer = self.entity.get(self.component);
+    Timer* timer = self.attachment.resolve();
     if (!timer)
     {
         lua.raise("Timer component no longer exists");
@@ -118,11 +116,11 @@ fn Timer* TimerRef.resolve(&self, Lua* lua)
 
 fn Stopwatch* StopwatchRef.resolve(&self, Lua* lua)
 {
-    if (!self.entity.world)
+    if (!self.attachment.instance)
     {
         return &self.value;
     }
-    Stopwatch* stopwatch = self.entity.get(self.component);
+    Stopwatch* stopwatch = self.attachment.resolve();
     if (!stopwatch)
     {
         lua.raise("Stopwatch component no longer exists");
@@ -181,21 +179,23 @@ fn StopwatchRef stopwatch_new(Ctx{Bindings} ctx) @local
 fn TimerRef timer_get(Lua* lua, Ctx{Bindings} ctx) @local
 {
     Entity entity = script::check_live_entity(lua, ctx.ptr.world);
-    if (!entity.get(ctx.ptr.timer))
+    ComponentRef attachment = entity.ref(ctx.ptr.timer);
+    if (!attachment.instance)
     {
         lua.raise("Timer component does not exist");
     }
-    return { .entity = entity, .component = ctx.ptr.timer, .clock = ctx.ptr.clock };
+    return { .attachment = attachment, .clock = ctx.ptr.clock };
 }
 
 fn StopwatchRef stopwatch_get(Lua* lua, Ctx{Bindings} ctx) @local
 {
     Entity entity = script::check_live_entity(lua, ctx.ptr.world);
-    if (!entity.get(ctx.ptr.stopwatch))
+    ComponentRef attachment = entity.ref(ctx.ptr.stopwatch);
+    if (!attachment.instance)
     {
         lua.raise("Stopwatch component does not exist");
     }
-    return { .entity = entity, .component = ctx.ptr.stopwatch, .clock = ctx.ptr.clock };
+    return { .attachment = attachment, .clock = ctx.ptr.clock };
 }
 
 fn bool timer_has(Lua* lua, Ctx{Bindings} ctx) @local
@@ -229,7 +229,7 @@ fn int timer_set(Lua* lua) @local
     {
         lua.raise("could not allocate Timer component");
     }
-    *ref = { .entity = entity, .component = ctx.timer, .clock = ctx.clock };
+    *ref = { .attachment = entity.ref(ctx.timer), .clock = ctx.clock };
     return 1;
 }
 
@@ -243,6 +243,6 @@ fn int stopwatch_set(Lua* lua) @local
     {
         lua.raise("could not allocate Stopwatch component");
     }
-    *ref = { .entity = entity, .component = ctx.stopwatch, .clock = ctx.clock };
+    *ref = { .attachment = entity.ref(ctx.stopwatch), .clock = ctx.clock };
     return 1;
 }

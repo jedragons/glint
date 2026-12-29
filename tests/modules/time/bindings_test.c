@@ -87,6 +87,9 @@ GUNIT_TEST(lua_timer_components,
             "local timer = Timer.set(e, 2, 'once')\n"
             "Timer.remove(e)\n"
             "assert(not Timer.has(e))\n"
+            "Timer.set(e, 4, 'once')\n"
+            "assert(not pcall(function() timer:pause() end))\n"
+            "assert(not Timer.get(e).is_paused)\n"
             "assert(not pcall(function() return timer.elapsed end))\n";
         gunit_assert("invalidates references when removed", gtime__test_run(&context, source));
     })
@@ -126,6 +129,9 @@ GUNIT_TEST(lua_stopwatch_components,
             "local stopwatch = Stopwatch.set(e)\n"
             "Stopwatch.remove(e)\n"
             "assert(not Stopwatch.has(e))\n"
+            "Stopwatch.set(e)\n"
+            "assert(not pcall(function() stopwatch.elapsed = 1 end))\n"
+            "assert(Stopwatch.get(e).elapsed == 0)\n"
             "assert(not pcall(function() return stopwatch.elapsed end))\n";
         gunit_assert("invalidates references when removed", gtime__test_run(&context, source));
     })
@@ -185,6 +191,33 @@ GUNIT_TEST(lua_rebound_time_bindings,
             "assert(stopwatch_alias.elapsed == 3)\n";
         gunit_assert("retained handles still mutate their original components", gtime__test_run(&context, source));
     })
+)
+
+GUNIT_TEST(reflected_and_clock_bound_timers_share_attachments,
+    gtime__TestContext context = {0};
+    gunit_defer(gtime__test_free, &context);
+    gunit_assert("bind time API", gtime__test_create(&context, false));
+    gunit_assert("bind component lookup", gscript_bindings_bind_world(context.script, context.first));
+    const char* source =
+        "local T = Component.find('gtime_Timer')\n"
+        "local clock = Timer.set(e, 4, 'once')\n"
+        "local t = T.get(e)\n"
+        "assert(t.duration == 4 and t.mode == 'once')\n"
+        "t.elapsed = 1\n"
+        "t.mode = 'repeating'\n"
+        "assert(clock.elapsed == 1 and clock.mode == 'repeating')\n"
+        "assert(t:pause() == t and clock.is_paused)\n"
+        "clock:unpause():tick(1)\n"
+        "assert(t.remaining == 2 and not t.is_paused)\n"
+        "T.remove(e)\n"
+        "Timer.set(e, 10, 'once')\n"
+        "assert(not pcall(function() clock:reset() end))\n"
+        "local current = T.get(e)\n"
+        "Timer.remove(e)\n"
+        "T.set(e, {duration = 5, mode = 'once'})\n"
+        "assert(not pcall(function() current.duration = 0 end))\n"
+        "assert(Timer.get(e).duration == 5)\n";
+    gunit_assert("share state and reject stale handles in both directions", gtime__test_run(&context, source));
 )
 
 GUNIT_TEST(invoke_timer_attachment,

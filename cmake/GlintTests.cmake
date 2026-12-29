@@ -27,6 +27,7 @@ add_executable(glint_suites_test
     core/test_allocator.c3
     ecs/typed_test.c3
     meta/validation_test.c3
+    modules/script/components_test.c3
     modules/script/luau_raw_test.c3
     modules/script/luau_test.c3
     engine.c
