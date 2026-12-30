@@ -323,6 +323,37 @@ GUNIT_TEST(require_resolves_from_the_caller,
     gunit_assert("new export", gscript_behavior__test_run(&context, "assert(a.value == 42)"));
 )
 
+GUNIT_TEST(require_aliases_share_cache_and_reload,
+    gscript_behavior__TestContext context = {0};
+    gunit_defer(gscript_behavior__test_free, &context);
+    gunit_assert("create manager", gscript_behavior__test_create(&context, false));
+    gunit_assert("mount nested caller", gvfs_mount(context.alloc, context.vfs, "/actors", "."));
+    gunit_assert("mount engine scripts", gvfs_mount(context.alloc, context.vfs, "/glint", "."));
+    gunit_assert("write game settings", gscript_behavior__test_file(&context, 0, "glint-settings.luau",
+        "return { step = 2 }"));
+    gunit_assert("write engine helper", gscript_behavior__test_file(&context, 1, "glint-helper.luau",
+        "local settings = require('@game/glint-settings')\n"
+        "return { step = settings.step * 3 }"));
+    gunit_assert("write nested behavior", gscript_behavior__test_file(&context, 2, "glint-actor.luau",
+        "local helper = require('@glint/glint-helper')\n"
+        "assert(helper == require('../glint/glint-helper'))\n"
+        "assert(helper == require('@GAME/glint/glint-helper.luau'))\n"
+        "assert(require('@game/glint-settings') == require('../glint-settings'))\n"
+        "return { update = function(e) e.step = helper.step end }"));
+    gunit_assert("attach nested behavior", gscript_behavior__test_attach(&context, "/actors/glint-actor.luau", "a"));
+    gunit_assert("first tick", gscript_behavior_update(context.alloc, context.behaviors));
+    gunit_assert("both aliases resolve independently of the caller",
+        gscript_behavior__test_run(&context, "assert(a.step == 6)"));
+    gunit_assert("edit game settings", gscript_behavior__test_write_file(context.files[0], "return { step = 11 }"));
+    gunit_assert("reload via both aliases", gscript_behavior_update(context.alloc, context.behaviors));
+    gunit_assert("refresh captured exports", gscript_behavior__test_run(&context, "assert(a.step == 33)"));
+    gunit_assert("reject malformed aliases and traversal", gscript_behavior__test_run(&context,
+        "for _, name in {'@game', '@glint/', '@games/glint-settings', '@game/../glint-settings',\n"
+        "    '@glint/../glint-settings', '@glint/sub/../../glint-settings'} do\n"
+        "    assert(not pcall(require, name), name)\n"
+        "end"));
+)
+
 GUNIT_TEST(require_in_update_recovers_after_a_failed_first_load,
     gscript_behavior__TestContext context = {0};
     gunit_defer(gscript_behavior__test_free, &context);

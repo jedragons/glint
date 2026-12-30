@@ -38,14 +38,24 @@ Use `require` in a behavior or another module. For example, the timer imports
 [a function](examples/basic/tickMessage.luau) that formats its log message:
 
 ```luau
-local tickMessage = require("./tickMessage")
+local tickMessage = require("@game/tickMessage")
 ```
 
-Paths resolve inside the virtual filesystem relative to the calling file.
-Use `./` or `../`. Glint tries `.luau`, `.lua`, `/init.luau`, then `/init.lua`.
-Inside an `init` file, `./` addresses siblings of the package and `@self/`
-addresses its children. Each module returns a non-nil value, cached by virtual
-path. Behavior scripts must return tables.
+Two built-in **require aliases** work from any script:
+
+- `@game/` starts at the virtual filesystem root (`/`), normally `asset_root`.
+- `@glint/` starts at `/glint/`. Put shared Luau modules in `glint/` under the
+  asset root or mount a separate directory at `/glint`.
+
+For editor completion, mirror those paths in a [`.luaurc`](examples/basic/.luaurc)
+at the asset root. If you use a separate mount, point the `glint` alias at its
+directory. Glint resolves the aliases at runtime without reading `.luaurc`.
+
+Relative imports (`./` and `../`) start at the calling file. Inside an `init`
+file, `./` addresses siblings of the package and `@self/` addresses its children.
+Glint tries `.luau`, `.lua`, `/init.luau`, then `/init.lua`. Each module returns
+a non-nil value, cached by virtual path across relative and aliased imports.
+Behavior scripts must return tables.
 
 Edit `tickMessage.luau` while the basic example runs. The next tick uses the
 new message without restarting the timer. Glint watches files backed by native

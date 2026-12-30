@@ -226,17 +226,35 @@ fn String caller_path(Lua* lua) @local
     return "/";
 }
 
-<* Match Luau's init.luau convention: ./ is a sibling, @self/ is a child. *>
+<* Expand aliases before normalization so all spellings share one cache entry and watcher. *>
 fn ScriptAsset* resolve_script(Behaviors* b, String from, String name) @local
 {
     String base = dirname(from);
-    if (name.starts_with("@self/"))
+    sz root = 0;
+    if (name.starts_with("@"))
     {
-        name = name.strip_prefix("@self/");
+        sz slash = name.index_of_char('/') ?? 0;
+        if (!slash || name.ends_with("/.") || name.ends_with("/..")) return null;
+        String prefix = name[:slash];
+        name = name[slash + 1..];
+        if (prefix.compare_to_ignore_case("@game") == 0)
+        {
+            base = "";
+        }
+        else if (prefix.compare_to_ignore_case("@glint") == 0)
+        {
+            base = "/glint";
+            root = base.len;
+        }
+        else if (prefix.compare_to_ignore_case("@self") != 0)
+        {
+            return null;
+        }
     }
     else
     {
         if (!name.starts_with("./") && !name.starts_with("../")) return null;
+        // In init.luau, ./ addresses package siblings and @self/ addresses children.
         if (from.ends_with("/init.luau") || from.ends_with("/init.lua")) base = dirname(base);
     }
     if (!name.len || name.ends_with("/") || name.contains_char('\\') || name.contains_char(':')) return null;
@@ -258,7 +276,7 @@ fn ScriptAsset* resolve_script(Behaviors* b, String from, String name) @local
         if (!part.len) return null;
         if (part == "..")
         {
-            if (!length) return null;
+            if (length <= root) return null;
             length = dirname((String)path[:length]).len;
             continue;
         }

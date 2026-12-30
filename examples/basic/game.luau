@@ -1,4 +1,4 @@
-local tickMessage = require("./tickMessage")
+local tickMessage = require("@game/tickMessage")
 
 local game: Behavior = {}
 

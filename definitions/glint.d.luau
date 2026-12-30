@@ -1,6 +1,7 @@
 -- Glint globals for luau-lsp. Load as a definition file, never as a runtime script.
 
--- Use Luau's built-in require("./module") typing for VFS scripts. Changes reload
+-- Map the require aliases "game" and "glint" to the asset root and its glint/
+-- directory in .luaurc for Luau's built-in module typing. Changes reload
 -- importers before update; keep persistent state on the entity across reloads.
 
 -- Handles to one live entity share script fields. Reusing its slot starts with fresh fields.
