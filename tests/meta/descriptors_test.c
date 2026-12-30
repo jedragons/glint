@@ -1,0 +1,173 @@
+#include <glint/meta/meta.h>
+#include <glint/unit/unit.h>
+
+#include <string.h>
+
+extern const gmeta_TypeDesc* gtest_meta_example(void);
+extern const gmeta_TypeDesc* gtest_meta_counter(void);
+extern const gmeta_TypeDesc* gtest_meta_texture(void);
+
+typedef struct gmeta__Example {
+    float position[2];
+    int32_t mode;
+    uint32_t count;
+    void* hidden;
+} gmeta__Example;
+
+typedef struct gmeta__Point {
+    float x;
+    float y;
+} gmeta__Point;
+
+typedef struct gmeta__Texture {
+    int32_t width;
+    bool ready;
+} gmeta__Texture;
+
+GUNIT_TEST(invoke_counter,
+    const gmeta_TypeDesc* type = gtest_meta_counter();
+    const gmeta_Method* get = gmeta_TypeDesc_method(type, "total", GMETA_GETTER);
+    const gmeta_Method* set = gmeta_TypeDesc_method(type, "total", GMETA_SETTER);
+    const gmeta_Method* add = gmeta_TypeDesc_method(type, "add", GMETA_METHOD);
+    const gmeta_Method* reset = gmeta_TypeDesc_method(type, "reset", GMETA_METHOD);
+    gunit_assert("counter methods", get && set && add && reset);
+
+    int32_t counter = 0;
+    int32_t input = 7;
+    int32_t output = -1;
+    gmeta_CallSlot receiver = {type, &counter, sizeof(counter)};
+    gmeta_CallSlot arg = {set->parameters[0].type, &input, sizeof(input)};
+    gmeta_CallSlot result = {get->result, &output, sizeof(output)};
+    gunit_assert("write property", set->invoke(receiver, &arg, 1, NULL) == GMETA_OK && counter == 7);
+    gunit_assert("fluent alias", add->invoke(receiver, &arg, 1, NULL) == GMETA_OK && counter == 14);
+    gunit_assert("read property", get->invoke(receiver, NULL, 0, &result) == GMETA_OK && output == 14);
+    gunit_assert("void method", reset->invoke(receiver, NULL, 0, NULL) == GMETA_OK && counter == 0);
+)
+
+GUNIT_TEST(invoke_by_value,
+    const gmeta_TypeDesc* type = gmeta_TypeDesc_field(gtest_meta_example(), "position")->type;
+    const gmeta_Method* plus = gmeta_TypeDesc_method(type, "plus", GMETA_METHOD);
+    gunit_assert("point addition", plus != NULL);
+    gmeta__Point a = {1, 2};
+    gmeta__Point b = {4, 8};
+    gmeta__Point sum = {0};
+    gmeta_CallSlot receiver = {type, &a, sizeof(a)};
+    gmeta_CallSlot arg = {type, &b, sizeof(b)};
+    gmeta_CallSlot result = {type, &sum, sizeof(sum)};
+    gunit_assert("return a struct", plus->invoke(receiver, &arg, 1, &result) == GMETA_OK);
+    gunit_assert("sum", sum.x == 5 && sum.y == 10);
+    gunit_assert("preserve inputs", a.x == 1 && a.y == 2 && b.x == 4 && b.y == 8);
+)
+
+GUNIT_TEST(invoke_multiple_arguments,
+    const gmeta_TypeDesc* type = gtest_meta_texture();
+    const gmeta_Method* configure = gmeta_TypeDesc_method(type, "configure", GMETA_METHOD);
+    const gmeta_Method* broken = gmeta_TypeDesc_method(type, "wrong_self", GMETA_METHOD);
+    gunit_assert("texture methods", configure && configure->parameter_count == 2 && broken);
+    gmeta__Texture texture = {0};
+    int32_t width = 64;
+    bool ready = true;
+    gmeta_CallSlot receiver = {type, &texture, sizeof(texture)};
+    gmeta_CallSlot args[] = {
+        {configure->parameters[0].type, &width, sizeof(width)},
+        {configure->parameters[1].type, &ready, sizeof(ready)},
+    };
+    gunit_assert("mixed types", configure->invoke(receiver, args, 2, NULL) == GMETA_OK);
+    gunit_assert("argument order", texture.width == 64 && texture.ready);
+    width = 128;
+    args[1].data = NULL;
+    gunit_assert("invalid second argument", configure->invoke(receiver, args, 2, NULL) == GMETA_INVALID_ARGUMENT);
+    gunit_assert("no partial mutation", texture.width == 64);
+    gunit_assert("unnamed parameter", broken->parameter_count == 1 && broken->parameters[0].name[0] == '\0');
+    gunit_assert("wrong fluent identity", broken->invoke(receiver, args, 1, NULL) == GMETA_INVALID_SELF);
+)
+
+GUNIT_TEST(reject_invalid_calls,
+    const gmeta_TypeDesc* type = gtest_meta_counter();
+    const gmeta_Method* get = gmeta_TypeDesc_method(type, "total", GMETA_GETTER);
+    const gmeta_Method* add = gmeta_TypeDesc_method(type, "add", GMETA_METHOD);
+    gunit_assert("counter methods", get && add);
+    int32_t counter = 5;
+    int32_t input = 3;
+    gmeta_CallSlot receiver = {type, &counter, sizeof(counter)};
+    gmeta_CallSlot arg = {get->result, &input, sizeof(input)};
+    gmeta_CallSlot small = {get->result, &input, 1};
+    _Alignas(int32_t) char bytes[sizeof(int32_t) + 1] = {0};
+    gmeta_CallSlot unaligned = {get->result, bytes + 1, sizeof(int32_t)};
+
+    gunit_assert("wrong receiver type", add->invoke(arg, &arg, 1, NULL) == GMETA_INVALID_RECEIVER);
+    gunit_assert("wrong arity", add->invoke(receiver, NULL, 0, NULL) == GMETA_INVALID_ARITY);
+    gunit_assert("missing argument array", add->invoke(receiver, NULL, 1, NULL) == GMETA_INVALID_ARGUMENT);
+    gunit_assert("same size, wrong type", add->invoke(receiver, &receiver, 1, NULL) == GMETA_INVALID_ARGUMENT);
+    gunit_assert("short input", add->invoke(receiver, &small, 1, NULL) == GMETA_INVALID_ARGUMENT);
+    gunit_assert("misaligned input", add->invoke(receiver, &unaligned, 1, NULL) == GMETA_INVALID_ARGUMENT);
+    gunit_assert("unexpected result", add->invoke(receiver, &arg, 1, &receiver) == GMETA_INVALID_RESULT);
+    gunit_assert("missing output", get->invoke(receiver, NULL, 0, NULL) == GMETA_INVALID_RESULT);
+    gunit_assert("short output", get->invoke(receiver, NULL, 0, &small) == GMETA_INVALID_RESULT);
+    gunit_assert("wrong output type", get->invoke(receiver, NULL, 0, &receiver) == GMETA_INVALID_RESULT);
+    gunit_assert("preserve storage on failure", counter == 5 && input == 3);
+)
+
+GUNIT_TEST(reflected_fields,
+    const gmeta_TypeDesc* type = gtest_meta_example();
+    gunit_assert("static descriptor", type != NULL && type == gtest_meta_example());
+    gunit_assert("public name", type->kind == GMETA_COMPONENT && strcmp(type->name, "Example") == 0);
+    gunit_assert("native size includes hidden data", type->size == sizeof(gmeta__Example));
+    gunit_assert("native alignment", type->alignment == _Alignof(gmeta__Example));
+    gunit_assert("visible fields only", type->field_count == 3 && type->method_count == 0);
+    gunit_assert("private spelling is hidden", gmeta_TypeDesc_field(type, "count") == NULL);
+    const gmeta_Field* total = gmeta_TypeDesc_field(type, "total");
+    gunit_assert("alias and access", total && total->readonly && total->offset == offsetof(gmeta__Example, count));
+    gunit_assert("unsigned field", total->type->kind == GMETA_UNSIGNED_INT && total->type->size == sizeof(uint32_t));
+
+    const gmeta_Field* mode = gmeta_TypeDesc_field(type, "mode");
+    gunit_assert("enum field", mode && !mode->readonly && mode->offset == offsetof(gmeta__Example, mode));
+    gunit_assert("enum layout", mode->type->kind == GMETA_ENUM && mode->type->size == sizeof(int32_t));
+    gunit_assert("enum values", mode->type->enum_count == 2);
+    gunit_assert("ordinal zero", strcmp(mode->type->enum_names[0], "ONCE") == 0);
+    gunit_assert("ordinal one", strcmp(mode->type->enum_names[1], "REPEATING") == 0);
+)
+
+GUNIT_TEST(nested_value_signatures,
+    const gmeta_Field* position = gmeta_TypeDesc_field(gtest_meta_example(), "position");
+    gunit_assert("nested value", position && position->type->kind == GMETA_VALUE);
+    const gmeta_TypeDesc* point = position->type;
+    gunit_assert("nested name and fields", strcmp(point->name, "Point") == 0 && point->field_count == 2);
+    const gmeta_Field* y = gmeta_TypeDesc_field(point, "y");
+    gunit_assert("relative offset", y && y->type->kind == GMETA_FLOAT && y->offset == sizeof(float));
+    const gmeta_Method* plus = gmeta_TypeDesc_method(point, "plus", GMETA_METHOD);
+    gunit_assert("value receiver", plus && !plus->pointer_receiver && plus->parameter_count == 1);
+    gunit_assert("recursive signature", plus->parameters[0].type == point && plus->result == point);
+    gunit_assert("returns a copy", !plus->returns_self);
+)
+
+GUNIT_TEST(reflected_methods,
+    const gmeta_TypeDesc* type = gtest_meta_counter();
+    gunit_assert("no public storage", type->field_count == 0);
+    gunit_assert("only annotated methods", type->method_count == 5);
+    gunit_assert("hidden method", gmeta_TypeDesc_method(type, "internal", GMETA_METHOD) == NULL);
+    gunit_assert("renamed method", gmeta_TypeDesc_method(type, "increment", GMETA_METHOD) == NULL);
+    const gmeta_Method* add = gmeta_TypeDesc_method(type, "add", GMETA_METHOD);
+    gunit_assert("fluent method", add && add->pointer_receiver && add->returns_self && add->result == type);
+    gunit_assert("parameter name", add->parameter_count == 1 && strcmp(add->parameters[0].name, "n") == 0);
+    gunit_assert("parameter type", add->parameters[0].type->kind == GMETA_SIGNED_INT);
+    const gmeta_Method* reset = gmeta_TypeDesc_method(type, "reset", GMETA_METHOD);
+    gunit_assert("no parameters or result", reset && reset->parameter_count == 0 && reset->result == NULL);
+
+    const gmeta_Method* get = gmeta_TypeDesc_method(type, "total", GMETA_GETTER);
+    const gmeta_Method* set = gmeta_TypeDesc_method(type, "total", GMETA_SETTER);
+    gunit_assert("property getter", get && !get->pointer_receiver && get->parameter_count == 0);
+    gunit_assert("property setter", set && set->pointer_receiver && set->parameter_count == 1);
+    gunit_assert("shared property type", get->result == set->parameters[0].type && set->result == NULL);
+    gunit_assert("property is not callable", gmeta_TypeDesc_method(type, "total", GMETA_METHOD) == NULL);
+    gunit_assert("read-only property", gmeta_TypeDesc_method(type, "is_empty", GMETA_SETTER) == NULL);
+)
+
+GUNIT_TEST(resource_fields,
+    const gmeta_TypeDesc* type = gtest_meta_texture();
+    gunit_assert("resource", type->kind == GMETA_RESOURCE && type->field_count == 2);
+    const gmeta_Field* ready = gmeta_TypeDesc_field(type, "ready");
+    gunit_assert("boolean field", ready && ready->type->kind == GMETA_BOOL && ready->type->size == sizeof(bool));
+)
+
+gunit_main();

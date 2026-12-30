@@ -1,0 +1,148 @@
+module glint::tests::components;
+import glint::ecs, glint::meta, luau;
+
+struct Point meta::@Value("Point")
+{
+    float x, y;
+}
+
+enum Mode : char { ONCE, REPEATING }
+
+struct Stats meta::@Component("game.Stats")
+{
+    int current meta::@Name("health");
+    uint points;
+    char level;
+    short bonus;
+    long score;
+    double multiplier;
+    bool active;
+    Mode mode;
+    Point position;
+    int revision meta::@ReadOnly;
+    int hidden meta::@Ignore;
+}
+
+struct Owned meta::@Component("Owned") { int count; }
+struct Other meta::@Component("Other") { int count; }
+
+fn bool test_components(World* world, Lua* lua) @export("gtest_script_components")
+{
+    if (!world.@register_component(Stats) || !world.@register_component(Other) ||
+        !world.@register_component(Owned, &release_owned)) return false;
+    if (catch lua.exec(FIELDS, "=fields")) return false;
+    if (catch lua.exec(METHODS, "=methods")) return false;
+    if (catch lua.exec(LIFETIME, "=lifetime")) return false;
+    return lua.top() == 0;
+}
+
+const String FIELDS = `
+    local Stats = Component.find("game.Stats")
+    local e = spawn()
+    assert(not Stats.has(e) and not pcall(Stats.get, e))
+    assert(not pcall(Component.find, "Owned"))
+    assert(not pcall(Component.find, "missing"))
+    assert(not pcall(Component.find, "game.Stats\0suffix"))
+    local s = Stats.set(e, {
+        health = -20, points = 4294967295, level = 255, bonus = -32768,
+        score = 9007199254740991, multiplier = 1.5, active = true,
+        mode = "repeating", position = {x = 2, y = 3},
+    })
+    assert(Stats.has(e) and Stats.get(e).health == -20)
+    assert(s.points == 4294967295 and s.level == 255 and s.bonus == -32768)
+    assert(s.score == 9007199254740991 and s.multiplier == 1.5 and s.active)
+    assert(s.mode == "repeating" and s.revision == 0)
+    local p = s.position
+    p.x = 8
+    assert(s.position.x == 2)
+    s.position = {x = 6}
+    assert(s.position.x == 6 and s.position.y == 3)
+    assert(not pcall(function() s.position = {x = 0, y = false} end))
+    assert(s.position.x == 6 and s.position.y == 3)
+    assert(not pcall(function() s.revision = 1 end))
+    assert(not pcall(function() return s.hidden end))
+    assert(not pcall(function() return s.current end))
+    assert(not pcall(function() return s["health\0suffix"] end))
+    assert(not pcall(function() s.level = 256 end))
+    assert(not pcall(function() s.points = -1 end))
+    assert(not pcall(function() s.score = 9007199254740992 end))
+    assert(not pcall(function() s.health = 1.5 end))
+    assert(not pcall(function() s.health = "42" end))
+    assert(not pcall(function() s.health = 0/0 end))
+    assert(not pcall(function() s.mode = "unknown" end))
+    assert(not pcall(Stats.set, e, {health = 0, revision = 1}))
+    assert(not pcall(Stats.set, e, {health = 0, extra = 1}))
+    assert(s.health == -20 and s.mode == "repeating")
+    local t = setmetatable({health = 5}, {__index = function() error("unexpected lookup") end})
+    Stats.set(e, t)
+    assert(s.health == 5 and s.mode == "once" and not s.active)
+`;
+
+const String METHODS = `
+    local Stats = Component.find("game.Stats")
+    local s = Stats.set(spawn())
+    s.total = 7
+    assert(s.health == 7 and s.total == 7)
+    assert(s:add(3):add(-2) == s and s.total == 8)
+    assert(not pcall(function() s:add() end))
+    assert(not pcall(function() s:add(1, 2) end))
+    assert(not pcall(function() s:add(false) end))
+    assert(s.total == 8 and s.positive)
+    assert(not pcall(function() s.positive = false end))
+    local p = s:move({x = 3, y = 2}, 2)
+    assert(p.x == 6 and p.y == 4 and s.position.x == 6)
+    assert(not pcall(function() s:move({x = 1}, "2") end))
+    assert(s.position.x == 6)
+    local other = Component.find("Other").set(spawn())
+    assert(not pcall(s.add, other, 5))
+    assert(not pcall(Stats.set, spawn(), other))
+    assert(select("#", s:reset()) == 0 and not s.positive)
+`;
+
+const String LIFETIME = `
+    local Stats = Component.find("game.Stats")
+    local first, e = spawn(), spawn()
+    Stats.set(first)
+    local old = Stats.set(e, {health = 20})
+    local add = old.add
+    assert(add == Stats.get(e).add)
+    Stats.remove(first)
+    for i = 1, 40 do assert(Stats.set(spawn(), old).health == 20) end
+    Stats.set(e, {health = 30})
+    assert(old.health == 30 and add(old, 1).health == 31)
+    Stats.remove(e)
+    local fresh = Stats.set(e)
+    local ok, err = pcall(function() return old.health end)
+    assert(not ok and string.find(err, "game.Stats component no longer exists", 1, true))
+    assert(not pcall(function() old.health = 42 end))
+    assert(not pcall(add, old, 1))
+    assert(not pcall(Stats.set, e, old))
+    assert(fresh.health == 0)
+    e:destroy()
+    Stats.set(spawn())
+    assert(not pcall(function() return fresh.total end))
+    assert(not pcall(Stats.set, e))
+    assert(not pcall(Stats.get, e))
+    assert(not pcall(Stats.has, e))
+    assert(not pcall(Stats.remove, e))
+`;
+
+fn int Stats.read(self) meta::@Get("total") => self.current;
+fn void Stats.write(&self, int n) meta::@Set("total") { self.current = n; }
+fn bool Stats.positive(self) meta::@Get("positive") => self.current > 0;
+fn void Stats.reset(&self) meta::@Method { self.current = 0; }
+
+fn Stats* Stats.increment(&self, int n) meta::@Method meta::@Name("add")
+{
+    self.current += n;
+    return self;
+}
+
+fn Point Stats.move(&self, Point offset, float scale) meta::@Method
+{
+    self.position.x += offset.x * scale;
+    self.position.y += offset.y * scale;
+    return self.position;
+}
+
+fn void release_owned(void* data) @local {}

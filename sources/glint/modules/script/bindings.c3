@@ -112,6 +112,7 @@ fn int bind_protected(Lua* lua) @local
     lua.set_registry_value_by_ptr(&runtime_key);
     lua.push_light_userdata(binding.world);
     int world_ctx = lua.top();
+    bind_components(lua, world_ctx);
     lua.set_global_table("Entity", {
         { "find", luau::wrap(&entity_find) },
         { "try_find", luau::wrap(&entity_try_find) },
@@ -306,9 +307,7 @@ fn int destroy_protected(Lua* lua) @local
 <* Resolve on each access so existing handles follow a replacement behavior. *>
 fn void push_data(Lua* lua, Entity entity) @local
 {
-    Component id       = entity.world.find_component(BEHAVIOR_TYPE);
-    Behavior* behavior = id ? entity.get(id) : null;
-    if (behavior)
+    if (try behavior = entity.@get(Behavior))
     {
         if (behavior.lua != lua.main_thread())
         {

@@ -27,6 +27,24 @@ declare Entity: {
 -- Failed behavior attachment destroys the new entity and raises an error.
 declare function spawn(scriptPath: string?): Entity
 
+-- A live attachment. Replacing the value preserves handles; removal invalidates them.
+-- Nested values are table copies. Assign a table back to update a nested field.
+declare extern type ComponentRef with
+    [string]: any
+end
+
+export type ComponentType = {
+    set: (entity: Entity, value: (ComponentRef | { [string]: any })?) -> ComponentRef,
+    get: (entity: Entity) -> ComponentRef,
+    has: (entity: Entity) -> boolean,
+    remove: (entity: Entity) -> (),
+}
+
+declare Component: {
+    -- Look up a registered, reflected component by its public name. Raises if unavailable.
+    find: (name: string) -> ComponentType,
+}
+
 -- Logging converts arguments to strings and separates them with spaces.
 declare function log_trace(...: any): ()
 declare function log_debug(...: any): ()

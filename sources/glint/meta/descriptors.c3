@@ -1,0 +1,183 @@
+module glint::meta;
+
+// Keep in sync with meta.h. Each slice maps to a pointer and a native-sized count.
+struct TypeDesc
+{
+    ZString name;
+    Kind kind;
+    usz size, alignment;
+    Field[] fields;
+    Method[] methods;
+    ZString[] enum_names;
+}
+
+enum Kind : uint
+{
+    BOOL,
+    SIGNED_INT,
+    UNSIGNED_INT,
+    FLOAT,
+    ENUM,
+    VALUE,
+    COMPONENT,
+    RESOURCE,
+}
+
+struct Field
+{
+    ZString name;
+    TypeDesc* type;
+    usz offset;
+    bool readonly;
+}
+
+struct Method
+{
+    ZString name;
+    MethodKind kind;
+    Parameter[] parameters;
+    TypeDesc* result;
+    bool pointer_receiver;
+    bool returns_self;
+    InvokeFn invoke;
+}
+
+struct Parameter
+{
+    ZString name;
+    TypeDesc* type;
+}
+
+<* Borrow the static, read-only descriptor of a reflected declaration or scalar. *>
+macro TypeDesc* describe($Type) => &schema::DESC{$Type};
+
+fn Field* TypeDesc.field(&self, ZString name) @export("gmeta_TypeDesc_field")
+{
+    if (!self || !name) return null;
+    foreach (&entry : self.fields)
+    {
+        if (entry.name == name) return entry;
+    }
+    return null;
+}
+
+fn Method* TypeDesc.method(&self, ZString name, MethodKind kind) @export("gmeta_TypeDesc_method")
+{
+    if (!self || !name) return null;
+    foreach (&entry : self.methods)
+    {
+        if (entry.kind == kind && entry.name == name) return entry;
+    }
+    return null;
+}
+
+// One constant per native type. References in method signatures take its
+// address, so e.g. Point.plus(Point) -> Point never expands recursively.
+module glint::meta::schema <Native>;
+import glint::meta;
+
+const TypeDesc DESC = build(Native);
+
+macro TypeDesc build($Type) @local
+{
+    $if $Type::kind == STRUCT:
+        meta::validate($Type);
+        return {
+            .name = meta::type_name($Type), .kind = kind_of($Type),
+            .size = $Type::size, .alignment = $Type::alignment,
+            .fields = fields_of($Type), .methods = methods_of($Type),
+        };
+    $else
+        return {
+            .name = $Type::name, .kind = kind_of($Type),
+            .size = $Type::size, .alignment = $Type::alignment,
+            .enum_names = enum_names_of($Type),
+        };
+    $endif
+}
+
+macro Field[] fields_of($Type) @local
+{
+    Field[] $fields = {};
+    $foreach $field : $Type::members:
+        $if meta::is_visible($field):
+            $fields +++= { (Field){
+                .name = meta::field_name($field),
+                .type = &schema::DESC{$Typefrom($field.type)},
+                .offset = $field.offset,
+                .readonly = meta::is_readonly($field),
+            } };
+        $endif
+    $endforeach
+    return $fields;
+}
+
+macro Method[] methods_of($Type) @local
+{
+    Method[] $methods = {};
+    $foreach $key : $Type::methods:
+        var $method = meta::reflect_method($Type, $key);
+        var $kind = meta::method_kind($method);
+        $if $kind != MethodKind.HIDDEN:
+            var $Fn = $Typefrom($method.type);
+            var $Return = $Typefrom($Fn::returns);
+            $methods +++= { (Method){
+                .name = meta::method_name($method),
+                .kind = $kind,
+                .parameters = parameters_of($Fn),
+                .result = result_of($Type, $Return),
+                .pointer_receiver = $Fn::params[0].type == $Type*::typeid,
+                .returns_self = $Return == $Type*,
+                .invoke = meta::wrap_method($Type, &$Type.$eval($key)),
+            } };
+        $endif
+    $endforeach
+    return $methods;
+}
+
+macro Parameter[] parameters_of($Fn) @local
+{
+    Parameter[] $params = {};
+    $foreach $i, $param : $Fn::params:
+        $if $i > 0:
+            $params +++= { (Parameter){ $param.name, &schema::DESC{$Typefrom($param.type)} } };
+        $endif
+    $endforeach
+    return $params;
+}
+
+macro TypeDesc* result_of($Type, $Return) @local
+{
+    $switch:
+        $case $Return == void: return null;
+        $case $Return == $Type*: return &schema::DESC{$Type};
+        $default: return &schema::DESC{$Return};
+    $endswitch
+}
+
+macro ZString[] enum_names_of($Type) @local
+{
+    ZString[] $names = {};
+    $if $Type::kind == ENUM:
+        $foreach $name : $Type::names:
+            $names +++= { (ZString)$name };
+        $endforeach
+    $endif
+    return $names;
+}
+
+macro Kind kind_of($Type) @local
+{
+    $switch $Type::kind:
+        $case BOOL: return Kind.BOOL;
+        $case SIGNED_INT: return Kind.SIGNED_INT;
+        $case UNSIGNED_INT: return Kind.UNSIGNED_INT;
+        $case FLOAT: return Kind.FLOAT;
+        $case ENUM: return Kind.ENUM;
+        $case STRUCT:
+            $if meta::is_component($Type): return Kind.COMPONENT; $endif
+            $if meta::is_resource($Type): return Kind.RESOURCE; $endif
+            return Kind.VALUE;
+        $default: $error "Unsupported descriptor type " +++ $Type::name;
+    $endswitch
+}

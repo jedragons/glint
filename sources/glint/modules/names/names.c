@@ -12,7 +12,15 @@ static void gname__destroy(void* data);
 static gecs_Component gname__type(const gecs_World* world);
 
 gecs_Component gname__register(gecs_World* world) {
-    return gecs_Component_register(world, "GlintName", sizeof(gname__Name), gname__destroy);
+    return gecs_Component_register_desc(
+        world,
+        (gecs_ComponentDesc) {
+            .name = "GlintName",
+            .size = sizeof(gname__Name),
+            .alignment = _Alignof(gname__Name),
+            .destroy = gname__destroy,
+        }
+    );
 }
 
 gecs_Entity gname_find(gecs_World* world, const char* name) {

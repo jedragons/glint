@@ -1,0 +1,118 @@
+#pragma once
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/// Native descriptors and their contents are read-only and live with the
+/// defining module. Method signatures can refer back to the enclosing type.
+typedef struct gmeta_TypeDesc gmeta_TypeDesc;
+typedef struct gmeta_Field gmeta_Field;
+typedef struct gmeta_Method gmeta_Method;
+
+typedef uint32_t gmeta_Kind;
+
+enum {
+    GMETA_BOOL,
+    GMETA_SIGNED_INT,
+    GMETA_UNSIGNED_INT,
+    GMETA_FLOAT,
+    GMETA_ENUM,
+    GMETA_VALUE,
+    GMETA_COMPONENT,
+    GMETA_RESOURCE,
+};
+
+struct gmeta_TypeDesc {
+    const char* name;
+    gmeta_Kind kind;
+    size_t size;
+    size_t alignment;
+    const gmeta_Field* fields;
+    size_t field_count;
+    const gmeta_Method* methods;
+    size_t method_count;
+    /// Enum names indexed by ordinal. Empty for other types.
+    const char* const* enum_names;
+    size_t enum_count;
+};
+
+struct gmeta_Field {
+    const char* name;
+    const gmeta_TypeDesc* type;
+    size_t offset;
+    bool readonly;
+};
+
+typedef uint32_t gmeta_MethodKind;
+
+enum {
+    GMETA_METHOD = 1,
+    GMETA_GETTER,
+    GMETA_SETTER,
+};
+
+typedef struct gmeta_Parameter {
+    const char* name;
+    const gmeta_TypeDesc* type;
+} gmeta_Parameter;
+
+/// Borrowed storage for one native value. Use the exact descriptor from the
+/// signature, a suitably aligned address and the available size in bytes.
+typedef struct gmeta_CallSlot {
+    const gmeta_TypeDesc* type;
+    void* data;
+    size_t size;
+} gmeta_CallSlot;
+
+typedef uint32_t gmeta_CallStatus;
+
+enum {
+    GMETA_OK,
+    GMETA_INVALID_METHOD,
+    GMETA_STALE_RECEIVER,
+    GMETA_INVALID_RECEIVER,
+    GMETA_INVALID_ARITY,
+    GMETA_INVALID_ARGUMENT,
+    GMETA_INVALID_RESULT,
+    GMETA_INVALID_SELF,
+};
+
+/// Pass one slot per parameter in declaration order. Pass NULL for result
+/// on void and fluent methods; otherwise supply writable result storage.
+/// The caller keeps all storage live and supplies valid native values. For
+/// ECS attachments use gecs_ComponentRef_invoke to check liveness first.
+/// GMETA_INVALID_SELF means a fluent method ran but returned another pointer.
+typedef gmeta_CallStatus (*gmeta_InvokeFn)(
+    gmeta_CallSlot receiver,
+    const gmeta_CallSlot* args,
+    size_t count,
+    gmeta_CallSlot* result
+);
+
+/// A getter and setter with the same name describe one property. Parameters
+/// exclude the receiver. A NULL result means void. A fluent method's result
+/// points to the enclosing descriptor and returns_self is true.
+struct gmeta_Method {
+    const char* name;
+    gmeta_MethodKind kind;
+    const gmeta_Parameter* parameters;
+    size_t parameter_count;
+    const gmeta_TypeDesc* result;
+    bool pointer_receiver;
+    bool returns_self;
+    gmeta_InvokeFn invoke;
+};
+
+/// Look up a public field or method by name. Missing entries return NULL.
+const gmeta_Field* gmeta_TypeDesc_field(const gmeta_TypeDesc* type, const char* name);
+
+const gmeta_Method* gmeta_TypeDesc_method(const gmeta_TypeDesc* type, const char* name, gmeta_MethodKind kind);
+
+#ifdef __cplusplus
+}
+#endif

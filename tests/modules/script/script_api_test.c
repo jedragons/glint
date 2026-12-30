@@ -18,6 +18,8 @@ typedef struct gscript_api__TestContext {
     gecs_Entity entity;
 } gscript_api__TestContext;
 
+extern bool gtest_script_components(gecs_World* world, lua_State* lua);
+
 static bool gscript_api__test_create(gscript_api__TestContext* context, bool bind_world);
 static void gscript_api__test_free(void* user);
 static bool gscript_api__test_module(gscript_api__TestContext* context);
@@ -80,6 +82,15 @@ GUNIT_TEST(luau_recovers_after_module_errors,
     gscript_bindings_push_entity(context.lua, context.entity);
     lua_getfield(context.lua, -1, "answer");
     gunit_assert("read value computed by Luau", lua_tointeger(context.lua, -1) == 42);
+)
+
+GUNIT_TEST(reflected_components,
+    gscript_api__TestContext context = {0};
+    gunit_defer(gscript_api__test_free, &context);
+    gunit_assert("create runtime with a bound world", gscript_api__test_create(&context, true));
+    bool ok = gtest_script_components(context.world, context.lua);
+    const char* error = lua_gettop(context.lua) > 0 ? lua_tostring(context.lua, -1) : NULL;
+    gunit_assert(error != NULL ? error : "reflected component API", ok);
 )
 
 GUNIT_TEST(bound_entity_names_and_lifetime,

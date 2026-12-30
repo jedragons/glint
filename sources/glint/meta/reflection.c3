@@ -1,0 +1,105 @@
+module glint::meta;
+import glint::ecs;
+
+enum MethodKind : uint
+{
+    HIDDEN,
+    METHOD,
+    GETTER,
+    SETTER,
+}
+
+<* Validate the reflected declaration, then register its native layout under the public name. *>
+macro Component register_component(World* world, $Type, DestroyFn destroy = null)
+{
+    return world.@register_component($Type, destroy);
+}
+
+<* Extract a validated component name at compile time without emitting runtime metadata. *>
+macro component_name($Type)
+{
+    require_component($Type);
+    validate($Type);
+    return type_name($Type);
+}
+
+macro TypeDesc* component_descriptor($Type)
+{
+    require_component($Type);
+    return describe($Type);
+}
+
+macro void require_component($Type) @local
+{
+    $if !is_component($Type):
+        $error $Type::name +++ " must have @Component for typed ECS access";
+    $endif
+}
+
+macro type_name($Type)
+{
+    $switch:
+        $case is_component($Type): return $Type::get_tag("glint_component");
+        $case is_resource($Type): return $Type::get_tag("glint_resource");
+        $case is_value($Type): return $Type::get_tag("glint_value");
+        $default: $error $Type::name +++ " has no Glint type attribute";
+    $endswitch
+}
+
+<* Pass a name from $Type::methods. The result also exposes the function signature via .type. *>
+macro reflect_method($Type, $name) => $reflect($Type.$eval($name));
+
+macro method_name($method)
+{
+    $switch method_kind($method):
+        $case METHOD: return field_name($method);
+        $case GETTER: return $method.get_tag("glint_get");
+        $case SETTER: return $method.get_tag("glint_set");
+        $case HIDDEN: return "";
+    $endswitch
+}
+
+<* Methods are opt-in. A matching getter and setter share one public property. *>
+macro method_kind($method)
+{
+    $switch:
+        $case $method.has_tag("glint_method"): return MethodKind.METHOD;
+        $case $method.has_tag("glint_get"): return MethodKind.GETTER;
+        $case $method.has_tag("glint_set"): return MethodKind.SETTER;
+        $default: return MethodKind.HIDDEN;
+    $endswitch
+}
+
+macro field_name($field)
+{
+    $if $field.has_tag("glint_name"):
+        return $field.get_tag("glint_name");
+    $else
+        return $field.name;
+    $endif
+}
+
+macro is_visible($field)
+{
+    return !$field.has_tag("glint_ignore");
+}
+
+macro is_readonly($field)
+{
+    return $field.has_tag("glint_readonly");
+}
+
+macro is_component($Type)
+{
+    return $Type::has_tag("glint_component");
+}
+
+macro is_resource($Type)
+{
+    return $Type::has_tag("glint_resource");
+}
+
+macro is_value($Type)
+{
+    return $Type::has_tag("glint_value");
+}
