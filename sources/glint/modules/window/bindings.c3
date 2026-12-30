@@ -1,35 +1,74 @@
 module glint::modules::window;
-import glint::platform::window, luau;
+import glint::ecs, glint::meta, glint::modules::script, glint::modules::time, glint::platform::window, luau;
 
-struct Clock @local
+// Keep standalone Lua states on the same property declarations as the ECS module.
+attrmacro @Property(name) @local = meta::@Get(name), @LuauGet(name);
+attrmacro @LuauGet(name) @local = luau::@Get(name);
+
+struct Window meta::@Singleton("glint.window") luau::@Type("glint.Window")
 {
     FrameTimeFn frame_time;
     void* user;
+    World* world;
+    Component clock;
 }
 
-struct WindowHandle @local luau::@Type("glint.Window")
+fn void Window.init(&self, World* world) meta::@Constructor
 {
-    char reserved;
+    Host* host = world.get_context(world.find_context("gwindow_Host"));
+    if (host)
+    {
+        self.frame_time = host.frame_time;
+        self.user = host.user;
+    }
+    else if (world.get_context(world.find_context("glint_Config")))
+    {
+        self.world = world;
+        self.clock = world.find_context("gtime_FrameTime");
+    }
 }
 
-fn float WindowHandle.get_dt(&self, Ctx{Clock} ctx) luau::@Get("dt")
+fn float Window.get_dt(&self) @Property("dt")
 {
-    return ctx.ptr.frame_time ? ctx.ptr.frame_time(ctx.ptr.user) : glint::platform::window::frame_time();
+    if (self.frame_time) return self.frame_time(self.user);
+    if (self.world)
+    {
+        FrameTime* clock = self.world.get_context(self.clock);
+        if (clock) return clock.delta;
+    }
+    return glint::platform::window::frame_time();
 }
 
-fn double WindowHandle.get_time(&self) luau::@Get("time") => glint::platform::window::time();
-fn int WindowHandle.get_width(&self) luau::@Get("width") => glint::platform::window::width();
-fn int WindowHandle.get_height(&self) luau::@Get("height") => glint::platform::window::height();
+fn double Window.get_time(&self) @Property("time") => glint::platform::window::time();
+fn int Window.get_width(&self) @Property("width") => glint::platform::window::width();
+fn int Window.get_height(&self) @Property("height") => glint::platform::window::height();
+
+fn bool install_world(World* world, Lua* lua) @export("gwindow_bindings_install_world")
+{
+    if (!world || !lua) return false;
+    if (catch world.@bind_singleton(Window)) return false;
+    if (@ok(lua.exec_raw(&publish_window, world))) return true;
+    world.remove_context(world.find_context(MODULE_NAME));
+    return false;
+}
+
+fn int publish_window(Lua* lua) @local
+{
+    World* world = lua.context();
+    script::push_singleton(lua, world, world.find_context(MODULE_NAME));
+    lua.set_global("window");
+    lua.create_table();
+    lua.set_global("Window");
+    return 0;
+}
 
 <* The clock and user data must outlive the VM. A null clock selects platform timing. *>
 fn bool bind(Allocator* allocator, Lua* lua, FrameTimeFn clock, void* user) @export("gwindow_bindings_bind")
 {
     if (!lua) return false;
-    Clock* ctx = lua.create_userdata(Clock);
-    *ctx = { clock, user };
-    lua.register_type(WindowHandle, lua.top());
-    lua.pop();
-    lua.create_userdata(WindowHandle);
+    lua.register_type(Window);
+    Window* ctx = lua.create_userdata(Window);
+    *ctx = { .frame_time = clock, .user = user };
     lua.set_global("window");
     lua.create_table();
     lua.set_global("Window");
@@ -39,13 +78,13 @@ fn bool bind(Allocator* allocator, Lua* lua, FrameTimeFn clock, void* user) @exp
 <* Leave one VM diagnostic on a failed installation. *>
 fn bool install(Allocator* allocator, Lua* lua, FrameTimeFn clock, void* user) @export("gwindow_bindings_install")
 {
-    Clock ctx = { clock, user };
+    Window ctx = { .frame_time = clock, .user = user };
     return lua && @ok(lua.exec_raw(&install_protected, &ctx));
 }
 
 fn int install_protected(Lua* lua) @local
 {
-    Clock* ctx = lua.context();
+    Window* ctx = lua.context();
     bind(null, lua, ctx.frame_time, ctx.user);
     return 0;
 }

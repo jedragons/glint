@@ -587,7 +587,13 @@ GUNIT_TEST(core_module_installs_lua_bindings,
     gtypes_LuaService* lua = gecs_context_get(context.world, GECS_CONTEXT(context.world, gtypes_LuaService));
     gunit_assert("Lua service available", lua != NULL);
     gunit_assert("Lua state available", lua->lua != NULL);
-    gunit_assert("window binding exposes the host delta", gtest_luau_run_chunk(lua->lua, "assert(window.dt == 0.25)"));
+    gunit_assert(
+        "window global aliases the read-only singleton",
+        gtest_luau_run_chunk(lua->lua,
+            "local w = require('@glint/window')\n"
+            "assert(w == window and w.dt == 0.25 and type(Window) == 'table')\n"
+            "assert(not pcall(function() w.dt = 2 end))")
+    );
     gunit_assert(
         "Vec2 binding constructs a vector",
         gtest_luau_run_chunk(lua->lua, "local v = Vec2.new(2, 3); assert(v.x == 2 and v.y == 3)")
@@ -606,6 +612,7 @@ GUNIT_TEST(core_unload_removes_owned_contexts,
     gecs_Component render = GECS_CONTEXT(world, grender_Service);
     gecs_Component script = GECS_CONTEXT(world, gscript_Service);
     gunit_assert("unload core", gmod_Modules_unload(context.alloc, context.modules));
+    gunit_assert("window singleton removed", gecs_context_get(world, gecs_context_find(world, GWINDOW_MODULE_NAME)) == NULL);
     gunit_assert("Lua service removed", gecs_context_get(world, lua) == NULL);
     gunit_assert("time service removed", gecs_context_get(world, time) == NULL);
     gunit_assert("render service removed", gecs_context_get(world, render) == NULL);

@@ -68,7 +68,9 @@ fn bool bind_world(Runtime* rt, World* world) @export("gscript_bindings_bind_wor
         return false;
     }
     WorldBinding binding = { rt, world };
-    return @ok(rt.lua.exec_raw(&bind_protected, &binding));
+    if (catch rt.lua.exec_raw(&bind_protected, &binding)) return false;
+    rt.world = world;
+    return true;
 }
 
 <* Discard only the specified entity generation's fields, including after native destruction. *>

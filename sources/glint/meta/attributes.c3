@@ -3,9 +3,15 @@ module glint::meta;
 attrmacro @Component(name) = @tag("glint_component", name);
 attrmacro @Value(name) = @tag("glint_value", name);
 attrmacro @Resource(name) = @tag("glint_resource", name);
+attrmacro @Singleton(name) = @tag("glint_singleton", name);
+attrmacro @Constructor = @tag("glint_constructor", true);
+attrmacro @Destructor = @tag("glint_destructor", true);
 attrmacro @Ignore = @tag("glint_ignore", true);
 attrmacro @ReadOnly = @tag("glint_readonly", true);
 attrmacro @Name(name) = @tag("glint_name", name);
 attrmacro @Method = @tag("glint_method", true);
 attrmacro @Get(name) = @tag("glint_get", name);
 attrmacro @Set(name) = @tag("glint_set", name);
+
+<* Derive a distinct type for each singleton without instance state. *>
+typedef Stateless = char;

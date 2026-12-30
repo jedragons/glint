@@ -1,4 +1,5 @@
 local tickMessage = require("@game/tickMessage")
+local gameWindow = require("@glint/window")
 
 local game: Behavior = {}
 
@@ -9,7 +10,7 @@ end
 
 function game.update(entity: Entity)
 	local timer: Timer = Timer.get(entity)
-	timer:tick()
+	timer:tick(gameWindow.dt)
 
 	if timer.just_finished then
 		log_info(tickMessage(timer.duration))

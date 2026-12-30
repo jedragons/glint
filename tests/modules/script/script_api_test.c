@@ -19,6 +19,7 @@ typedef struct gscript_api__TestContext {
 } gscript_api__TestContext;
 
 extern bool gtest_script_components(gecs_World* world, lua_State* lua);
+extern bool gtest_script_singletons(gecs_World* world, lua_State* lua, gtest_Allocations* allocations);
 
 static bool gscript_api__test_create(gscript_api__TestContext* context, bool bind_world);
 static void gscript_api__test_free(void* user);
@@ -91,6 +92,15 @@ GUNIT_TEST(reflected_components,
     bool ok = gtest_script_components(context.world, context.lua);
     const char* error = lua_gettop(context.lua) > 0 ? lua_tostring(context.lua, -1) : NULL;
     gunit_assert(error != NULL ? error : "reflected component API", ok);
+)
+
+GUNIT_TEST(reflected_singletons,
+    gscript_api__TestContext context = {0};
+    gunit_defer(gscript_api__test_free, &context);
+    gunit_assert("create runtime with a bound world", gscript_api__test_create(&context, true));
+    bool ok = gtest_script_singletons(context.world, context.lua, &context.allocations);
+    const char* error = lua_gettop(context.lua) > 0 ? lua_tostring(context.lua, -1) : NULL;
+    gunit_assert(error != NULL ? error : "reflected singleton API", ok);
 )
 
 GUNIT_TEST(bound_entity_names_and_lifetime,

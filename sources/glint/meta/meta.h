@@ -25,6 +25,7 @@ enum {
     GMETA_VALUE,
     GMETA_COMPONENT,
     GMETA_RESOURCE,
+    GMETA_SINGLETON,
 };
 
 struct gmeta_TypeDesc {
@@ -80,6 +81,7 @@ enum {
     GMETA_INVALID_ARGUMENT,
     GMETA_INVALID_RESULT,
     GMETA_INVALID_SELF,
+    GMETA_CALL_FAILED,
 };
 
 /// Pass one slot per parameter in declaration order. Pass NULL for result
@@ -105,6 +107,8 @@ struct gmeta_Method {
     const gmeta_TypeDesc* result;
     bool pointer_receiver;
     bool returns_self;
+    /// A void? method returns GMETA_CALL_FAILED on a native fault.
+    bool fallible;
     gmeta_InvokeFn invoke;
 };
 
