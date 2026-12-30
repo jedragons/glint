@@ -1,7 +1,7 @@
 -- Glint globals for luau-lsp. Load as a definition file, never as a runtime script.
 
--- Map the require aliases "game" and "glint" to the asset root and its glint/
--- directory in .luaurc for Luau's built-in module typing. Changes reload
+-- Map "game" to the asset root and "glint" to definitions/glint for native
+-- module typing, or to the project's glint/ directory for scripts. Changes reload
 -- importers before update; keep persistent state on the entity across reloads.
 
 -- Handles to one live entity share script fields. Reusing its slot starts with fresh fields.
@@ -58,6 +58,8 @@ declare function log_error(...: any): ()
 -- Logs at error level and raises a Luau error.
 declare function log_fatal(...: any): never
 
+-- require("@glint/window") returns the same live Window as the window global.
+-- Reads fail if the owning window module has been unloaded.
 declare extern type Window with
     read dt: number
     read time: number

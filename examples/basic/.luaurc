@@ -1,6 +1,6 @@
 {
     "aliases": {
         "game": ".",
-        "glint": "./glint"
+        "glint": "../../definitions/glint"
     }
 }

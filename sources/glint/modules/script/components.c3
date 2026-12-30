@@ -172,10 +172,24 @@ fn int call_method(Lua* lua) @local
 
 fn int invoke(Lua* lua, ComponentHandle* handle, Method* method, int first) @local
 {
+    return invoke_method{ComponentRef}(lua, handle.type, method, first, handle.ref);
+}
+
+fn char* ComponentHandle.resolve(&self, Lua* lua)
+{
+    char* data = self.ref.resolve();
+    if (!data) lua.raisef("%s component no longer exists", self.type.name);
+    return data;
+}
+
+<* Decode arguments before resolving the live receiver for the native call. *>
+fn int invoke_method(Lua* lua, TypeDesc* type, Method* method, int first, Receiver receiver, int self_index = 1)
+    <Receiver> @private
+{
     int count = (int)method.parameters.len;
     if (lua.top() - first + 1 != count)
     {
-        lua.raisef("%s.%s expects %d arguments", handle.type.name, method.name, count);
+        lua.raisef("%s.%s expects %d arguments", type.name, method.name, count);
     }
     // Keep ordinary scalar properties and single-argument methods allocation-free.
     raw::luaL_checkstack(lua, count + 4, "reflected method arguments");
@@ -193,24 +207,18 @@ fn int invoke(Lua* lua, ComponentHandle* handle, Method* method, int first) @loc
     {
         result = { method.result, scratch(lua, method.result, &result_data), method.result.size };
     }
-    CallStatus status = handle.ref.invoke(method, args, (usz)count, result.data ? &result : null);
-    if (status == STALE_RECEIVER) lua.raisef("%s component no longer exists", handle.type.name);
-    if (status != OK) lua.raisef("invalid native call to %s.%s", handle.type.name, method.name);
+    CallStatus status = receiver.invoke(method, args, (usz)count, result.data ? &result : null);
+    if (status == STALE_RECEIVER) lua.raisef("%s receiver no longer exists", type.name);
+    if (status == CALL_FAILED) lua.raisef("native method %s.%s failed", type.name, method.name);
+    if (status != OK) lua.raisef("invalid native call to %s.%s", type.name, method.name);
     if (method.returns_self)
     {
-        lua.duplicate(1);
+        lua.duplicate(self_index);
         return 1;
     }
     if (!result.data) return 0;
     push_value(lua, result.type, result.data);
     return 1;
-}
-
-fn char* ComponentHandle.resolve(&self, Lua* lua)
-{
-    char* data = self.ref.resolve();
-    if (!data) lua.raisef("%s component no longer exists", self.type.name);
-    return data;
 }
 
 // Luau errors unwind past native cleanup. Keep larger or over-aligned temporaries

@@ -363,6 +363,9 @@ struct Context @private
     sz size;
     DestroyFn destroy;
     void* value;
+    TypeDesc* metadata;
+    bool singleton;
+    bool busy;
 }
 
 <*
@@ -680,7 +683,7 @@ fn Component World.register_context(&self, ZString name, usz size, DestroyFn des
 fn void* World.set_context(&self, Component id, void* value) @export("gecs_context_set")
 {
     Context* context = self.context(id);
-    if (!context || self.frozen) return null;
+    if (!context || context.singleton || self.frozen) return null;
     if (value && context.value == value) return value;
 
     void* copy = alloc::malloc_try(self.allocator, context.size) ?? null;
@@ -715,6 +718,11 @@ fn bool World.remove_context(&self, Component id) @export("gecs_context_remove")
     if (!context || !context.value) return false;
 
     void* value = context.value;
+    if (context.singleton)
+    {
+        release_singleton(self, id, context);
+        return true;
+    }
     if (context.destroy) context.destroy(value);
     alloc::free(self.allocator, value);
     self.context(id).value = null;
@@ -775,6 +783,9 @@ fn Component register_type(List{Entry}* entries, bool frozen, ZString name, usz 
     if (id)
     {
         Entry* entry = &(*entries)[(sz)id - 1];
+        $if Entry == Context:
+            if (entry.singleton) return (Component)0;
+        $endif
         if (entry.size != (sz)size || entry.destroy != destroy) return (Component)0;
         $if Entry == Pool:
             // A layout-only registration can acquire metadata once, before freeze.

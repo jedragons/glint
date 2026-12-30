@@ -21,6 +21,7 @@ enum Kind : uint
     VALUE,
     COMPONENT,
     RESOURCE,
+    SINGLETON,
 }
 
 struct Field
@@ -39,6 +40,7 @@ struct Method
     TypeDesc* result;
     bool pointer_receiver;
     bool returns_self;
+    bool fallible;
     InvokeFn invoke;
 }
 
@@ -80,20 +82,28 @@ const TypeDesc DESC = build(Native);
 
 macro TypeDesc build($Type) @local
 {
-    $if $Type::kind == STRUCT:
-        meta::validate($Type);
-        return {
-            .name = meta::type_name($Type), .kind = kind_of($Type),
-            .size = $Type::size, .alignment = $Type::alignment,
-            .fields = fields_of($Type), .methods = methods_of($Type),
-        };
-    $else
-        return {
-            .name = $Type::name, .kind = kind_of($Type),
-            .size = $Type::size, .alignment = $Type::alignment,
-            .enum_names = enum_names_of($Type),
-        };
-    $endif
+    $switch:
+        $case meta::is_singleton($Type):
+            meta::validate($Type);
+            return {
+                .name = meta::type_name($Type), .kind = Kind.SINGLETON,
+                .size = $Type::size, .alignment = $Type::alignment,
+                .methods = methods_of($Type),
+            };
+        $case $Type::kind == STRUCT:
+            meta::validate($Type);
+            return {
+                .name = meta::type_name($Type), .kind = kind_of($Type),
+                .size = $Type::size, .alignment = $Type::alignment,
+                .fields = fields_of($Type), .methods = methods_of($Type),
+            };
+        $default:
+            return {
+                .name = $Type::name, .kind = kind_of($Type),
+                .size = $Type::size, .alignment = $Type::alignment,
+                .enum_names = enum_names_of($Type),
+            };
+    $endswitch
 }
 
 macro Field[] fields_of($Type) @local
@@ -128,6 +138,7 @@ macro Method[] methods_of($Type) @local
                 .result = result_of($Type, $Return),
                 .pointer_receiver = $Fn::params[0].type == $Type*::typeid,
                 .returns_self = $Return == $Type*,
+                .fallible = meta::fallible_void($Return),
                 .invoke = meta::wrap_method($Type, &$Type.$eval($key)),
             } };
         $endif
@@ -149,7 +160,7 @@ macro Parameter[] parameters_of($Fn) @local
 macro TypeDesc* result_of($Type, $Return) @local
 {
     $switch:
-        $case $Return == void: return null;
+        $case $Return == void || meta::fallible_void($Return): return null;
         $case $Return == $Type*: return &schema::DESC{$Type};
         $default: return &schema::DESC{$Return};
     $endswitch

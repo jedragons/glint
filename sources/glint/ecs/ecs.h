@@ -143,12 +143,14 @@ gecs_Entity gecs_Component_entity(gecs_World* world, gecs_Component component, s
 
 /// Register a world context type
 ///
-/// Context values are singleton values registered separately from components.
+/// Contexts and components have separate registries. A reflected singleton
+/// reserves its context name; it can only be constructed by its typed binding.
 gecs_Component gecs_context_register(gecs_World* world, const char* name, size_t size, gecs_DestroyFn destroy);
 
 /// Look up a registered context, including while the world is frozen.
 gecs_Component gecs_context_find(const gecs_World* world, const char* name);
 
+/// Returns NULL for a reflected singleton. Use gecs_context_remove to unload it.
 void* gecs_context_set(gecs_World* world, gecs_Component context, const void* value);
 
 void* gecs_context_get(const gecs_World* world, gecs_Component context);

@@ -9,6 +9,7 @@ struct Runtime
 {
     Allocator* allocator;
     Lua* lua;
+    World* world;
     Behaviors* behaviors;
     AttachFn attach_callback;
     void* attach_user;

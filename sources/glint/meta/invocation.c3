@@ -18,6 +18,7 @@ enum CallStatus : uint
     INVALID_ARGUMENT,
     INVALID_RESULT,
     INVALID_SELF,
+    CALL_FAILED,
 }
 
 alias InvokeFn = fn CallStatus(CallSlot receiver, CallSlot* args, usz count, CallSlot* result);
@@ -36,7 +37,7 @@ macro InvokeFn wrap_method($Type, $func)
         if (count != $Fn::params.len - 1) return INVALID_ARITY;
         if (count && !args) return INVALID_ARGUMENT;
 
-        $if $Return == void || $Return == $Type*:
+        $if $Return == void || $Return == $Type* || meta::fallible_void($Return):
             if (result) return INVALID_RESULT;
         $else
             if (!result || !matches_slot(*result, meta::describe($Return))) return INVALID_RESULT;
@@ -61,6 +62,8 @@ macro InvokeFn wrap_method($Type, $func)
         $switch:
             $case $Return == void:
                 $func(...params);
+            $case meta::fallible_void($Return):
+                if (catch $func(...params)) return CALL_FAILED;
             $case $Return == $Type*:
                 if ($func(...params) != target) return INVALID_SELF;
             $default:

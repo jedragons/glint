@@ -1,5 +1,5 @@
 module glint::tests::meta_validation;
-import glint::meta;
+import glint::meta, glint::ecs;
 
 fn TypeDesc* example_desc() @export("gtest_meta_example") => meta::describe(Example);
 fn TypeDesc* counter_desc() @export("gtest_meta_counter") => meta::describe(Counter);
@@ -19,6 +19,20 @@ fn void check_declarations()
     $assert meta::validation_error(Hidden) != "";
     $assert meta::validation_error(Nested) == "Nested.value: Unsafe.data: unsupported field type void*; use @Ignore to hide it";
     $assert meta::validation_error(Duplicate) == "Duplicate.other: duplicate public name 'count' already used by count";
+}
+
+fn void check_singletons()
+{
+    meta::validate(Service);
+    meta::validate(Utility);
+    $assert meta::validation_error(NoInit) != "";
+    $assert meta::validation_error(TwoInits) != "";
+    $assert meta::validation_error(WrongWorld) != "";
+    $assert meta::validation_error(WrongDestroy) != "";
+    $assert meta::validation_error(PublicInit) != "";
+    $assert meta::validation_error(StaticInit) != "";
+    $assert meta::validation_error(BadPath) != "";
+    $assert meta::validation_error(NotSingleton) != "";
 }
 
 fn void check_methods()
@@ -51,6 +65,30 @@ fn void check_methods()
     $assert meta::validation_error(BadReturn) != "";
     $assert meta::validation_error(BadTags) != "";
 }
+
+struct Service meta::@Singleton("glint.service") { void* data; }
+fn void? Service.init(&self, World* world) meta::@Constructor {}
+fn void Service.destroy(&self) meta::@Destructor {}
+fn int Service.read(&self) meta::@Get("data") => 42;
+typedef Utility meta::@Singleton("glint.utility") = meta::Stateless;
+fn void Utility.run(&self) meta::@Method {}
+
+struct NoInit meta::@Singleton("glint.service") { int x; }
+struct TwoInits meta::@Singleton("glint.service") { int x; }
+fn void TwoInits.init(&self, World*) meta::@Constructor {}
+fn void TwoInits.again(&self, World*) meta::@Constructor {}
+struct WrongWorld meta::@Singleton("glint.service") { int x; }
+fn void WrongWorld.init(&self, int) meta::@Constructor {}
+struct WrongDestroy meta::@Singleton("glint.service") { int x; }
+fn void WrongDestroy.init(&self, World*) meta::@Constructor {}
+fn void WrongDestroy.destroy(self) meta::@Destructor {}
+struct PublicInit meta::@Singleton("glint.service") { int x; }
+fn void PublicInit.init(&self, World*) meta::@Constructor meta::@Method {}
+typedef StaticInit meta::@Singleton("glint.utility") = meta::Stateless;
+fn void StaticInit.init(&self, World*) meta::@Constructor {}
+typedef BadPath meta::@Singleton("glint..utility") = meta::Stateless;
+struct NotSingleton meta::@Component("Service") { int x; }
+fn void NotSingleton.destroy(&self) meta::@Destructor {}
 
 struct Point meta::@Value("Point")
 {

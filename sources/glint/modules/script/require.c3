@@ -51,8 +51,9 @@ fn int require_module(Lua* lua) @private
 {
     Runtime* rt = lua.capture();
     Behaviors* b = rt.behaviors;
-    if (!b) lua.raise("require needs an active script service");
     String name = check_name(lua, 1).str_view();
+    if (require_singleton(lua, b ? b.world : rt.world, name)) return 1;
+    if (!b) lua.raise("require needs an active script service");
     String from = caller_path(lua);
     ScriptAsset* asset = resolve_script(b, from, name);
     if (!asset) lua.raisef("cannot resolve module '%s' from '%s'", name.ptr, from.ptr);
