@@ -13,5 +13,8 @@ attrmacro @Method = @tag("glint_method", true);
 attrmacro @Get(name) = @tag("glint_get", name);
 attrmacro @Set(name) = @tag("glint_set", name);
 
+<* Bindings may zero-initialize omitted or nil arguments to this static function. *>
+attrmacro @ZeroDefaults = @tag("glint_zero_defaults", true);
+
 <* Derive a distinct type for each singleton without instance state. *>
 typedef Stateless = char;

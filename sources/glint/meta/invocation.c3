@@ -27,14 +27,19 @@ alias InvokeFn = fn CallStatus(CallSlot receiver, CallSlot* args, usz count, Cal
  Generate one checked entry point per exposed method. C3 builds the argument
  struct and expands it into an ordinary native call, including struct returns.
 *>
-macro InvokeFn wrap_method($Type, $func)
+macro InvokeFn wrap_method($Type, $func, $kind)
 {
     return fn CallStatus(CallSlot receiver, CallSlot* args, usz count, CallSlot* result)
     {
         var $Fn = $Typeof($func);
         var $Return = $Typefrom($Fn::returns);
-        if (!matches_slot(receiver, meta::describe($Type))) return INVALID_RECEIVER;
-        if (count != $Fn::params.len - 1) return INVALID_ARITY;
+        var $first = meta::first_argument($kind);
+        $if $kind == MethodKind.STATIC:
+            if (receiver.type || receiver.data || receiver.size) return INVALID_RECEIVER;
+        $else
+            if (!matches_slot(receiver, meta::describe($Type))) return INVALID_RECEIVER;
+        $endif
+        if (count != $Fn::params.len - $first) return INVALID_ARITY;
         if (count && !args) return INVALID_ARGUMENT;
 
         $if $Return == void || $Return == $Type* || meta::fallible_void($Return):
@@ -43,34 +48,40 @@ macro InvokeFn wrap_method($Type, $func)
             if (!result || !matches_slot(*result, meta::describe($Return))) return INVALID_RESULT;
         $endif
 
-        $Type* target = receiver.data;
-        $Typefrom($Fn::param_struct) params;
-        // Bind members directly so unnamed positional parameters work too.
-        $foreach $i, $param : $Typeof(params)::members:
-            $switch:
-                $case $i == 0 && $param.type == $Type*::typeid:
-                    params.$param = target;
-                $case $i == 0:
-                    params.$param = *target;
-                $default:
-                    var $Arg = $Typefrom($param.type);
-                    if (!matches_slot(args[$i - 1], meta::describe($Arg))) return INVALID_ARGUMENT;
-                    params.$param = *($Arg*)args[$i - 1].data;
-            $endswitch
-        $endforeach
-
-        $switch:
-            $case $Return == void:
-                $func(...params);
-            $case meta::fallible_void($Return):
-                if (catch $func(...params)) return CALL_FAILED;
-            $case $Return == $Type*:
-                if ($func(...params) != target) return INVALID_SELF;
-            $default:
-                *($Return*)result.data = $func(...params);
-        $endswitch
-        return OK;
+        $if $Fn::param_struct == void:
+            return @finish_call($Type, $Return, receiver, result, $func());
+        $else
+            $Typefrom($Fn::param_struct) params;
+            // Bind members directly so unnamed positional parameters work too.
+            $foreach $i, $param : $Typeof(params)::members:
+                $switch:
+                    $case $i < $first && $param.type == $Type*::typeid:
+                        params.$param = ($Type*)receiver.data;
+                    $case $i < $first:
+                        params.$param = *($Type*)receiver.data;
+                    $default:
+                        var $Arg = $Typefrom($param.type);
+                        if (!matches_slot(args[$i - $first], meta::describe($Arg))) return INVALID_ARGUMENT;
+                        params.$param = *($Arg*)args[$i - $first].data;
+                $endswitch
+            $endforeach
+            return @finish_call($Type, $Return, receiver, result, $func(...params));
+        $endif
     };
+}
+
+macro CallStatus @finish_call($Type, $Return, receiver, result, #call) @local
+{
+    $switch:
+        $case $Return == void: #call;
+        $case meta::fallible_void($Return):
+            if (catch #call) return CALL_FAILED;
+        $case $Return == $Type*:
+            if (#call != receiver.data) return INVALID_SELF;
+        $default:
+            *($Return*)result.data = #call;
+    $endswitch
+    return OK;
 }
 
 fn bool matches_slot(CallSlot slot, TypeDesc* expected) @local

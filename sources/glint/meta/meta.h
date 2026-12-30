@@ -55,6 +55,7 @@ enum {
     GMETA_METHOD = 1,
     GMETA_GETTER,
     GMETA_SETTER,
+    GMETA_STATIC,
 };
 
 typedef struct gmeta_Parameter {
@@ -86,6 +87,7 @@ enum {
 
 /// Pass one slot per parameter in declaration order. Pass NULL for result
 /// on void and fluent methods; otherwise supply writable result storage.
+/// For GMETA_STATIC, pass a zero-initialized receiver. All arguments are explicit.
 /// The caller keeps all storage live and supplies valid native values. For
 /// ECS attachments use gecs_ComponentRef_invoke to check liveness first.
 /// GMETA_INVALID_SELF means a fluent method ran but returned another pointer.
@@ -109,6 +111,8 @@ struct gmeta_Method {
     bool returns_self;
     /// A void? method returns GMETA_CALL_FAILED on a native fault.
     bool fallible;
+    /// Bindings may fill omitted or nil arguments with zeroes before invoking.
+    bool zero_defaults;
     gmeta_InvokeFn invoke;
 };
 

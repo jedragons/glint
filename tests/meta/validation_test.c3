@@ -21,6 +21,18 @@ fn void check_declarations()
     $assert meta::validation_error(Duplicate) == "Duplicate.other: duplicate public name 'count' already used by count";
 }
 
+fn void check_statics()
+{
+    meta::validate(Point);
+    $assert meta::validation_error(DuplicateStatic) == "DuplicateStatic.origin: duplicate static name 'origin'";
+    $assert meta::validation_error(Reserved) == "Reserved.lookup: reserved component operation 'get'";
+    $assert meta::validation_error(StaticPointer) == "StaticPointer.bad: unsupported parameter 'ptr' type void*";
+    $assert meta::validation_error(StaticSelf) != "";
+    $assert meta::validation_error(StaticRole) != "";
+    $assert meta::validation_error(StaticService) != "";
+    $assert meta::validation_error(DefaultInstance) == "DefaultInstance.reset: @ZeroDefaults requires a static function";
+}
+
 fn void check_singletons()
 {
     meta::validate(Service);
@@ -95,7 +107,30 @@ struct Point meta::@Value("Point")
     float x, y;
 }
 
+macro Point.statics(Point* $unused = null) => meta::@statics(origin, point_dot);
+fn Point origin() => { 0, 0 };
+fn float point_dot(Point a, Point b) meta::@Name("dot") => a.x * b.x + a.y * b.y;
 fn Point Point.plus(self, Point other) meta::@Method => { self.x + other.x, self.y + other.y };
+
+struct DuplicateStatic meta::@Value("DuplicateStatic") { int x; }
+macro DuplicateStatic.statics(DuplicateStatic* $unused = null) => meta::@statics(other_origin, origin);
+fn Point other_origin() meta::@Name("origin") => {};
+struct Reserved meta::@Component("Reserved") { int x; }
+macro Reserved.statics(Reserved* $unused = null) => meta::@statics(lookup);
+fn int lookup() meta::@Name("get") => 0;
+struct StaticPointer meta::@Value("StaticPointer") { int x; }
+macro StaticPointer.statics(StaticPointer* $unused = null) => meta::@statics(bad);
+fn void bad(void* ptr) {}
+struct StaticSelf meta::@Resource("StaticSelf") { int x; }
+macro StaticSelf.statics(StaticSelf* $unused = null) => meta::@statics(unsafe_self);
+fn StaticSelf* unsafe_self() => null;
+struct StaticRole meta::@Value("StaticRole") { int x; }
+macro StaticRole.statics(StaticRole* $unused = null) => meta::@statics(mixed);
+fn void mixed() meta::@Method {}
+typedef StaticService meta::@Singleton("glint.utility") = meta::Stateless;
+macro StaticService.statics(StaticService* $unused = null) => meta::@statics(origin);
+struct DefaultInstance meta::@Value("DefaultInstance") { int x; }
+fn void DefaultInstance.reset(&self, int value) meta::@Method meta::@ZeroDefaults { self.x = value; }
 
 enum Mode { ONCE, REPEATING }
 

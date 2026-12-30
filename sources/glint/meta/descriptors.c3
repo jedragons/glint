@@ -41,6 +41,7 @@ struct Method
     bool pointer_receiver;
     bool returns_self;
     bool fallible;
+    bool zero_defaults;
     InvokeFn invoke;
 }
 
@@ -129,28 +130,37 @@ macro Method[] methods_of($Type) @local
         var $method = meta::reflect_method($Type, $key);
         var $kind = meta::method_kind($method);
         $if $kind != MethodKind.HIDDEN:
-            var $Fn = $Typefrom($method.type);
-            var $Return = $Typefrom($Fn::returns);
-            $methods +++= { (Method){
-                .name = meta::method_name($method),
-                .kind = $kind,
-                .parameters = parameters_of($Fn),
-                .result = result_of($Type, $Return),
-                .pointer_receiver = $Fn::params[0].type == $Type*::typeid,
-                .returns_self = $Return == $Type*,
-                .fallible = meta::fallible_void($Return),
-                .invoke = meta::wrap_method($Type, &$Type.$eval($key)),
-            } };
+            $methods +++= { describe_method($Type, $method, $kind, &$Type.$eval($key)) };
         $endif
+    $endforeach
+    $foreach $entry : meta::statics_of($Type):
+        $methods +++= { describe_method($Type, $entry[0], MethodKind.STATIC, $entry[1]) };
     $endforeach
     return $methods;
 }
 
-macro Parameter[] parameters_of($Fn) @local
+macro Method describe_method($Type, $method, $kind, $func) @local
+{
+    var $Fn = $Typeof($func);
+    var $Return = $Typefrom($Fn::returns);
+    return {
+        .name = $kind == MethodKind.STATIC ? meta::field_name($method) : meta::method_name($method),
+        .kind = $kind,
+        .parameters = parameters_of($Fn, meta::first_argument($kind)),
+        .result = result_of($Type, $Return),
+        .pointer_receiver = $kind != MethodKind.STATIC &&& $Fn::params[0].type == $Type*::typeid,
+        .returns_self = $Return == $Type*,
+        .fallible = meta::fallible_void($Return),
+        .zero_defaults = $method.has_tag("glint_zero_defaults"),
+        .invoke = meta::wrap_method($Type, $func, $kind),
+    };
+}
+
+macro Parameter[] parameters_of($Fn, $first) @local
 {
     Parameter[] $params = {};
     $foreach $i, $param : $Fn::params:
-        $if $i > 0:
+        $if $i >= $first:
             $params +++= { (Parameter){ $param.name, &schema::DESC{$Typefrom($param.type)} } };
         $endif
     $endforeach
