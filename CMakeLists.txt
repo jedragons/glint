@@ -70,6 +70,7 @@ set(GLINT_C3_SOURCES
     "${PROJECT_SOURCE_DIR}/sources/glint/modules/script/values.c3"
     "${PROJECT_SOURCE_DIR}/sources/glint/modules/script/components.c3"
     "${PROJECT_SOURCE_DIR}/sources/glint/modules/script/behaviors.c3"
+    "${PROJECT_SOURCE_DIR}/sources/glint/modules/script/require.c3"
     "${PROJECT_SOURCE_DIR}/sources/glint/modules/script/module.c3"
     "${PROJECT_SOURCE_DIR}/sources/glint/modules/texture/module.c3"
     "${PROJECT_SOURCE_DIR}/sources/glint/modules/texture/texture_asset.c3"

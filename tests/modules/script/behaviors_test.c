@@ -221,6 +221,179 @@ GUNIT_TEST(invalid_reload_preserves_script_and_can_be_retried,
     );
 )
 
+GUNIT_TEST(required_module_reloads_transitive_importers,
+    gscript_behavior__TestContext context = {0};
+    gunit_defer(gscript_behavior__test_free, &context);
+    gunit_assert("load services", gscript_behavior__test_create(&context, true));
+    gunit_assert("write leaf", gscript_behavior__test_file(&context, 0, "glint-step.luau",
+        "loads = (loads or 0) + 1; return { step = 1 }"));
+    gunit_assert("write intermediate module", gscript_behavior__test_file(&context, 1, "glint-counter.lua",
+        "local step = require('./glint-step').step\n"
+        "return function(e) e.count += step end"));
+    gunit_assert("write behavior", gscript_behavior__test_file(&context, 2, "glint-consumer.luau",
+        "local tick = require('./glint-counter')\n"
+        "assert(tick == require('./sub/../glint-counter.lua'))\n"
+        "return {setup = function(e) e.count = 0 end, update = tick}"));
+    gunit_assert("first consumer", gscript_behavior__test_attach(&context, "/glint-consumer.luau", "a"));
+    gunit_assert("second consumer", gscript_behavior__test_attach(&context, "/glint-consumer.luau", "b"));
+    gunit_assert("first tick", gmod_Modules_update(context.alloc, context.modules));
+    gunit_assert("shared evaluation", gscript_behavior__test_run(&context, "assert(loads == 1 and a.count == 1 and b.count == 1)"));
+
+    gunit_assert("break leaf", gscript_behavior__test_write_file(context.files[0], "return {"));
+    gunit_assert("keep old callbacks", gmod_Modules_update(context.alloc, context.modules));
+    gunit_assert("error consumed", lua_gettop(context.lua) == 0);
+    gunit_assert("edit leaf only", gscript_behavior__test_write_file(context.files[0],
+        "loads += 1; return { step = 10 }"));
+    gunit_assert("reload through module update", gmod_Modules_update(context.alloc, context.modules));
+    gunit_assert("refresh captured function once and preserve state",
+        gscript_behavior__test_run(&context, "assert(loads == 2 and a.count == 12 and b.count == 12)"));
+
+    gunit_assert("remove import", gscript_behavior__test_write_file(context.files[1],
+        "return function(e) e.count += 100 end"));
+    gunit_assert("delete old dependency in the same frame", remove(context.files[0]) == 0);
+    gunit_assert("accept new dependency graph", gmod_Modules_update(context.alloc, context.modules));
+    gunit_assert("recreate unused leaf", gscript_behavior__test_write_file(context.files[0], "error('unused')"));
+    gunit_assert("skip unused source", gmod_Modules_update(context.alloc, context.modules));
+    gunit_assert("updated callbacks", gscript_behavior__test_run(&context, "assert(a.count == 212 and b.count == 212)"));
+)
+
+GUNIT_TEST(required_module_rolls_back_all_consumers,
+    gscript_behavior__TestContext context = {0};
+    gunit_defer(gscript_behavior__test_free, &context);
+    gunit_assert("create manager", gscript_behavior__test_create(&context, false));
+    gunit_assert("write shared module", gscript_behavior__test_file(&context, 0, "glint-common.luau", "return 1"));
+    gunit_assert("write first consumer", gscript_behavior__test_file(&context, 1, "glint-first.luau",
+        "local n = require('./glint-common'); return { update = function(e) e.n = n end }"));
+    gunit_assert("write second consumer", gscript_behavior__test_file(&context, 2, "glint-second.luau",
+        "local n = require('./glint-common'); assert(n == 1); return { update = function(e) e.n = n end }"));
+    gunit_assert("attach first", gscript_behavior__test_attach(&context, "/glint-first.luau", "a"));
+    gunit_assert("attach second", gscript_behavior__test_attach(&context, "/glint-second.luau", "b"));
+    gunit_assert("break second consumer", gscript_behavior__test_write_file(context.files[0], "return 20"));
+    gunit_assert("frame survives", gscript_behavior_update(context.alloc, context.behaviors));
+    gunit_assert("callbacks and cached export agree", gscript_behavior__test_run(&context,
+        "assert(a.n == 1 and b.n == 1 and require('./glint-common') == 1)"));
+    gunit_assert("fix only the importer", gscript_behavior__test_write_file(context.files[2],
+        "local n = require('./glint-common'); return { update = function(e) e.n = n + 1 end }"));
+    gunit_assert("retry whole change", gscript_behavior_update(context.alloc, context.behaviors));
+    gunit_assert("commit both consumers", gscript_behavior__test_run(&context,
+        "assert(a.n == 20 and b.n == 21 and require('./glint-common') == 20)"));
+)
+
+GUNIT_TEST(required_module_discards_new_imports_on_failure,
+    gscript_behavior__TestContext context = {0};
+    gunit_defer(gscript_behavior__test_free, &context);
+    gunit_assert("create manager", gscript_behavior__test_create(&context, false));
+    gunit_assert("write behavior", gscript_behavior__test_file(&context, 0, "glint-switch.luau",
+        "return { update = function(e) e.value = 1 end }"));
+    gunit_assert("attach behavior", gscript_behavior__test_attach(&context, "/glint-switch.luau", "a"));
+    gunit_assert("write new module", gscript_behavior__test_file(&context, 1, "glint-new.luau",
+        "attempts = (attempts or 0) + 1; return attempts"));
+    gunit_assert("reject new import", gscript_behavior__test_write_file(context.files[0],
+        "local n = require('./glint-new'); error('reject')"));
+    gunit_assert("reject edit", gscript_behavior_update(context.alloc, context.behaviors));
+    gunit_assert("no retry on idle frame", gscript_behavior_update(context.alloc, context.behaviors));
+    gunit_assert("old behavior remains active", gscript_behavior__test_run(&context,
+        "assert(a.value == 1 and attempts == 1)"));
+    gunit_assert("accept new import", gscript_behavior__test_write_file(context.files[0],
+        "local n = require('./glint-new'); return { update = function(e) e.value = n end }"));
+    gunit_assert("commit corrected behavior", gscript_behavior_update(context.alloc, context.behaviors));
+    gunit_assert("fresh exports shared by require and behavior", gscript_behavior__test_run(&context,
+        "assert(a.value == 2 and attempts == 2 and require('./glint-new') == 2)"));
+)
+
+GUNIT_TEST(require_resolves_from_the_caller,
+    gscript_behavior__TestContext context = {0};
+    gunit_defer(gscript_behavior__test_free, &context);
+    gunit_assert("create manager", gscript_behavior__test_create(&context, false));
+    gunit_assert("mount package", gvfs_mount(context.alloc, context.vfs, "/pkg", "."));
+    gunit_assert("write package", gscript_behavior__test_file(&context, 0, "init.luau",
+        "local sibling = require('./glint-flag')\n"
+        "assert(sibling == false or sibling == 42)\n"
+        "return function() return require('@self/glint-flag') end"));
+    gunit_assert("write module", gscript_behavior__test_file(&context, 1, "glint-flag.luau",
+        "flags = (flags or 0) + 1; return false"));
+    gunit_assert("write caller", gscript_behavior__test_file(&context, 2, "glint-late.luau",
+        "local read = require('../pkg'); return { update = function(e) e.value = read() end }"));
+    gunit_assert("attach nested script", gscript_behavior__test_attach(&context, "/pkg/glint-late.luau", "a"));
+    gunit_assert("call from package", gscript_behavior_update(context.alloc, context.behaviors));
+    gunit_assert("cache by virtual path, including false", gscript_behavior__test_run(&context,
+        "assert(a.value == false and require('./glint-flag') == false and flags == 2)"));
+    gunit_assert("edit dynamic import", gscript_behavior__test_write_file(context.files[1], "return 42"));
+    gunit_assert("reload dynamic import", gscript_behavior_update(context.alloc, context.behaviors));
+    gunit_assert("new export", gscript_behavior__test_run(&context, "assert(a.value == 42)"));
+)
+
+GUNIT_TEST(require_aliases_share_cache_and_reload,
+    gscript_behavior__TestContext context = {0};
+    gunit_defer(gscript_behavior__test_free, &context);
+    gunit_assert("create manager", gscript_behavior__test_create(&context, false));
+    gunit_assert("mount nested caller", gvfs_mount(context.alloc, context.vfs, "/actors", "."));
+    gunit_assert("mount engine scripts", gvfs_mount(context.alloc, context.vfs, "/glint", "."));
+    gunit_assert("write game settings", gscript_behavior__test_file(&context, 0, "glint-settings.luau",
+        "return { step = 2 }"));
+    gunit_assert("write engine helper", gscript_behavior__test_file(&context, 1, "glint-helper.luau",
+        "local settings = require('@game/glint-settings')\n"
+        "return { step = settings.step * 3 }"));
+    gunit_assert("write nested behavior", gscript_behavior__test_file(&context, 2, "glint-actor.luau",
+        "local helper = require('@glint/glint-helper')\n"
+        "assert(helper == require('../glint/glint-helper'))\n"
+        "assert(helper == require('@GAME/glint/glint-helper.luau'))\n"
+        "assert(require('@game/glint-settings') == require('../glint-settings'))\n"
+        "return { update = function(e) e.step = helper.step end }"));
+    gunit_assert("attach nested behavior", gscript_behavior__test_attach(&context, "/actors/glint-actor.luau", "a"));
+    gunit_assert("first tick", gscript_behavior_update(context.alloc, context.behaviors));
+    gunit_assert("both aliases resolve independently of the caller",
+        gscript_behavior__test_run(&context, "assert(a.step == 6)"));
+    gunit_assert("edit game settings", gscript_behavior__test_write_file(context.files[0], "return { step = 11 }"));
+    gunit_assert("reload via both aliases", gscript_behavior_update(context.alloc, context.behaviors));
+    gunit_assert("refresh captured exports", gscript_behavior__test_run(&context, "assert(a.step == 33)"));
+    gunit_assert("reject malformed aliases and traversal", gscript_behavior__test_run(&context,
+        "for _, name in {'@game', '@glint/', '@games/glint-settings', '@game/../glint-settings',\n"
+        "    '@glint/../glint-settings', '@glint/sub/../../glint-settings'} do\n"
+        "    assert(not pcall(require, name), name)\n"
+        "end"));
+)
+
+GUNIT_TEST(require_in_update_recovers_after_a_failed_first_load,
+    gscript_behavior__TestContext context = {0};
+    gunit_defer(gscript_behavior__test_free, &context);
+    gunit_assert("create manager", gscript_behavior__test_create(&context, false));
+    gunit_assert("write broken leaf", gscript_behavior__test_file(&context, 0, "glint-lazy-leaf.luau", "return {"));
+    gunit_assert("write lazy module", gscript_behavior__test_file(&context, 1, "glint-lazy.luau",
+        "return require('./glint-lazy-leaf')"));
+    gunit_assert("write behavior", gscript_behavior__test_file(&context, 2, "glint-lazy-user.luau",
+        "return { update = function(e) e.value = require('./glint-lazy') end }"));
+    gunit_assert("attach behavior", gscript_behavior__test_attach(&context, "/glint-lazy-user.luau", "a"));
+    gunit_assert("callback error is consumed", gscript_behavior_update(context.alloc, context.behaviors));
+    gunit_assert("no value yet", gscript_behavior__test_run(&context, "assert(a.value == nil)"));
+    gunit_assert("correct the leaf only", gscript_behavior__test_write_file(context.files[0], "return 1234"));
+    gunit_assert("retry callback", gscript_behavior_update(context.alloc, context.behaviors));
+    gunit_assert("consumer enabled again", gscript_behavior__test_run(&context, "assert(a.value == 1234)"));
+)
+
+GUNIT_TEST(require_reports_errors_and_allows_retry,
+    gscript_behavior__TestContext context = {0};
+    gunit_defer(gscript_behavior__test_free, &context);
+    gunit_assert("create manager", gscript_behavior__test_create(&context, false));
+    gunit_assert("write module", gscript_behavior__test_file(&context, 0, "glint-cycle.luau", "return require('./glint-other')"));
+    gunit_assert("write cycle", gscript_behavior__test_file(&context, 1, "glint-other.luau", "return require('./glint-cycle')"));
+    gunit_assert("write nil export", gscript_behavior__test_file(&context, 2, "glint-nil.luau", "return nil"));
+    gunit_assert("reject invalid requests", gscript_behavior__test_run(&context,
+        "for _, name in {'../glint-cycle', './missing', 'glint-cycle', '/glint-cycle', './glint-cycle\\0'} do\n"
+        "    assert(not pcall(require, name))\n"
+        "end\n"
+        "local ok, err = pcall(require, './glint-cycle')\n"
+        "assert(not ok and string.find(err, 'cyclic require', 1, true), tostring(err))\n"
+        "assert(not pcall(require, './glint-nil'))"));
+    gunit_assert("remove cycle", gscript_behavior__test_write_file(context.files[1], "return 'ready'"));
+    gunit_assert("retry before polling", gscript_behavior__test_run(&context,
+        "assert(require('./glint-cycle') == 'ready'); savedRequire = require"));
+    gunit_assert("destroy manager", gscript_behavior_destroy(context.alloc, context.behaviors));
+    context.behaviors = NULL;
+    gunit_assert("saved function cannot use freed service", gscript_behavior__test_run(&context,
+        "local ok, err = pcall(savedRequire, './glint-cycle'); assert(not ok and string.find(err, 'script service'))"));
+)
+
 GUNIT_TEST(shutdown_rejects_new_behavior_spawns,
     gscript_behavior__TestContext context = {0};
     gunit_defer(gscript_behavior__test_free, &context);
