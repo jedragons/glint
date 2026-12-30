@@ -77,6 +77,26 @@ GUNIT_TEST(vector_values,
         gunit_assert("construct a default vector", gtypes__test_run(&context, source));
     })
 
+    GUNIT_SECTION("calls static functions without a receiver", {
+        const char* source =
+            "local dot = Vec2.dot\n"
+            "local a = Vec2.new(nil, 4)\n"
+            "local b = Vec2.new(3)\n"
+            "assert(a.x == 0 and b.y == 0 and dot(a, b) == 0)\n"
+            "assert(dot(a + b, Vec2.new(2, 3)) == 18)\n"
+            "assert(Vec2.zero():length() == 0 and a.dot == nil)\n"
+            "assert(not pcall(dot, a) and not pcall(dot, a, b, b))\n"
+            "assert(not pcall(dot, false, a) and not pcall(Vec2.new, false))\n"
+            "assert(not pcall(Vec2.new, '1'))\n"
+            "local ok, err = pcall(Vec2.new, 1, 2, 3)\n"
+            "assert(not ok and string.find(err, 'Vec2.new expects at most 2 arguments', 1, true))\n"
+            "local proxy = setmetatable({x = 2}, {__index = function() error('unexpected read') end})\n"
+            "assert(dot(proxy, b) == 6)\n"
+            "assert(not pcall(function() return Vec2:dot(a, b) end))\n"
+            "assert(not pcall(Vec2.zero, 1))\n";
+        gunit_assert("vector type table", gtypes__test_run(&context, source));
+    })
+
     GUNIT_SECTION("allows a component to be reassigned", {
         const char* source =
             "local vector = Vec2.new(6, 8)\n"
@@ -146,6 +166,13 @@ GUNIT_TEST(rectangle_construction,
             "assert(rect.w == 0)\n"
             "assert(rect.h == 0)\n";
         gunit_assert("construct a default rectangle", gtypes__test_run(&context, source));
+    })
+
+    GUNIT_SECTION("defaults nil and omitted components independently", {
+        const char* source =
+            "local rect = Rect.new(2, nil, 7)\n"
+            "assert(rect.x == 2 and rect.y == 0 and rect.w == 7 and rect.h == 0)\n";
+        gunit_assert("construct a partial rectangle", gtypes__test_run(&context, source));
     })
 
     GUNIT_SECTION("takes an explicit position and size", {
