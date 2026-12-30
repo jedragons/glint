@@ -32,6 +32,33 @@ bk example:run glint_atlas
 See the Luau scripts for the [timer](examples/basic/game.luau) and
 [sprite atlas](examples/2d/atlas/game.luau) examples.
 
+### Luau modules and hot reload
+
+Use `require` in a behavior or another module. For example, the timer imports
+[a function](examples/basic/tickMessage.luau) that formats its log message:
+
+```luau
+local tickMessage = require("./tickMessage")
+```
+
+Paths resolve inside the virtual filesystem relative to the calling file.
+Use `./` or `../`. Glint tries `.luau`, `.lua`, `/init.luau`, then `/init.lua`.
+Inside an `init` file, `./` addresses siblings of the package and `@self/`
+addresses its children. Each module returns a non-nil value, cached by virtual
+path. Behavior scripts must return tables.
+
+Edit `tickMessage.luau` while the basic example runs. The next tick uses the
+new message without restarting the timer. Glint watches files backed by native
+paths and re-evaluates changed modules and their importers before the next
+update. Edits from the same frame are applied together. If initialization
+fails, the previous exports and callbacks stay active until another watched
+file changes. `setup` does not run again.
+
+Keep persistent state on entities. Module locals are recreated, and values
+saved elsewhere still refer to the old exports. Keep module initialization
+free of side effects: changes to globals or game state cannot be rolled back.
+Attach behaviors from callbacks; attachments are blocked during reload.
+
 ## Using Glint in your project
 
 ### CMake

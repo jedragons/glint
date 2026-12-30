@@ -23,10 +23,11 @@ typedef struct gscript_behavior_Behavior {
 } gscript_behavior_Behavior;
 
 /// Create the world's behavior manager and register the "lua" asset type.
+/// Enables relative Luau `require` through the VFS for this runtime.
 ///
 /// # Ownership
 ///
-/// One manager per world. World, runtime, VFS and cache must outlive it.
+/// One manager per world and runtime. World, runtime, VFS and cache must outlive it.
 gscript_behavior_Behaviors* gscript_behavior_new(
     gscript_lua_Runtime* script,
     gecs_World* world,
@@ -44,7 +45,9 @@ const char* gscript_asset_path(const gscript_Asset* asset);
 /// Initial load failures leave an error on the Lua stack.
 bool gscript_behavior_attach(gscript_behavior_Behaviors* behaviors, gecs_Entity entity, const char* path);
 
-/// Run behavior updates. Failed reloads retain the previous script.
+/// Poll for edits and reload changed scripts and their importers before updates.
+/// Failed reloads retain the previous exports. Reloads preserve entity state
+/// and do not call setup again.
 ///
 /// # Errors
 ///

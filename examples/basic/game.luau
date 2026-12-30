@@ -1,3 +1,5 @@
+local tickMessage = require("./tickMessage")
+
 local game: Behavior = {}
 
 function game.setup(entity: Entity)
@@ -10,7 +12,7 @@ function game.update(entity: Entity)
 	timer:tick()
 
 	if timer.just_finished then
-		log_info(`Game timer tick after {timer.duration} seconds!`)
+		log_info(tickMessage(timer.duration))
 	end
 end
 

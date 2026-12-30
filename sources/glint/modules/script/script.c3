@@ -9,6 +9,7 @@ struct Runtime
 {
     Allocator* allocator;
     Lua* lua;
+    Behaviors* behaviors;
     AttachFn attach_callback;
     void* attach_user;
     DestroyCallback destroy_callback;
@@ -27,7 +28,7 @@ fn Runtime* new_runtime(Allocator* allocator) @export("gscript_lua_new")
     if (!rt) return null;
     rt.allocator = allocator;
     rt.lua = luau::new(&vm_allocate, allocator) ?? null;
-    if (!rt.lua || !@ok(rt.lua.exec_raw(&open_libraries, allocator)))
+    if (!rt.lua || !@ok(rt.lua.exec_raw(&open_libraries, rt)))
     {
         destroy_runtime(allocator, rt);
         return null;
@@ -116,9 +117,13 @@ fn void* vm_allocate(void* context, void* ptr, usz old_size, usz size) @local
 
 fn int open_libraries(Lua* lua) @local
 {
-    register_entity(lua.context(), lua);
+    Runtime* rt = lua.context();
+    register_entity(rt.allocator, lua);
     lua.load_std_libs({ BASE, STRING, MATH, TABLE, DEBUG });
     register_logging(lua);
+    lua.push_light_userdata(rt);
+    lua.create_c_function("require", &require_module, 1);
+    lua.set_global("require");
     return 0;
 }
 
