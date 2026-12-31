@@ -25,6 +25,12 @@ fn void check_declarations()
 fn void check_constructors()
 {
     meta::validate(Marker);
+    // Exercise descriptor generation for every constructor kind, including new ones.
+    $foreach $kind : ConstructorKind::values:
+        $if $kind != ConstructorKind.NONE &&& !Point::has_tag($kind.tag):
+            $error "Missing constructor on the Point fixture: " +++ $kind.tag;
+        $endif
+    $endforeach
     $if $feat(GLINT_ATTR_DEFAULTS):
         meta::validate(Implicit);
         $assert meta::constructor_name(Implicit, ConstructorKind.FIELD) == "new";

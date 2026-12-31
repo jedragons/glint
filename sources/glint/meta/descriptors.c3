@@ -146,24 +146,33 @@ macro Method[] methods_of($Type) @local
 
 macro Method describe_constructor($Type, $kind) @local
 {
-    Parameter[] $params = {};
-    $if $kind == ConstructorKind.FIELD:
-        $foreach $field : $Type::members:
-            $if meta::is_visible($field):
-                $params +++= { (Parameter){ meta::field_name($field), &schema::DESC{$Typefrom($field.type)} } };
-            $endif
-        $endforeach
-    $endif
+    var $params = constructor_parameters($Type, $kind);
     return {
         .name = meta::constructor_name($Type, $kind),
         .kind = MethodKind.STATIC,
         .constructor = $kind,
         .parameters = $params,
         .result = &schema::DESC{$Type},
-        .zero_defaults = $kind == ConstructorKind.FIELD,
+        .zero_defaults = $kind.zero_defaults,
         .explicit_name = meta::explicit_constructor_name($Type, $kind),
-        .invoke = meta::wrap_constructor($Type, $params.len),
+        .invoke = meta::wrap_constructor($Type, $kind, $params.len),
     };
+}
+
+macro Parameter[] constructor_parameters($Type, $kind) @local
+{
+    $switch $kind:
+        $case DEFAULT: return {};
+        $case FIELD:
+            Parameter[] $params = {};
+            $foreach $field : $Type::members:
+                $if meta::is_visible($field):
+                    $params +++= { (Parameter){ meta::field_name($field), &schema::DESC{$Typefrom($field.type)} } };
+                $endif
+            $endforeach
+            return $params;
+        $default: $error "Unsupported constructor tag: " +++ $kind.tag;
+    $endswitch
 }
 
 macro Method describe_method($Type, $method, $kind, $func) @local

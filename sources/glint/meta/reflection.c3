@@ -10,11 +10,11 @@ enum MethodKind : uint
     STATIC,
 }
 
-enum ConstructorKind : uint
+enum ConstructorKind : uint (String tag, String fallback_name, bool zero_defaults)
 {
-    NONE,
-    DEFAULT,
-    FIELD,
+    NONE    { "", "", false },
+    DEFAULT { "glint_default_constructor", "default", false },
+    FIELD   { "glint_field_constructor", "new", true },
 }
 
 <* Validate the reflected declaration, then register its native layout under the public name. *>
@@ -62,36 +62,26 @@ macro reflect_method($Type, $name) => $reflect($Type.$eval($name));
 macro constructors_of($Type)
 {
     ConstructorKind[] $kinds = {};
-    $if $Type::has_tag("glint_default_constructor"):
-        $kinds +++= { ConstructorKind.DEFAULT };
-    $endif
-    $if $Type::has_tag("glint_field_constructor"):
-        $kinds +++= { ConstructorKind.FIELD };
-    $endif
+    $foreach $kind : ConstructorKind::values:
+        $if $kind != ConstructorKind.NONE &&& $Type::has_tag($kind.tag):
+            $kinds +++= { $kind };
+        $endif
+    $endforeach
     return $kinds;
 }
 
 macro constructor_name($Type, $kind)
 {
     $if explicit_constructor_name($Type, $kind):
-        return constructor_tag($Type, $kind);
+        return $Type::get_tag($kind.tag);
     $endif
-    return $kind == ConstructorKind.FIELD ? "new" : "default";
+    return $kind.fallback_name;
 }
 
 macro explicit_constructor_name($Type, $kind)
 {
-    var $name = constructor_tag($Type, $kind);
+    var $name = $Type::get_tag($kind.tag);
     return !($Typeof($name) == void* &&& $name == null);
-}
-
-macro constructor_tag($Type, $kind) @local
-{
-    $if $kind == ConstructorKind.FIELD:
-        return $Type::get_tag("glint_field_constructor");
-    $else
-        return $Type::get_tag("glint_default_constructor");
-    $endif
 }
 
 <*
