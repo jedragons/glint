@@ -7,11 +7,20 @@ struct Point meta::@Value("Point")
 }
 
 faultdef NEGATIVE;
-fn void Point.origin(&self) meta::@DefaultConstructor { self.x = 1; }
+
+fn void Point.origin(&self) meta::@DefaultConstructor
+{
+    self.x = 1;
+}
+
 fn void? Point.init(&self, float x, float y) meta::@Constructor
 {
     self.x = x;
-    if (y < 0) return NEGATIVE~;
+    if (y < 0)
+    {
+        return NEGATIVE~;
+    }
+
     self.y = y;
 }
 
@@ -32,8 +41,13 @@ struct Stats @align(32) meta::@Component("game.Stats") meta::@FieldConstructor m
     int hidden meta::@Ignore;
 }
 
-struct Owned meta::@Component("Owned") meta::@FieldConstructor { int count; }
+struct Owned meta::@Component("Owned") meta::@FieldConstructor
+{
+    int count;
+}
+
 bool owned_initialized @local;
+
 struct Other meta::@Component("Other") { int count; }
 struct Texture meta::@Resource("Texture") { int width; }
 
@@ -41,7 +55,11 @@ fn bool test_components(World* world, Lua* lua) @export("gtest_script_components
 {
     Component stats = world.@register_component(Stats);
     if (!stats || !world.@register_component(Other) ||
-        !world.@register_component(Owned, &release_owned)) return false;
+        !world.@register_component(Owned, &release_owned))
+    {
+        return false;
+    }
+
     script::push_statics(lua, meta::describe(Point));
     lua.set_global("Point");
     script::push_component_type(lua, world, stats);
@@ -58,14 +76,38 @@ fn bool test_components(World* world, Lua* lua) @export("gtest_script_components
     lua.set_global("copyOwned");
     script::push_statics(lua, meta::describe(Texture));
     lua.set_global("Texture");
-    if (catch lua.exec(STATICS, "=statics")) return false;
-    if (catch lua.exec(RESULTS, "=results")) return false;
-    if (catch lua.exec(FIELDS, "=fields")) return false;
-    if (catch lua.exec(METHODS, "=methods")) return false;
-    if (catch lua.exec(LIFETIME, "=lifetime")) return false;
-    if (catch lua.exec(DETACHED, "=detached")) return false;
+
+    if (catch lua.exec(STATICS, "=statics"))
+    {
+        return false;
+    }
+    if (catch lua.exec(RESULTS, "=results"))
+    {
+        return false;
+    }
+    if (catch lua.exec(FIELDS, "=fields"))
+    {
+        return false;
+    }
+    if (catch lua.exec(METHODS, "=methods"))
+    {
+        return false;
+    }
+    if (catch lua.exec(LIFETIME, "=lifetime"))
+    {
+        return false;
+    }
+    if (catch lua.exec(DETACHED, "=detached"))
+    {
+        return false;
+    }
+
     raw::lua_gc(lua, raw::LUA_GCCOLLECT, 0);
-    if (catch lua.exec(AFTER_GC, "=after_gc")) return false;
+    if (catch lua.exec(AFTER_GC, "=after_gc"))
+    {
+        return false;
+    }
+
     return !owned_initialized && !source.current && lua.top() == 0;
 }
 
@@ -262,13 +304,22 @@ const String AFTER_GC = `
 `;
 
 macro Stats.statics(Stats* $unused = null) => meta::@statics(offset_point, lookup_point);
+
 fn Point offset_point(Point p, float x, float y) meta::@Name("offset") => { p.x + x, p.y + y };
 
 faultdef NOT_FOUND, INVALID_INDEX, INVALID_HEALTH;
+
 fn Point? lookup_point(int index) meta::@Name("lookup") meta::@NilOn(NOT_FOUND)
 {
-    if (!index) return NOT_FOUND~;
-    if (index < 0) return INVALID_INDEX~;
+    if (!index)
+    {
+        return NOT_FOUND~;
+    }
+    if (index < 0)
+    {
+        return INVALID_INDEX~;
+    }
+
     return { (float)index, 0 };
 }
 
@@ -276,8 +327,15 @@ fn int? Stats.available(self) meta::@Get("available") meta::@NilOn(meta::NIL) =>
 
 fn int? Stats.require_health(self) meta::@Method meta::@Name("requireHealth")
 {
-    if (!self.current) return meta::NIL~;
-    if (self.current < 0) return INVALID_HEALTH~;
+    if (!self.current)
+    {
+        return meta::NIL~;
+    }
+    if (self.current < 0)
+    {
+        return INVALID_HEALTH~;
+    }
+
     return self.current;
 }
 
@@ -309,13 +367,23 @@ fn Point Stats.move(&self, Point offset, float scale) meta::@Method
 
 fn void? Other.init(&self, int n) meta::@Constructor
 {
-    if (n < 0) return NEGATIVE~;
+    if (n < 0)
+    {
+        return NEGATIVE~;
+    }
+
     self.count = n;
 }
 
-fn void Other.add(&self, int n) meta::@Method { self.count += n; }
+fn void Other.add(&self, int n) meta::@Method
+{
+    self.count += n;
+}
 
-fn void Owned.init(&self) meta::@DefaultConstructor { owned_initialized = true; }
+fn void Owned.init(&self) meta::@DefaultConstructor
+{
+    owned_initialized = true;
+}
 
 fn int copy_owned(Lua* lua) @local
 {

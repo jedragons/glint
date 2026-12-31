@@ -141,10 +141,18 @@ fn float point_dot(Point a, Point b) meta::@Name("dot") => a.x * b.x + a.y * b.y
 fn Point Point.plus(self, Point other) meta::@Method => { self.x + other.x, self.y + other.y };
 
 faultdef ZERO_LENGTH, INVALID_LENGTH;
+
 fn Point? Point.rescale(self, float length) meta::@Method meta::@NilOn(ZERO_LENGTH)
 {
-    if (length == 0) return ZERO_LENGTH~;
-    if (length < 0) return INVALID_LENGTH~;
+    if (length == 0)
+    {
+        return ZERO_LENGTH~;
+    }
+    if (length < 0)
+    {
+        return INVALID_LENGTH~;
+    }
+
     return { self.x / length, self.y / length };
 }
 
@@ -157,23 +165,70 @@ struct Marker meta::@Value("Marker") meta::@FieldConstructor meta::@DefaultConst
     uint id meta::@ReadOnly meta::@Name("number");
 }
 
-struct ComponentCtor meta::@Component("Component") meta::@FieldConstructor { int x; }
-fn void ComponentCtor.init(&self) meta::@DefaultConstructor { self.x = 1; }
-struct ResourceCtor meta::@Resource("Resource") meta::@DefaultConstructor { int x; }
+struct ComponentCtor meta::@Component("Component") meta::@FieldConstructor
+{
+    int x;
+}
+
+fn void ComponentCtor.init(&self) meta::@DefaultConstructor
+{
+    self.x = 1;
+}
+
+struct ResourceCtor meta::@Resource("Resource") meta::@DefaultConstructor
+{
+    int x;
+}
+
 typedef SingletonCtor meta::@Singleton("glint.service") meta::@FieldConstructor = meta::Stateless;
-struct EmptyCtor meta::@Value("Empty") meta::@FieldConstructor { int x meta::@Ignore; }
-struct BadReceiver meta::@Value("BadReceiver") { int x; }
+
+struct EmptyCtor meta::@Value("Empty") meta::@FieldConstructor
+{
+    int x meta::@Ignore;
+}
+
+struct BadReceiver meta::@Value("BadReceiver")
+{
+    int x;
+}
+
 fn void BadReceiver.init(self) meta::@DefaultConstructor {}
-struct InvalidCtor meta::@Value("Invalid") { int x; }
+
+struct InvalidCtor meta::@Value("Invalid")
+{
+    int x;
+}
+
 fn void InvalidCtor.init(&self) meta::@Constructor {}
-struct NamedCtor meta::@Value("Named") { int x; }
+
+struct NamedCtor meta::@Value("Named")
+{
+    int x;
+}
+
 fn void NamedCtor.init(&self) meta::@DefaultConstructor meta::@Name("zero") {}
-struct DuplicateCtor meta::@Value("Duplicate") meta::@FieldConstructor { int x; }
+
+struct DuplicateCtor meta::@Value("Duplicate") meta::@FieldConstructor
+{
+    int x;
+}
+
 fn void DuplicateCtor.init(&self, int x) meta::@Constructor {}
-struct DuplicateDefault meta::@Value("Duplicate") meta::@DefaultConstructor { int x; }
+
+struct DuplicateDefault meta::@Value("Duplicate") meta::@DefaultConstructor
+{
+    int x;
+}
+
 fn void DuplicateDefault.init(&self) meta::@DefaultConstructor {}
-struct StaticCollision meta::@Value("Collision") meta::@DefaultConstructor { int x; }
+
+struct StaticCollision meta::@Value("Collision") meta::@DefaultConstructor
+{
+    int x;
+}
+
 macro StaticCollision.statics(StaticCollision* $unused = null) => meta::@statics(make);
+
 fn Point make() meta::@Name("new") => {};
 
 struct DuplicateStatic meta::@Value("DuplicateStatic") { int x; }
@@ -281,20 +336,58 @@ fn int* BadReturn.read(&self) meta::@Method => &self.value;
 struct BadTags meta::@Value("BadTags") { int value; }
 fn int BadTags.read(self) meta::@Get("total") meta::@Method => self.value;
 
-struct Property meta::@Value("Property") { int value; }
-fn int? Property.read(self) meta::@Get("total") => self.value;
-fn void Property.write(&self, int n) meta::@Set("total") { self.value = n; }
+struct Property meta::@Value("Property")
+{
+    int value;
+}
 
-struct Infallible meta::@Value("Infallible") { int x; }
+fn int? Property.read(self) meta::@Get("total") => self.value;
+
+fn void Property.write(&self, int n) meta::@Set("total")
+{
+    self.value = n;
+}
+
+struct Infallible meta::@Value("Infallible")
+{
+    int x;
+}
+
 fn int Infallible.read(self) meta::@Method meta::@NilOn(meta::NIL) => self.x;
-struct NoValue meta::@Value("NoValue") { int x; }
+
+struct NoValue meta::@Value("NoValue")
+{
+    int x;
+}
+
 fn void? NoValue.run(self) meta::@Method meta::@NilOn(meta::NIL) {}
-struct VoidStatic meta::@Value("VoidStatic") { int x; }
+
+struct VoidStatic meta::@Value("VoidStatic")
+{
+    int x;
+}
+
 macro VoidStatic.statics(VoidStatic* $unused = null) => meta::@statics(finish);
+
 fn void finish() meta::@NilOn(meta::NIL) {}
-struct NotFault meta::@Value("NotFault") { int x; }
+
+struct NotFault meta::@Value("NotFault")
+{
+    int x;
+}
+
 fn int? NotFault.find(self) meta::@Method meta::@NilOn(1) => self.x;
-struct VoidGetter meta::@Value("VoidGetter") { int x; }
+
+struct VoidGetter meta::@Value("VoidGetter")
+{
+    int x;
+}
+
 fn void? VoidGetter.read(self) meta::@Get("total") {}
-struct FalliblePointer meta::@Value("FalliblePointer") { int x; }
+
+struct FalliblePointer meta::@Value("FalliblePointer")
+{
+    int x;
+}
+
 fn void*? FalliblePointer.read(self) meta::@Method => null;

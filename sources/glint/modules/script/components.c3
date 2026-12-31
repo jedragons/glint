@@ -20,7 +20,11 @@ struct ComponentHandle @local luau::@Type("glint.Component")
 fn void push_component_type(Lua* lua, World* world, Component id)
 {
     Runtime* rt = runtime(lua);
-    if (!world || !rt || rt.world != world) lua.raise("component world is not bound to this VM");
+    if (!world || !rt || rt.world != world)
+    {
+        lua.raise("component world is not bound to this VM");
+    }
+
     TypeDesc* type = check_component_type(lua, world, id);
     ComponentBinding* binding = lua.create_userdata(ComponentBinding);
     *binding = { world, id, type };
@@ -50,9 +54,16 @@ fn void push_detached_component(Lua* lua, CallSlot value)
 fn void* push_detached_storage(Lua* lua, TypeDesc* type) @private
 {
     Runtime* rt = runtime(lua);
-    if (!rt || !rt.world) lua.raise("no component world bound to this VM");
+    if (!rt || !rt.world)
+    {
+        lua.raise("no component world bound to this VM");
+    }
+
     Component id = rt.world.find_component(type.name);
-    if (check_component_type(lua, rt.world, id) != type) lua.raisef("incompatible component %s", type.name);
+    if (check_component_type(lua, rt.world, id) != type)
+    {
+        lua.raisef("incompatible component %s", type.name);
+    }
 
     ComponentHandle* handle = lua.create_userdata(ComponentHandle, type.size + type.alignment - 1);
     handle.type = type;
@@ -76,7 +87,11 @@ fn int find_component(Lua* lua) @local
     World* world = lua.capture();
     ZString name = check_name(lua, 1);
     Component id = world.find_component(name);
-    if (!world.component_meta(id)) lua.raisef("no reflected component named '%s'", name);
+    if (!world.component_meta(id))
+    {
+        lua.raisef("no reflected component named '%s'", name);
+    }
+
     push_component_type(lua, world, id);
     return 1;
 }
@@ -84,9 +99,17 @@ fn int find_component(Lua* lua) @local
 fn TypeDesc* check_component_type(Lua* lua, World* world, Component id) @local
 {
     TypeDesc* type = world.component_meta(id);
-    if (!type) lua.raise("expected a registered reflected component");
+    if (!type)
+    {
+        lua.raise("expected a registered reflected component");
+    }
+
     // Components with destructors need ownership-aware constructors and copies.
-    if (world.component_desc(id).destroy) lua.raisef("%s requires native lifetime management", type.name);
+    if (world.component_desc(id).destroy)
+    {
+        lua.raisef("%s requires native lifetime management", type.name);
+    }
+
     return type;
 }
 
@@ -222,8 +245,16 @@ fn int invoke(Lua* lua, ComponentHandle* handle, Method* method, int first) @loc
 
 fn char* ComponentHandle.resolve(&self, Lua* lua)
 {
-    if (!self.ref.instance) return mem::aligned_pointer(self + 1, (sz)self.type.alignment);
+    if (!self.ref.instance)
+    {
+        return mem::aligned_pointer(self + 1, (sz)self.type.alignment);
+    }
+
     char* data = self.ref.resolve();
-    if (!data) lua.raisef("%s component no longer exists", self.type.name);
+    if (!data)
+    {
+        lua.raisef("%s component no longer exists", self.type.name);
+    }
+
     return data;
 }
