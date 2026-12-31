@@ -3,6 +3,7 @@
 #include <quickjs.h>
 
 extern int gtest_load_chunk(lua_State* lua);
+extern double glint_lua_version(lua_State* state);
 
 int main(int argc, char** argv) {
     (void)argv;
@@ -23,6 +24,11 @@ int main(int argc, char** argv) {
         return 1;
     }
     JS_FreeRuntime(runtime);
+
+    // Pull Lua and Luau into this executable to catch symbol collisions.
+    if (glint_lua_version(NULL) != 505.0) {
+        return 1;
+    }
 
     lua_State* lua = luaL_newstate();
     if (lua == NULL) {

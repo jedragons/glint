@@ -4,7 +4,7 @@ package("glint")
 
     add_deps("cmake")
 
-    add_syslinks("glint", "raylib", "luau", {group = true})
+    add_syslinks("glint", "raylib", "luau", "quickjs", "glint_lua", {group = true})
 
     -- Static archives do not propagate CMake's platform dependencies.
     if is_plat("linux") then

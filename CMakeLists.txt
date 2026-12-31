@@ -14,6 +14,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     set(GLFW_BUILD_X11 ON CACHE BOOL "Build the bundled GLFW with X11 support" FORCE)
 endif()
 
+add_subdirectory(vendor/lua)
 add_subdirectory(vendor/luau)
 add_subdirectory(vendor/quickjs)
 add_subdirectory(vendor/raylib)

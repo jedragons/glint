@@ -20,8 +20,7 @@ target_include_directories(glint PUBLIC
     "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>"
 )
 
-target_link_libraries(glint PUBLIC Glint::luau)
-target_link_libraries(glint PUBLIC Glint::quickjs)
+target_link_libraries(glint PUBLIC Glint::luau Glint::quickjs PRIVATE Glint::lua)
 
 target_link_libraries(glint PRIVATE
     $<BUILD_INTERFACE:raylib>
