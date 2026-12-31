@@ -11,6 +11,31 @@ if(NOT CMAKE_CROSSCOMPILING)
     set_target_properties(glint_definitions PROPERTIES LINKER_LANGUAGE CXX)
     glint_compile_c3(glint_definitions)
     target_link_libraries(glint_definitions PRIVATE glint)
+
+    set(definition_inputs "${PROJECT_SOURCE_DIR}/definitions/glint.d.luau")
+    set(driver "${PROJECT_SOURCE_DIR}/cmake/GlintDefinitions.cmake")
+    set(exporter "-Dexporter=$<TARGET_FILE:glint_definitions>")
+
+    # Only the stamp belongs to the build. Cleaning must never delete handwritten input.
+    if(PROJECT_IS_TOP_LEVEL)
+        set(stamp "${CMAKE_CURRENT_BINARY_DIR}/definitions-$<CONFIG>.stamp")
+        add_custom_command(OUTPUT "${stamp}"
+            COMMAND "${CMAKE_COMMAND}" "${exporter}" "-Dinputs=${definition_inputs}" -Dmode=refresh -P "${driver}"
+            COMMAND "${CMAKE_COMMAND}" -E touch "${stamp}"
+            DEPENDS glint_definitions ${definition_inputs} "${driver}" "${CMAKE_CURRENT_LIST_FILE}"
+            COMMENT "Refreshing editor definitions"
+            VERBATIM)
+        add_custom_target(glint_definitions_auto ALL DEPENDS "${stamp}")
+    endif()
+
+    # Check before building ALL so a stale checkout is still observable in CI.
+    foreach(mode IN ITEMS preview check refresh)
+        add_custom_target(glint_definitions_${mode}
+            COMMAND "${CMAKE_COMMAND}" "${exporter}" "-Dinputs=${definition_inputs}" "-Dmode=${mode}" -P "${driver}"
+            WORKING_DIRECTORY "${PROJECT_BINARY_DIR}"
+            DEPENDS glint_definitions
+            VERBATIM)
+    endforeach()
 endif()
 
 target_compile_features(glint PUBLIC c_std_11)

@@ -1,0 +1,151 @@
+module glint::modules::script;
+import glint::runtime, glint::modules::catalog;
+import std::core::mem::alloc, std::io, std::io::file;
+
+alias WriteDefinitions @local = fn bool(Registry* registry, DString* text, String source);
+
+struct DefinitionFormat @local
+{
+    String suffix;
+    String marker;
+    WriteDefinitions write;
+}
+
+<* Headless entry point. Only descriptor factories and declaration hooks run here. *>
+fn int export_definitions(int argc, ZString* argv) @export("gscript_export_definitions")
+{
+    if (argc < 3)
+    {
+        io::eprintfn("usage: glint_definitions OUTPUT HANDWRITTEN|- [MODULE ...]");
+        return 2;
+    }
+
+    String output = argv[1].str_view();
+    String input = argv[2].str_view();
+    if (input == output)
+    {
+        io::eprintfn("Use a separate output file or run bk definitions for an in-place refresh");
+        return 2;
+    }
+
+    DefinitionFormat[] formats = {
+        { ".d.luau", GENERATED, &definitions },
+    };
+    foreach (format : formats)
+    {
+        if (output.ends_with(format.suffix))
+        {
+            return generate(format, output, input, argv[3:argc - 3]) ? 0 : 1;
+        }
+    }
+    io::eprintfn("Unsupported definition output: %s", output);
+    return 2;
+}
+
+fn bool generate(DefinitionFormat format, String output, String input, ZString[] names) @local
+{
+    Registry registry = { .allocator = mem };
+    defer registry.free();
+    if (!bind_selection(&registry, names))
+    {
+        io::eprintfn("%s", registry.error);
+        return false;
+    }
+
+    char[] bytes;
+    if (input != "-")
+    {
+        if (try content = file::load(mem, input))
+        {
+            bytes = content;
+        }
+        else
+        {
+            io::eprintfn("Cannot read %s", input);
+            return false;
+        }
+    }
+    defer alloc::free(mem, bytes.ptr);
+    if (input != "-" && (file::get_size(input) ?? -1) != bytes.len)
+    {
+        io::eprintfn("Incomplete read of %s", input);
+        return false;
+    }
+    String source = (String)bytes;
+    sz boundary = source.index_of(format.marker) ?? source.len;
+    if (boundary < source.len && !valid_boundary(source, boundary, format.marker))
+    {
+        io::eprintfn("Ambiguous generated section in %s: expected one marker on its own line", input);
+        return false;
+    }
+
+    DString text;
+    text.init(mem);
+    defer text.free();
+    if (!format.write(&registry, &text, source))
+    {
+        io::eprintfn("%s", registry.error);
+        return false;
+    }
+    if (!text.str_view().starts_with(source[:boundary]))
+    {
+        io::eprintfn("Writer for %s changed the handwritten prefix of %s", format.suffix, input);
+        return false;
+    }
+    if (catch save_output(output, text.str_view()))
+    {
+        io::eprintfn("Cannot write %s", output);
+        return false;
+    }
+    return true;
+}
+
+fn bool bind_selection(Registry* registry, ZString[] names) @local
+{
+    Builtins modules = catalog::builtins();
+    bool[modules.len] selected;
+    foreach (name : names)
+    {
+        bool found = false;
+        foreach (i, &source : modules)
+        {
+            if (name == source.descriptor.name)
+            {
+                selected[i] = true;
+                found = true;
+                break;
+            }
+        }
+        if (!found)
+        {
+            return registry.fail("Unknown module: %s", name);
+        }
+    }
+
+    // Bind once per module in catalog order, regardless of argument order or duplicates.
+    foreach (i, &source : modules)
+    {
+        if ((names.len == 0 || selected[i]) && !registry.bind(source))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+// An incidental mention of the marker must never truncate handwritten declarations.
+fn bool valid_boundary(String source, sz start, String marker) @local
+{
+    String tail = source[start + marker.len..];
+    return (start == 0 || source[start - 1] == '\n') &&
+        (tail.len == 0 || tail.starts_with("\n") || tail.starts_with("\r\n")) && !tail.contains(marker);
+}
+
+// Buffered writes can fail on close. Only a complete file is safe to publish.
+fn void? save_output(String output, String text) @local
+{
+    File stream = file::open(output, "wb")!;
+    defer catch (void)stream.close();
+    io::write_all(&stream, (char[])text)!;
+    stream.close()!;
+}

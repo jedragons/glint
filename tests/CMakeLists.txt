@@ -28,6 +28,10 @@ add_test(NAME glint_declarations COMMAND glint_suites_test declarations)
 if(NOT CMAKE_CROSSCOMPILING)
     add_test(NAME glint_export COMMAND glint_definitions
         "${CMAKE_CURRENT_BINARY_DIR}/glint.d.luau" "${PROJECT_SOURCE_DIR}/definitions/glint.d.luau")
+    add_test(NAME glint_definition_generation COMMAND "${CMAKE_COMMAND}"
+        "-Dexporter=$<TARGET_FILE:glint_definitions>"
+        "-Ddriver=${PROJECT_SOURCE_DIR}/cmake/GlintDefinitions.cmake"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/modules/script/generation.cmake")
     find_program(LUAU_LSP luau-lsp)
     if(LUAU_LSP)
         add_test(NAME glint_reflected_types COMMAND "${LUAU_LSP}" analyze --platform=standard
