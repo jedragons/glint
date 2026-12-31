@@ -32,13 +32,20 @@ if(NOT CMAKE_CROSSCOMPILING)
         "-Dexporter=$<TARGET_FILE:glint_definitions>"
         "-Ddriver=${PROJECT_SOURCE_DIR}/cmake/GlintDefinitions.cmake"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/modules/script/generation.cmake")
+    set_tests_properties(glint_declarations PROPERTIES FIXTURES_SETUP fixture_definitions)
     find_program(LUAU_LSP luau-lsp)
     if(LUAU_LSP)
         add_test(NAME glint_reflected_types COMMAND "${LUAU_LSP}" analyze --platform=standard
             --flag:LuauSolverV2=true "--definitions=@fixture=${CMAKE_CURRENT_BINARY_DIR}/fixture.d.luau"
             "${CMAKE_CURRENT_SOURCE_DIR}/runtime/fixture.luau")
-        set_tests_properties(glint_declarations PROPERTIES FIXTURES_SETUP fixture_definitions)
         set_tests_properties(glint_reflected_types PROPERTIES FIXTURES_REQUIRED fixture_definitions)
+    endif()
+    find_program(TSC tsc)
+    if(TSC)
+        add_test(NAME glint_typescript COMMAND "${TSC}" --strict --noEmit --lib es2020
+            "${PROJECT_SOURCE_DIR}/definitions/glint.d.ts" "${CMAKE_CURRENT_BINARY_DIR}/fixture.d.ts"
+            "${CMAKE_CURRENT_SOURCE_DIR}/runtime/fixture.ts")
+        set_tests_properties(glint_typescript PROPERTIES FIXTURES_REQUIRED fixture_definitions)
     endif()
 endif()
 glint_add_test(modules runtime/modules_test.c)

@@ -12,7 +12,9 @@ if(NOT CMAKE_CROSSCOMPILING)
     glint_compile_c3(glint_definitions)
     target_link_libraries(glint_definitions PRIVATE glint)
 
-    set(definition_inputs "${PROJECT_SOURCE_DIR}/definitions/glint.d.luau")
+    set(definition_inputs
+        "${PROJECT_SOURCE_DIR}/definitions/glint.d.luau"
+        "${PROJECT_SOURCE_DIR}/definitions/glint.d.ts")
     set(driver "${PROJECT_SOURCE_DIR}/cmake/GlintDefinitions.cmake")
     set(exporter "-Dexporter=$<TARGET_FILE:glint_definitions>")
 

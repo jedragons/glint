@@ -1,0 +1,52 @@
+function exerciseBindings(): void {
+    const entity: Entity = spawn();
+    entity.name = "fixture";
+    entity.attach_module("fixture");
+    const found: Entity | null = Entity.try_find(entity.name);
+    log_debug(Entity.find("fixture").valid(), found, spawn(null));
+
+    const tint: Tint = Tint.new(1, 2).add(Tint.black);
+    const normalized: Tint | null = Tint.new().normalize();
+    const shape = Shape.set(entity, Shape.new(normalized ?? tint));
+    shape.tint.x = 2;
+    const mode: FixtureMode = shape.mode;
+    const ticks: number = shape.tick() + shape.tick(null) + shape.tick(0);
+    const answer: number = utility.answer();
+    log_info(mode === "once", mode === "repeating", ticks, answer, Shape.get(entity).echo("test"));
+
+    const atlas: Atlas = Atlas.load("image");
+    const sprite: Sprite = atlas.sprite("frame");
+    Sprite.set(entity, sprite);
+    const present: boolean = Sprite.has(entity);
+    log_trace(present, Sprite.get(entity).id, Atlas.inspect(atlas));
+    Sprite.remove(entity);
+
+    const options: FixtureOptions = FixtureOptions.make(null) ?? FixtureOptions.make() ?? FixtureOptions.new(true, 0);
+    options.active = !options.default;
+    log_warn(options.active);
+
+    // @ts-expect-error Constructors are methods on the type object.
+    new Tint();
+    // @ts-expect-error No one-argument overload.
+    Tint.new(1);
+    // @ts-expect-error Nullable results must be checked.
+    Tint.black.normalize().add(tint);
+    // @ts-expect-error The native context is hidden.
+    shape.tick(null, 2);
+    // @ts-expect-error Constants cannot be replaced.
+    Tint.black = tint;
+    // @ts-expect-error Read-only field.
+    sprite.id = 1;
+    // @ts-expect-error Getter without a setter.
+    shape.mode = "once";
+    // @ts-expect-error Enum values are lowercase.
+    const invalid: FixtureMode = "ONCE";
+    // @ts-expect-error A resource is not a component.
+    Sprite.set(entity, atlas);
+    // @ts-expect-error Operator aliases are Luau-specific.
+    tint.__add(tint);
+
+    entity.destroy();
+    log_error("destroyed", entity);
+    log_fatal("done");
+}

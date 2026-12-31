@@ -90,6 +90,7 @@ fn void? export_fixture(ModuleBinding[] modules) @local
         return FAILED~;
     }
     file::save("fixture.d.luau", (char[])b.str_view())!;
+    test_typescript(&forward, &reverse)!;
 }
 
 fn bool bind_assets(Binder* binder, void* user) @local

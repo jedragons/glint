@@ -30,6 +30,7 @@ fn int export_definitions(int argc, ZString* argv) @export("gscript_export_defin
 
     DefinitionFormat[] formats = {
         { ".d.luau", GENERATED, &definitions },
+        { ".d.ts", TS_GENERATED, &typescript_definitions },
     };
     foreach (format : formats)
     {
