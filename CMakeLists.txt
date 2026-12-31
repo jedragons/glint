@@ -69,6 +69,7 @@ set(GLINT_C3_SOURCES
     "${PROJECT_SOURCE_DIR}/sources/glint/modules/script/script.c3"
     "${PROJECT_SOURCE_DIR}/sources/glint/modules/script/bindings.c3"
     "${PROJECT_SOURCE_DIR}/sources/glint/modules/script/values.c3"
+    "${PROJECT_SOURCE_DIR}/sources/glint/modules/script/value_methods.c3"
     "${PROJECT_SOURCE_DIR}/sources/glint/modules/script/methods.c3"
     "${PROJECT_SOURCE_DIR}/sources/glint/modules/script/components.c3"
     "${PROJECT_SOURCE_DIR}/sources/glint/modules/script/singletons.c3"

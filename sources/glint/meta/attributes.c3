@@ -17,6 +17,12 @@ attrmacro @Method = @tag("glint_method", true);
 attrmacro @Get(name) = @tag("glint_get", name);
 attrmacro @Set(name) = @tag("glint_set", name);
 
+<* Arithmetic roles imply @Method. On a @Value T, use (self, T) -> T. *>
+attrmacro @Add = @tag("glint_add", true);
+attrmacro @Sub = @tag("glint_sub", true);
+attrmacro @Mul = @tag("glint_mul", true);
+attrmacro @Div = @tag("glint_div", true);
+
 <* On a T? result, only this fault means absence. All other faults are errors. *>
 attrmacro @NilOn(reason) = @tag("glint_nil_on", reason);
 

@@ -7,6 +7,7 @@ extern const gmeta_TypeDesc* gtest_meta_example(void);
 extern const gmeta_TypeDesc* gtest_meta_counter(void);
 extern const gmeta_TypeDesc* gtest_meta_texture(void);
 extern const gmeta_TypeDesc* gtest_meta_marker(void);
+extern const gmeta_TypeDesc* gtest_meta_measure(void);
 
 typedef struct gmeta__Example {
     float position[2];
@@ -275,6 +276,22 @@ GUNIT_TEST(resource_fields,
     gunit_assert("resource", type->kind == GMETA_RESOURCE && type->field_count == 2);
     const gmeta_Field* ready = gmeta_TypeDesc_field(type, "ready");
     gunit_assert("boolean field", ready && ready->type->kind == GMETA_BOOL && ready->type->size == sizeof(bool));
+)
+
+GUNIT_TEST(value_operators,
+    const gmeta_TypeDesc* type = gtest_meta_measure();
+    const gmeta_Method* add = gmeta_TypeDesc_method(type, "add", GMETA_METHOD);
+    const gmeta_Method* sub = gmeta_TypeDesc_method(type, "sub", GMETA_METHOD);
+    const gmeta_Method* mul = gmeta_TypeDesc_method(type, "mul", GMETA_METHOD);
+    const gmeta_Method* div = gmeta_TypeDesc_method(type, "div", GMETA_METHOD);
+    const gmeta_Method* scale = gmeta_TypeDesc_method(type, "scale", GMETA_METHOD);
+    gunit_assert("addition", add && add->operator_kind == GMETA_OPERATOR_ADD);
+    gunit_assert("subtraction", sub && sub->operator_kind == GMETA_OPERATOR_SUB);
+    gunit_assert("multiplication", mul && mul->operator_kind == GMETA_OPERATOR_MUL);
+    gunit_assert("division", div && div->operator_kind == GMETA_OPERATOR_DIV);
+    gunit_assert("ordinary method", scale && scale->operator_kind == GMETA_OPERATOR_NONE);
+    gunit_assert("value receiver and result", !add->pointer_receiver && !add->returns_self && add->result == type);
+    gunit_assert("one matching operand", add->parameter_count == 1 && add->parameters[0].type == type);
 )
 
 gunit_main();

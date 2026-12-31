@@ -55,7 +55,14 @@ fn int invoke_method(Lua* lua, TypeDesc* type, Method* method, int first, Receiv
         // Scratch userdata above the original stack top is never an argument.
         if (!method.zero_defaults || (i < supplied && !lua.is_nil(index)))
         {
-            read_value(lua, index, param.type, data);
+            if (type.kind == VALUE && method.kind == METHOD && param.type == type)
+            {
+                read_operand(lua, index, type, data);
+            }
+            else
+            {
+                read_value(lua, index, param.type, data);
+            }
         }
         args[i] = { param.type, data, param.type.size, null };
     }

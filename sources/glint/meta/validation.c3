@@ -15,6 +15,11 @@ macro validation_error($Type) => check_declaration($Type, true);
 
 macro check_declaration($Type, $include_methods) @local
 {
+    $foreach $op : OperatorKind::values:
+        $if $op != OperatorKind.NONE &&& $Type::has_tag($op.tag):
+            return $Type::name +++ ": arithmetic roles require an instance method";
+        $endif
+    $endforeach
     $switch:
         $case $Type::kind != STRUCT &&& !(is_stateless($Type) && is_singleton($Type)):
             return $Type::name +++ " must be a struct or a Stateless singleton";
@@ -46,6 +51,8 @@ macro check_fields($Type, $include_methods) @local
         $switch:
             $case $field.has_tag("glint_nil_on"):
                 return $path +++ ": @NilOn requires a fallible value result";
+            $case operator_kind($field) != OperatorKind.NONE:
+                return $path +++ ": arithmetic roles require an instance method";
             $case !is_visible($field):
                 $if is_readonly($field) || $field.has_tag("glint_name"):
                     return $path +++ ": @Ignore cannot be combined with @ReadOnly or @Name";
@@ -245,8 +252,9 @@ macro check_hook($Type, $method, $init, $destroy) @local
 macro check_method($Type, $method) @local
 {
     var $kind = method_kind($method);
+    var $op = operator_kind($method);
     $switch:
-        $case (int)$method.has_tag("glint_method") + (int)$method.has_tag("glint_get") + (int)$method.has_tag("glint_set") > 1:
+        $case (int)($kind == MethodKind.METHOD) + (int)$method.has_tag("glint_get") + (int)$method.has_tag("glint_set") > 1:
             return "use only one of @Method, @Get or @Set";
         $case !is_visible($method) || is_readonly($method):
             return "exposed methods cannot use @Ignore or @ReadOnly";
@@ -256,9 +264,29 @@ macro check_method($Type, $method) @local
             return "expected a non-empty public name without NUL bytes";
         $case !$defined($method.type) ||| $method.type.kind != FUNC:
             return "expected a function";
+        $case $op != OperatorKind.NONE:
+            return check_operator($Type, $method, $op);
         $default:
             return check_signature($Type, $method, $kind);
     $endswitch
+}
+
+macro check_operator($Type, $method, $op) @local
+{
+    $if !is_value($Type):
+        return "arithmetic operators require @Value";
+    $endif
+    $foreach $other : OperatorKind::values:
+        $if $other != OperatorKind.NONE &&& $other != $op &&& $method.has_tag($other.tag):
+            return "use only one of @Add, @Sub, @Mul or @Div";
+        $endif
+    $endforeach
+    var $Fn = $Typefrom($method.type);
+    $if $Fn::params.len != 2 ||| $Fn::params[0].type != $Type::typeid |||
+        $Fn::params[1].type != $Type::typeid ||| $Fn::returns != $Type::typeid:
+        return "arithmetic operators expect (self, " +++ $Type::name +++ ") and return " +++ $Type::name;
+    $endif
+    return check_signature($Type, $method, MethodKind.METHOD);
 }
 
 macro check_signature($Type, $method, $kind) @local
@@ -280,6 +308,9 @@ macro check_signature($Type, $method, $kind) @local
         $endif
         var $pointer = $Fn::params[0].type == $Type*::typeid;
         $switch:
+            // Initializers also use this signature check but have no public method role.
+            $case $pointer && is_value($Type) && method_kind($method) == MethodKind.METHOD:
+                return "@Value methods require a by-value receiver";
             $case $kind == MethodKind.GETTER && ($Fn::params.len != 1 || $Value == void):
                 return "@Get expects only a receiver and must return a value";
             $case $kind == MethodKind.SETTER && (!$pointer || $Fn::params.len != 2 || $Return != void):
@@ -306,6 +337,7 @@ macro check_method_name($Type, $method, $index) @local
 {
     var $name = method_name($method);
     var $kind = method_kind($method);
+    var $op = operator_kind($method);
     $if !is_singleton($Type):
         $foreach $field : $Type::members:
             $if is_visible($field) &&& field_name($field) == $name:
@@ -317,6 +349,9 @@ macro check_method_name($Type, $method, $index) @local
         $if $j < $index:
             var $other = reflect_method($Type, $key);
             var $prior = method_kind($other);
+            $if $op != OperatorKind.NONE &&& operator_kind($other) == $op:
+                return "duplicate arithmetic operator already used by " +++ $key;
+            $endif
             $if $prior != MethodKind.HIDDEN &&& valid_name(method_name($other)) &&& method_name($other) == $name:
                 $if $prior == $kind || $prior == MethodKind.METHOD || $kind == MethodKind.METHOD:
                     return "duplicate public name '" +++ $name +++ "' already used by " +++ $key;

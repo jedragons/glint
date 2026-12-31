@@ -37,6 +37,7 @@ struct Method
     ZString name;
     MethodKind kind;
     ConstructorKind constructor;
+    OperatorKind operator_kind;
     Parameter[] parameters;
     TypeDesc* result;
     bool pointer_receiver;
@@ -206,6 +207,7 @@ macro Method describe_method($Type, $method, $kind, $func) @local
     return {
         .name = $kind == MethodKind.STATIC ? meta::field_name($method) : meta::method_name($method),
         .kind = $kind,
+        .operator_kind = meta::operator_kind($method),
         .parameters = parameters_of($Fn, meta::first_argument($kind)),
         .result = result_of($Type, $Typefrom(meta::result_type($Return))),
         .pointer_receiver = $kind != MethodKind.STATIC &&& $Fn::params[0].type == $Type*::typeid,

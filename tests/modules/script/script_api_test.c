@@ -20,6 +20,7 @@ typedef struct gscript_api__TestContext {
 
 extern bool gtest_script_components(gecs_World* world, lua_State* lua);
 extern bool gtest_script_singletons(gecs_World* world, lua_State* lua, gtest_Allocations* allocations);
+extern bool gtest_script_value_methods(gecs_World* world, lua_State* lua);
 
 static bool gscript_api__test_create(gscript_api__TestContext* context, bool bind_world);
 static void gscript_api__test_free(void* user);
@@ -154,6 +155,15 @@ GUNIT_TEST(module_entity_callbacks,
         lua_getglobal(context.lua, "observed");
         gunit_assert("update sees the integer set by setup", lua_tointeger(context.lua, -1) == 42);
     })
+)
+
+GUNIT_TEST(reflected_value_methods,
+    gscript_api__TestContext context = {0};
+    gunit_defer(gscript_api__test_free, &context);
+    gunit_assert("create runtime with a bound world", gscript_api__test_create(&context, true));
+    bool ok = gtest_script_value_methods(context.world, context.lua);
+    const char* error = lua_gettop(context.lua) > 0 ? lua_tostring(context.lua, -1) : NULL;
+    gunit_assert(error != NULL ? error : "reflected value methods and operators", ok);
 )
 
 gunit_main();
