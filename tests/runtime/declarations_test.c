@@ -156,7 +156,10 @@ GUNIT_TEST(registry_allocation_failures,
         galloc_Allocator* alloc = gtest_allocator_new(&counters);
         gdecl_Registry* registry = gdecl_Registry_new(alloc);
         bool success = registry != NULL && gdecl_Registry_bind(registry, &shapes);
-        if (failure == 0) attempts = counters.calls;
+        if (failure == 0) {
+            attempts = counters.calls;
+        }
+
         bool empty = registry == NULL || gdecl_Registry_count(registry) == 0;
         bool retry = registry == NULL || success || gdecl_Registry_bind(registry, &shapes);
         gdecl_Registry_free(registry);
@@ -203,8 +206,13 @@ static void gdecl__test_unload(gecs_World* world, void* user) {
 }
 
 static bool gdecl__test_fail(gdecl_Binder* binder, void* user) {
-    if (!gdecl_declare(binder, "Partial", gtest_decl_vector(), NULL)) return false;
-    if (user == NULL) return false;
+    if (!gdecl_declare(binder, "Partial", gtest_decl_vector(), NULL)) {
+        return false;
+    }
+    if (user == NULL) {
+        return false;
+    }
+
     gdecl_declare(binder, "Invalid", gtest_decl_vector(), "instance");
     return true;
 }

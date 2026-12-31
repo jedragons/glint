@@ -39,14 +39,22 @@ static bool gdecl__check(
 );
 
 gdecl_Registry* gdecl_Registry_new(galloc_Allocator* alloc) {
-    if (alloc == NULL) return NULL;
+    if (alloc == NULL) {
+        return NULL;
+    }
+
     gdecl_Registry* registry = galloc_calloc(alloc, 1, sizeof(*registry));
-    if (registry != NULL) registry->alloc = alloc;
+    if (registry != NULL) {
+        registry->alloc = alloc;
+    }
+
     return registry;
 }
 
 void gdecl_Registry_free(gdecl_Registry* registry) {
-    if (registry == NULL || registry->binding) return;
+    if (registry == NULL || registry->binding) {
+        return;
+    }
 
     gdecl__truncate(registry, 0);
     galloc_free(registry->alloc, registry->entries);
@@ -59,14 +67,21 @@ void gdecl_Registry_free(gdecl_Registry* registry) {
 }
 
 bool gdecl_Registry_bind(gdecl_Registry* registry, const gmod_Module* module) {
-    if (registry == NULL || registry->binding) return false;
+    if (registry == NULL || registry->binding) {
+        return false;
+    }
+
     registry->error[0] = '\0';
 
     if (module == NULL || module->abi_version != GMOD_ABI_VERSION || module->struct_size < sizeof(*module)) {
         return gdecl__fail(registry, "Invalid module descriptor or incompatible ABI");
     }
-    if (!gdecl__named(module->name)) return gdecl__fail(registry, "Missing module name");
-    if (module->bind == NULL) return true;
+    if (!gdecl__named(module->name)) {
+        return gdecl__fail(registry, "Missing module name");
+    }
+    if (module->bind == NULL) {
+        return true;
+    }
 
     for (const gdecl_Binder* bound = registry->modules; bound != NULL; bound = bound->next) {
         if (strcmp(bound->name, module->name) == 0) {
@@ -79,7 +94,10 @@ bool gdecl_Registry_bind(gdecl_Registry* registry, const gmod_Module* module) {
     if (size <= SIZE_MAX - sizeof(*binder)) {
         binder = galloc_alloc(registry->alloc, sizeof(*binder) + size);
     }
-    if (binder == NULL) return gdecl__fail(registry, "%s: out of memory", module->name);
+    if (binder == NULL) {
+        return gdecl__fail(registry, "%s: out of memory", module->name);
+    }
+
     memcpy(binder->name, module->name, size);
     binder->registry = registry;
 
@@ -88,7 +106,10 @@ bool gdecl_Registry_bind(gdecl_Registry* registry, const gmod_Module* module) {
     bool ok = module->bind(binder, module->user);
     registry->binding = false;
     if (!ok || registry->error[0] != '\0') {
-        if (registry->error[0] == '\0') gdecl__fail(registry, "%s: bind hook failed", binder->name);
+        if (registry->error[0] == '\0') {
+            gdecl__fail(registry, "%s: bind hook failed", binder->name);
+        }
+
         gdecl__truncate(registry, first);
         galloc_free(registry->alloc, binder);
         return false;
@@ -102,9 +123,14 @@ bool gdecl_Registry_bind(gdecl_Registry* registry, const gmod_Module* module) {
 }
 
 bool gdecl_declare(gdecl_Binder* binder, const char* name, const gmeta_TypeDesc* type, const char* global_name) {
-    if (binder == NULL || binder->registry == NULL) return false;
+    if (binder == NULL || binder->registry == NULL) {
+        return false;
+    }
+
     gdecl_Registry* registry = binder->registry;
-    if (registry->error[0] != '\0') return false;
+    if (registry->error[0] != '\0') {
+        return false;
+    }
 
     if (!gdecl__named(name) || type == NULL || !gdecl__named(type->name)) {
         return gdecl__fail(registry, "%s: missing public name or type descriptor", binder->name);
@@ -122,9 +148,14 @@ bool gdecl_declare(gdecl_Binder* binder, const char* name, const gmeta_TypeDesc*
     if (size <= SIZE_MAX - extra && gdecl__reserve(registry)) {
         copy = galloc_alloc(registry->alloc, size + extra);
     }
-    if (copy == NULL) return gdecl__fail(registry, "%s: out of memory declaring %s", binder->name, name);
+    if (copy == NULL) {
+        return gdecl__fail(registry, "%s: out of memory declaring %s", binder->name, name);
+    }
+
     memcpy(copy, name, size);
-    if (global_name != NULL) memcpy(copy + size, global_name, extra);
+    if (global_name != NULL) {
+        memcpy(copy + size, global_name, extra);
+    }
 
     registry->entries[registry->count] = (gdecl_Declaration) {
         .module_name = binder->name,
@@ -137,16 +168,25 @@ bool gdecl_declare(gdecl_Binder* binder, const char* name, const gmeta_TypeDesc*
 }
 
 bool gdecl_Registry_resolve(gdecl_Registry* registry) {
-    if (registry == NULL || registry->binding) return false;
+    if (registry == NULL || registry->binding) {
+        return false;
+    }
+
     registry->error[0] = '\0';
-    if (registry->count == 0) return true;
+    if (registry->count == 0) {
+        return true;
+    }
 
     qsort(registry->entries, registry->count, sizeof(*registry->entries), gdecl__compare);
     for (size_t i = 0; i < registry->count; i++) {
-        if (!gdecl__unique(registry, i)) return false;
+        if (!gdecl__unique(registry, i)) {
+            return false;
+        }
     }
     for (size_t i = 0; i < registry->count; i++) {
-        if (!gdecl__references(registry, &registry->entries[i])) return false;
+        if (!gdecl__references(registry, &registry->entries[i])) {
+            return false;
+        }
     }
     return true;
 }
@@ -156,14 +196,21 @@ size_t gdecl_Registry_count(const gdecl_Registry* registry) {
 }
 
 const gdecl_Declaration* gdecl_Registry_at(const gdecl_Registry* registry, size_t index) {
-    if (registry == NULL || index >= registry->count) return NULL;
+    if (registry == NULL || index >= registry->count) {
+        return NULL;
+    }
+
     return &registry->entries[index];
 }
 
 const gdecl_Declaration* gdecl_Registry_find(const gdecl_Registry* registry, const gmeta_TypeDesc* type) {
-    if (registry == NULL) return NULL;
+    if (registry == NULL) {
+        return NULL;
+    }
     for (size_t i = 0; i < registry->count; i++) {
-        if (registry->entries[i].type == type) return &registry->entries[i];
+        if (registry->entries[i].type == type) {
+            return &registry->entries[i];
+        }
     }
     return NULL;
 }
@@ -192,12 +239,20 @@ static void gdecl__truncate(gdecl_Registry* registry, size_t count) {
 }
 
 static bool gdecl__reserve(gdecl_Registry* registry) {
-    if (registry->count < registry->capacity) return true;
+    if (registry->count < registry->capacity) {
+        return true;
+    }
+
     size_t capacity = registry->capacity == 0 ? 8 : registry->capacity * 2;
-    if (capacity < registry->capacity || capacity > SIZE_MAX / sizeof(*registry->entries)) return false;
+    if (capacity < registry->capacity || capacity > SIZE_MAX / sizeof(*registry->entries)) {
+        return false;
+    }
 
     gdecl_Declaration* entries = galloc_realloc(registry->alloc, registry->entries, capacity * sizeof(*entries));
-    if (entries == NULL) return false;
+    if (entries == NULL) {
+        return false;
+    }
+
     registry->entries = entries;
     registry->capacity = capacity;
     return true;
@@ -253,7 +308,9 @@ static bool gdecl__references(gdecl_Registry* registry, const gdecl_Declaration*
     }
     for (size_t i = 0; i < type->field_count; i++) {
         const gmeta_Field* field = &type->fields[i];
-        if (!gdecl__check(registry, entry, field->name, NULL, field->type)) return false;
+        if (!gdecl__check(registry, entry, field->name, NULL, field->type)) {
+            return false;
+        }
     }
     for (size_t i = 0; i < type->method_count; i++) {
         const gmeta_Method* method = &type->methods[i];
@@ -262,9 +319,13 @@ static bool gdecl__references(gdecl_Registry* registry, const gdecl_Declaration*
         }
         for (size_t j = 0; j < method->parameter_count; j++) {
             const gmeta_Parameter* param = &method->parameters[j];
-            if (!gdecl__check(registry, entry, method->name, param->name, param->type)) return false;
+            if (!gdecl__check(registry, entry, method->name, param->name, param->type)) {
+                return false;
+            }
         }
-        if (method->result != NULL && !gdecl__check(registry, entry, method->name, NULL, method->result)) return false;
+        if (method->result != NULL && !gdecl__check(registry, entry, method->name, NULL, method->result)) {
+            return false;
+        }
     }
     return true;
 }
@@ -276,8 +337,12 @@ static bool gdecl__check(
     const char* parameter,
     const gmeta_TypeDesc* type
 ) {
-    if (!gdecl__named(member)) return gdecl__fail(registry, "%s.%s: unnamed member", entry->module_name, entry->name);
-    if (type != NULL && (type->kind <= GMETA_FLOAT || gdecl_Registry_find(registry, type) != NULL)) return true;
+    if (!gdecl__named(member)) {
+        return gdecl__fail(registry, "%s.%s: unnamed member", entry->module_name, entry->name);
+    }
+    if (type != NULL && (type->kind <= GMETA_FLOAT || gdecl_Registry_find(registry, type) != NULL)) {
+        return true;
+    }
 
     const char* name = type != NULL && gdecl__named(type->name) ? type->name : "<unknown>";
     return gdecl__fail(

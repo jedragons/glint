@@ -16,13 +16,27 @@ fn TypeDesc* vector_descriptor() @export("gtest_decl_vector") => meta::describe(
 fn bool test_reverse(Allocator* alloc, runtime::Module* provider) @export("gtest_decl_reverse")
 {
     runtime::Registry* registry = runtime::new_registry(alloc);
-    if (!registry) return false;
+    if (!registry)
+    {
+        return false;
+    }
+
     defer runtime::free_registry(registry);
 
-    if (!runtime::bind_module(registry, provider) || !runtime::resolve_declarations(registry)) return false;
+    if (!runtime::bind_module(registry, provider) || !runtime::resolve_declarations(registry))
+    {
+        return false;
+    }
+
     runtime::Module shapes = shapes_module();
-    if (!runtime::bind_module(registry, &shapes) || !runtime::resolve_declarations(registry)) return false;
-    if (runtime::declaration_count(registry) != 3 || runtime::registry_error(registry) != "") return false;
+    if (!runtime::bind_module(registry, &shapes) || !runtime::resolve_declarations(registry))
+    {
+        return false;
+    }
+    if (runtime::declaration_count(registry) != 3 || runtime::registry_error(registry) != "")
+    {
+        return false;
+    }
 
     runtime::Declaration* vector = runtime::find_declaration(registry, meta::describe(Vector));
     runtime::Declaration* window = runtime::declaration_at(registry, 2);
@@ -51,6 +65,15 @@ struct Vector meta::@Value("fixture_vector")
 fn Vector Vector.plus(self, Vector other) meta::@Method => { self.x + other.x, self.y + other.y };
 
 uint constructions @local;
-struct Window meta::@Singleton("fixture.window") { int width; }
-fn void Window.init(&self, World* world) meta::@Constructor { constructions++; }
+
+struct Window meta::@Singleton("fixture.window")
+{
+    int width;
+}
+
+fn void Window.init(&self, World* world) meta::@Constructor
+{
+    constructions += 1;
+}
+
 fn int Window.width_pixels(&self) meta::@Get("width") => self.width;
