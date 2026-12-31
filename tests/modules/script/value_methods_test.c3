@@ -6,16 +6,30 @@ struct Measure meta::@Value("Measure") meta::@FieldConstructor
     float n luau::@Field;
 }
 
-struct Parent meta::@Component("Parent") { Measure length; }
-struct View luau::@Type("test.MeasureView") { Ref{Parent} parent; }
+struct Parent meta::@Component("Parent")
+{
+    Measure length;
+}
+
+struct View luau::@Type("test.MeasureView")
+{
+    Ref{Parent} parent;
+}
 
 fn TypeDesc* measure_desc() @export("gtest_meta_measure") => meta::describe(Measure);
 
 fn bool test_value_methods(World* world, Lua* lua) @export("gtest_script_value_methods")
 {
-    if (!world.@register_component(Parent)) return false;
+    if (!world.@register_component(Parent))
+    {
+        return false;
+    }
+
     Entity entity = world.spawn();
-    if (!entity.@set(Parent, { { 8 } })) return false;
+    if (!entity.@set(Parent, { { 8 } }))
+    {
+        return false;
+    }
 
     TypeDesc* type = measure_desc();
     lua.create_table();
@@ -31,31 +45,60 @@ fn bool test_value_methods(World* world, Lua* lua) @export("gtest_script_value_m
     lua.pack((View){ entity.@ref(Parent) });
     lua.set_global("view");
 
-    if (catch lua.exec(ARITHMETIC, "=arithmetic")) return false;
-    if (!entity.@remove(Parent)) return false;
-    if (catch lua.exec(STALE, "=removed")) return false;
-    if (!entity.@set(Parent, { { 42 } })) return false;
-    if (catch lua.exec(STALE, "=reattached")) return false;
+    if (catch lua.exec(ARITHMETIC, "=arithmetic"))
+    {
+        return false;
+    }
+    if (!entity.@remove(Parent))
+    {
+        return false;
+    }
+    if (catch lua.exec(STALE, "=removed"))
+    {
+        return false;
+    }
+    if (!entity.@set(Parent, { { 42 } }))
+    {
+        return false;
+    }
+    if (catch lua.exec(STALE, "=reattached"))
+    {
+        return false;
+    }
+
     return lua.top() == 0;
 }
 
 fn Measure Measure.plus(self, Measure rhs) meta::@Add meta::@Name("add") => { self.n + rhs.n };
+
 fn Measure Measure.sub(self, Measure rhs) meta::@Sub => { self.n - rhs.n };
+
 fn Measure Measure.mul(self, Measure rhs) meta::@Method meta::@Mul => { self.n * rhs.n };
+
 fn Measure Measure.div(self, Measure rhs) meta::@Div => { self.n / rhs.n };
+
 fn Measure Measure.scale(self, float factor) meta::@Method => { self.n * factor };
+
 fn float Measure.amount(self) meta::@Method => self.n;
 
 fn Measure? Measure.reciprocal(self) meta::@Method meta::@NilOn(meta::NIL)
 {
-    if (self.n == 0) return meta::NIL~;
+    if (self.n == 0)
+    {
+        return meta::NIL~;
+    }
+
     return { 1.0f / self.n };
 }
 
 fn Measure* View.resolve(&self, Lua* lua)
 {
     Parent* parent = self.parent.resolve() ?? null;
-    if (!parent) lua.raise("stale parent");
+    if (!parent)
+    {
+        lua.raise("stale parent");
+    }
+
     return &parent.length;
 }
 
@@ -132,29 +175,96 @@ fn void check_operators()
     $assert meta::validation_error(InvalidNil) != "";
 }
 
-struct Duplicate meta::@Value("Duplicate") { int n; }
+struct Duplicate meta::@Value("Duplicate")
+{
+    int n;
+}
+
 fn Duplicate Duplicate.add(self, Duplicate b) meta::@Add => b;
+
 fn Duplicate Duplicate.plus(self, Duplicate b) meta::@Add => b;
-struct Conflict meta::@Value("Conflict") { int n; }
+
+struct Conflict meta::@Value("Conflict")
+{
+    int n;
+}
+
 fn Conflict Conflict.add(self, Conflict b) meta::@Add meta::@Sub => b;
-struct Property meta::@Value("Property") { int n; }
+
+struct Property meta::@Value("Property")
+{
+    int n;
+}
+
 fn Property Property.add(self, Property b) meta::@Add meta::@Get("plus") => b;
-struct WrongType meta::@Component("WrongType") { int n; }
+
+struct WrongType meta::@Component("WrongType")
+{
+    int n;
+}
+
 fn WrongType WrongType.add(self, WrongType b) meta::@Add => b;
-struct Pointer meta::@Value("Pointer") { int n; }
+
+struct Pointer meta::@Value("Pointer")
+{
+    int n;
+}
+
 fn Pointer Pointer.sub(&self, Pointer b) meta::@Sub => b;
-struct Mutating meta::@Value("Mutating") { int n; }
-fn void Mutating.reset(&self) meta::@Method { self.n = 0; }
-struct Arity meta::@Value("Arity") { int n; }
+
+struct Mutating meta::@Value("Mutating")
+{
+    int n;
+}
+
+fn void Mutating.reset(&self) meta::@Method
+{
+    self.n = 0;
+}
+
+struct Arity meta::@Value("Arity")
+{
+    int n;
+}
+
 fn Arity Arity.div(self) meta::@Div => self;
-struct Scalar meta::@Value("Scalar") { int n; }
+
+struct Scalar meta::@Value("Scalar")
+{
+    int n;
+}
+
 fn Scalar Scalar.mul(self, int factor) meta::@Mul => { self.n * factor };
-struct Result meta::@Value("Result") { int n; }
+
+struct Result meta::@Value("Result")
+{
+    int n;
+}
+
 fn int Result.add(self, Result b) meta::@Add => self.n + b.n;
-struct FieldRole meta::@Value("FieldRole") { int n meta::@Add; }
-struct TypeRole meta::@Value("TypeRole") meta::@Div { int n; }
-struct StaticRole meta::@Value("StaticRole") { int n; }
+
+struct FieldRole meta::@Value("FieldRole")
+{
+    int n meta::@Add;
+}
+
+struct TypeRole meta::@Value("TypeRole") meta::@Div
+{
+    int n;
+}
+
+struct StaticRole meta::@Value("StaticRole")
+{
+    int n;
+}
+
 macro StaticRole.statics(StaticRole* $unused = null) => meta::@statics(static_add);
+
 fn StaticRole static_add(StaticRole a, StaticRole b) meta::@Add => { a.n + b.n };
-struct InvalidNil meta::@Value("InvalidNil") { int n; }
+
+struct InvalidNil meta::@Value("InvalidNil")
+{
+    int n;
+}
+
 fn InvalidNil InvalidNil.add(self, InvalidNil b) meta::@Add meta::@NilOn(meta::NIL) => b;

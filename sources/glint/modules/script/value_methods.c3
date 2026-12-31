@@ -34,7 +34,11 @@ fn void register_value(Lua* lua, TypeDesc* type)
 *>
 fn void register_value_view(Lua* lua, TypeDesc* type)
 {
-    if (!type.fields.len) lua.raisef("%s views need a checked field", type.name);
+    if (!type.fields.len)
+    {
+        lua.raisef("%s views need a checked field", type.name);
+    }
+
     install_value_methods(lua, type, false);
     lua.duplicate();
     lua.push_light_userdata(type);
@@ -62,11 +66,19 @@ fn int value_method(Lua* lua, TypeDesc* type)
 // Share one closure per descriptor across both metatables and both call syntaxes.
 fn void install_value_methods(Lua* lua, TypeDesc* type, bool standalone) @local
 {
-    if (type.kind != VALUE) lua.raisef("%s is not a value type", type.name);
+    if (type.kind != VALUE)
+    {
+        lua.raisef("%s is not a value type", type.name);
+    }
+
     int metatable = lua.absolute(standalone ? -2 : -1);
     foreach (&method : type.methods)
     {
-        if (method.kind != METHOD) continue;
+        if (method.kind != METHOD)
+        {
+            continue;
+        }
+
         lua.registry_value_by_ptr(method);
         if (lua.is_nil(-1))
         {
@@ -84,11 +96,16 @@ fn void install_value_methods(Lua* lua, TypeDesc* type, bool standalone) @local
         }
         switch (method.operator_kind)
         {
-            case NONE: lua.pop();
-            case ADD: lua.set_field(metatable, "__add");
-            case SUB: lua.set_field(metatable, "__sub");
-            case MUL: lua.set_field(metatable, "__mul");
-            case DIV: lua.set_field(metatable, "__div");
+            case NONE:
+                lua.pop();
+            case ADD:
+                lua.set_field(metatable, "__add");
+            case SUB:
+                lua.set_field(metatable, "__sub");
+            case MUL:
+                lua.set_field(metatable, "__mul");
+            case DIV:
+                lua.set_field(metatable, "__div");
         }
     }
 }

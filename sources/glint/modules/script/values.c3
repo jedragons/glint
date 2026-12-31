@@ -99,9 +99,17 @@ fn void read_operand(Lua* lua, int index, TypeDesc* type, void* data) @private
         return;
     }
     raw::luaL_checkstack(lua, 3, "value operand");
-    if (!lua.is_table(index) || !raw::lua_getmetatable(lua, index)) lua.raisef("expected a %s value", type.name);
+    if (!lua.is_table(index) || !raw::lua_getmetatable(lua, index))
+    {
+        lua.raisef("expected a %s value", type.name);
+    }
+
     lua.registry_value_by_ptr(type);
-    if (!raw::lua_rawequal(lua, -1, -2)) lua.raisef("expected a %s value", type.name);
+    if (!raw::lua_rawequal(lua, -1, -2))
+    {
+        lua.raisef("expected a %s value", type.name);
+    }
+
     lua.pop(2);
     foreach (field : type.fields)
     {

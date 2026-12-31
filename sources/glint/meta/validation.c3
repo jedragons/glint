@@ -78,7 +78,9 @@ macro check_fields($Type, $include_methods) @local
 macro check_methods($Type) @local
 {
     var $ctor_error = check_constructors($Type);
-    $if $ctor_error != "": return $ctor_error; $endif
+    $if $ctor_error != "":
+        return $ctor_error;
+    $endif
     var $constructor = false;
     var $destructor = false;
     $foreach $i, $key : $Type::methods:
@@ -134,7 +136,9 @@ macro check_constructors($Type) @local
     $if $general && $Type::kind == STRUCT:
         var $visible = false;
         $foreach $field : $Type::members:
-            $if is_visible($field): $visible = true; $endif
+            $if is_visible($field):
+                $visible = true;
+            $endif
         $endforeach
         $if !$visible:
             return $Type::name +++ ": @FieldConstructor requires at least one visible field";
@@ -149,11 +153,15 @@ macro check_constructors($Type) @local
         $endif
         $if $kind != ConstructorKind.NONE:
             var $is_default = $kind == ConstructorKind.DEFAULT;
-            $if $is_default ? $default_init : $general: return $path +++ "duplicate constructor role"; $endif
+            $if $is_default ? $default_init : $general:
+                return $path +++ "duplicate constructor role";
+            $endif
             $default_init = $default_init || $is_default;
             $general = $general || !$is_default;
             var $error_text = check_initializer($Type, $method, $is_default);
-            $if $error_text != "": return $path +++ $error_text; $endif
+            $if $error_text != "":
+                return $path +++ $error_text;
+            $endif
         $endif
     $endforeach
     return "";
@@ -173,7 +181,8 @@ macro check_initializer($Type, $method, $is_default) @local
         $default:
             var $Fn = $Typefrom($method.type);
             var $Return = $Typefrom($Fn::returns);
-            $if !$Fn::params.len ||| $Fn::params[0].type != $Type*::typeid ||| ($Return != void && !fallible_void($Return)):
+            $if !$Fn::params.len ||| $Fn::params[0].type != $Type*::typeid |||
+                ($Return != void && !fallible_void($Return)):
                 return "initializer requires &self and returns void or void?";
             $else
                 $if $is_default != ($Fn::params.len == 1):
@@ -204,7 +213,9 @@ macro check_statics($Type) @local
             $case !$defined($method.type) ||| $method.type.kind != FUNC:
                 return $path +++ "expected a function";
             $default:
-                $if $name == "new": return $path +++ "'new' is reserved for constructors"; $endif
+                $if $name == "new":
+                    return $path +++ "'new' is reserved for constructors";
+                $endif
                 $if is_component($Type) && ($name == "set" || $name == "get" || $name == "has" || $name == "remove"):
                     return $path +++ "reserved component operation '" +++ $name +++ "'";
                 $endif
@@ -254,7 +265,8 @@ macro check_method($Type, $method) @local
     var $kind = method_kind($method);
     var $op = operator_kind($method);
     $switch:
-        $case (int)($kind == MethodKind.METHOD) + (int)$method.has_tag("glint_get") + (int)$method.has_tag("glint_set") > 1:
+        $case (int)($kind == MethodKind.METHOD) + (int)$method.has_tag("glint_get") +
+            (int)$method.has_tag("glint_set") > 1:
             return "use only one of @Method, @Get or @Set";
         $case !is_visible($method) || is_readonly($method):
             return "exposed methods cannot use @Ignore or @ReadOnly";
@@ -326,10 +338,13 @@ macro check_signature($Type, $method, $kind) @local
         $endif
     $endforeach
     $switch:
-        $case $Value == void: return "";
+        $case $Value == void:
+            return "";
         // Only a pointer receiver can return itself. The wrapper verifies its identity.
-        $case $kind == MethodKind.METHOD &&& $Fn::params[0].type == $Type*::typeid &&& $Return == $Type*: return "";
-        $default: return check_data_type($Value, false, "return");
+        $case $kind == MethodKind.METHOD &&& $Fn::params[0].type == $Type*::typeid &&& $Return == $Type*:
+            return "";
+        $default:
+            return check_data_type($Value, false, "return");
     $endswitch
 }
 

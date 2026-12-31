@@ -58,16 +58,27 @@ fn int singleton_index(Lua* lua) @local
     TypeDesc* type = handle.resolve(lua);
     ZString name = check_name(lua, 2);
     Method* getter = type.method(name, GETTER);
-    if (getter) return invoke_method{SingletonHandle}(lua, type, getter, 3, *handle);
+    if (getter)
+    {
+        return invoke_method{SingletonHandle}(lua, type, getter, 3, *handle);
+    }
+
     Method* method = type.method(name, METHOD);
-    if (!method) lua.raisef("unknown member %s.%s", type.name, name);
+    if (!method)
+    {
+        lua.raisef("unknown member %s.%s", type.name, name);
+    }
 
     // Capture the proxy and Luau's copy of the member name along with its signature.
     lua.duplicate(1);
     lua.duplicate(2);
     Signature* signature = lua.create_userdata(Signature, (usz)method.parameters.len * TypeDesc*::size);
     signature.parameters = ((TypeDesc**)(signature + 1))[:method.parameters.len];
-    foreach (i, param : method.parameters) signature.parameters[i] = param.type;
+    foreach (i, param : method.parameters)
+    {
+        signature.parameters[i] = param.type;
+    }
+
     signature.fluent = method.returns_self;
     signature.fallible = method.fallible;
     signature.nullable = method.nullable;
@@ -113,17 +124,27 @@ fn TypeDesc* SingletonHandle.resolve(self, Lua* lua)
 fn CallStatus SingletonHandle.invoke(self, Method* method, CallSlot* args, usz count, CallSlot* result)
 {
     TypeDesc* type = self.world.singleton_meta(self.id);
-    if (!type || type.method(method.name, method.kind) != method) return STALE_RECEIVER;
+    if (!type || type.method(method.name, method.kind) != method)
+    {
+        return STALE_RECEIVER;
+    }
+
     return method.invoke({ type, self.world.get_context(self.id), type.size, null }, args, count, result);
 }
 
 fn bool Signature.matches(&self, Method* method)
 {
     if (self.fluent != method.returns_self || self.fallible != method.fallible || self.nullable != method.nullable ||
-        self.parameters.len != method.parameters.len || (!self.fluent && self.result != method.result)) return false;
+        self.parameters.len != method.parameters.len || (!self.fluent && self.result != method.result))
+    {
+        return false;
+    }
     foreach (i, param : method.parameters)
     {
-        if (self.parameters[i] != param.type) return false;
+        if (self.parameters[i] != param.type)
+        {
+            return false;
+        }
     }
     return true;
 }
