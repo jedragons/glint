@@ -29,9 +29,9 @@ add_executable(glint_suites_test
     meta/validation_test.c3
     modules/script/components_test.c3
     modules/script/singletons_test.c3
+    modules/script/value_methods_test.c3
     modules/script/luau_raw_test.c3
     modules/script/luau_test.c3
-    modules/script/value_methods_test.c3
     engine.c
     "${CMAKE_CURRENT_BINARY_DIR}/core.c"
     "${CMAKE_CURRENT_BINARY_DIR}/modules.c"
