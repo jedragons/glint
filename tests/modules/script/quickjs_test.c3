@@ -1,12 +1,14 @@
 module glint::tests::quickjs;
-import quickjs::raw;
+import quickjs::raw, glint::tests::javascript;
 
 fn bool bindings(usz value_size, usz functions_size) @export("gtest_quickjs_bindings")
 {
-    if (value_size != Value::size || functions_size != MallocFunctions::size)
-    {
-        return false;
-    }
+    return value_size == Value::size && functions_size == MallocFunctions::size &&
+        exercise_bindings() && javascript::test_vm();
+}
+
+fn bool exercise_bindings() @local
+{
     Runtime* rt = raw::new_runtime();
     if (!rt)
     {
