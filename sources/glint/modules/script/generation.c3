@@ -11,6 +11,29 @@ struct DefinitionFormat @local
     WriteDefinitions write;
 }
 
+// Both Lua 5.5 and JavaScript accept hexadecimal escapes for control characters.
+fn void quoted_member(DString* out, ZString name) @private
+{
+    out.append_char('"');
+    foreach (c : name.str_view())
+    {
+        if (c == '"' || c == '\\')
+        {
+            out.append_char('\\');
+            out.append_char(c);
+        }
+        else if (c < ' ' || c == 127)
+        {
+            out.appendf("\\x%02x", (int)c);
+        }
+        else
+        {
+            out.append_char(c);
+        }
+    }
+    out.append_char('"');
+}
+
 <* Headless entry point. Only descriptor factories and declaration hooks run here. *>
 fn int export_definitions(int argc, ZString* argv) @export("gscript_export_definitions")
 {
