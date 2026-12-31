@@ -30,6 +30,8 @@ fn void? reflection_fixture()
     exercise_bridge(world, imported, modules)!;
     exercise_javascript(world, imported, modules, &owner)!;
     if (owner.references) return FAILED~;
+    exercise_lua(world, imported, modules, &owner, SCRIPT, REBOUND)!;
+    if (owner.references) return FAILED~;
     exercise_vm(&allocator, world, imported, modules, &owner)!;
     if (owner.references)
     {
