@@ -7,7 +7,6 @@
 #include <glint/modules/texture/texture_asset.h>
 #include <glint/modules/time/module.h>
 #include <glint/modules/time/time.h>
-#include <glint/modules/types/bindings.h>
 #include <glint/platform/windowing.h>
 #include <glint/runtime/config.h>
 
@@ -44,7 +43,7 @@ static bool gwindow__load(gecs_World* world, void* user, char* error, size_t err
     (void)user;
 
     gecs_Component script_type = GECS_CONTEXT(world, gscript_Service);
-    gecs_Component lua_type = GECS_CONTEXT(world, gtypes_LuaService);
+    gecs_Component lua_type = GECS_CONTEXT(world, gscript_LuaService);
     gecs_Component time_type = GECS_CONTEXT(world, gtime_Host);
     gecs_Component host_type = GECS_CONTEXT(world, gwindow_Host);
     gecs_Component service_type = GECS_CONTEXT(world, gwindow_Service);
@@ -63,7 +62,7 @@ static bool gwindow__load(gecs_World* world, void* user, char* error, size_t err
     }
 
     lua_State* lua = gscript_lua_state(script->script);
-    gtypes_LuaService* existing = gecs_context_get(world, lua_type);
+    gscript_LuaService* existing = gecs_context_get(world, lua_type);
     if (existing != NULL && existing->lua != lua) {
         return false;
     }
@@ -115,7 +114,7 @@ static bool gwindow__load(gecs_World* world, void* user, char* error, size_t err
     }
 
     gwindow_Host binding_host = host != NULL ? *host : (gwindow_Host) {0};
-    gtypes_LuaService lua_service = {.lua = lua};
+    gscript_LuaService lua_service = {.lua = lua};
     gtime_Host time_host = {.frame_time = binding_host.frame_time, .user = binding_host.user};
     if (state.owns_lua_context && gecs_context_set(world, lua_type, &lua_service) == NULL) {
         goto error;
@@ -163,7 +162,7 @@ static void gwindow__unload(gecs_World* world, void* user) {
     }
 
     if (state->owns_lua_context) {
-        gecs_context_remove(world, gecs_context_find(world, "gtypes_LuaService"));
+        gecs_context_remove(world, gecs_context_find(world, "gscript_LuaService"));
     }
 
     if (state->owns_time_context) {

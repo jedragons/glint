@@ -1,7 +1,6 @@
 #include "./module.h"
 #include "./bindings.h"
-#include <glint/modules/types/bindings.h>
-#include <glint/modules/types/module.h>
+#include <glint/modules/script/module.h>
 #include <glint/modules/window/module.h>
 
 static bool gtime__module_time_import(gmod_Modules* modules, gecs_World* world, void* user);
@@ -20,7 +19,7 @@ static bool gtime__module_time_import(gmod_Modules* modules, gecs_World* world, 
     (void)user;
 
     galloc_Allocator* alloc = glint_allocator(world);
-    gecs_Component lua = gecs_context_find(world, "gtypes_LuaService");
+    gecs_Component lua = gecs_context_find(world, "gscript_LuaService");
     gecs_Component clock = gecs_context_find(world, "gtime_Host");
     bool lua_available = lua > 0 && gecs_context_get(world, lua) != NULL;
     bool clock_available = clock > 0 && gecs_context_get(world, clock) != NULL;
@@ -36,9 +35,9 @@ static bool gtime__module_time_load(gecs_World* world, void* user, char* error, 
     (void)error_size;
     (void)user;
 
-    gecs_Component lua_type = GECS_CONTEXT(world, gtypes_LuaService);
+    gecs_Component lua_type = GECS_CONTEXT(world, gscript_LuaService);
     gecs_Component host_type = GECS_CONTEXT(world, gtime_Host);
-    gtypes_LuaService* lua_service = lua_type != 0 ? gecs_context_get(world, lua_type) : NULL;
+    gscript_LuaService* lua_service = lua_type != 0 ? gecs_context_get(world, lua_type) : NULL;
     gtime_Host* host = host_type != 0 ? gecs_context_get(world, host_type) : NULL;
     if (lua_service == NULL || lua_service->lua == NULL || host == NULL) {
         return false;

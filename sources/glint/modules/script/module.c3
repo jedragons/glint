@@ -1,5 +1,10 @@
 module glint::modules::script;
-import glint::ecs, glint::modules::assets, glint::modules::vfs, glint::runtime;
+import glint::ecs, glint::modules::assets, glint::modules::vfs, glint::runtime, luau;
+
+struct LuaService
+{
+    Lua* lua;
+}
 
 struct Service
 {
@@ -22,6 +27,12 @@ fn runtime::Module script_module() @export("gscript_module")
         .update = &update_service,
         .unload = &unload_service,
     };
+}
+
+<* Look up the borrowed VM without creating a context or starting a runtime. *>
+fn LuaService* lua_service(World* world)
+{
+    return world.get_context(world.find_context("gscript_LuaService"));
 }
 
 fn bool import_assets(runtime::Modules* modules, World* world, void* user) @local

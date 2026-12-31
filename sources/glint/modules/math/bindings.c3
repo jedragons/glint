@@ -1,15 +1,10 @@
-module glint::modules::types;
+module glint::modules::math;
 import glint::math, glint::meta, glint::modules::script, luau;
-
-struct LuaService
-{
-    Lua* lua;
-}
 
 extern fn double trunc(double value) @local @cname("trunc");
 
 <* Register the value types in a protected frame. *>
-fn bool install(Allocator* allocator, Lua* lua) @export("gtypes_bindings_install")
+fn bool install(Allocator* allocator, Lua* lua) @export("gmath_bindings_install")
 {
     return lua && @ok(lua.exec_raw(&install_protected, allocator));
 }
@@ -21,7 +16,7 @@ fn int install_protected(Lua* lua) @local
 }
 
 <* Install constructors and the Vec2 metatable. Call under VM protection. *>
-fn bool bind(Allocator* allocator, Lua* lua) @export("gtypes_bindings_bind")
+fn bool bind(Allocator* allocator, Lua* lua) @export("gmath_bindings_bind")
 {
     if (!lua)
     {
@@ -47,7 +42,7 @@ fn bool bind(Allocator* allocator, Lua* lua) @export("gtypes_bindings_bind")
 }
 
 <* Share arithmetic between standalone Vec2 tables and live transform vector views. *>
-fn void install_vec2_ops(Allocator* allocator, Lua* lua, int index) @export("gtypes_bindings_install_vec2_ops")
+fn void install_vec2_ops(Allocator* allocator, Lua* lua, int index) @export("gmath_bindings_install_vec2_ops")
 {
     lua.duplicate(index);
     lua.add_methods({
@@ -66,7 +61,7 @@ fn void install_vec2_ops(Allocator* allocator, Lua* lua, int index) @export("gty
     lua.pop();
 }
 
-fn void push_vec2(Allocator* allocator, Lua* lua, float x, float y) @export("gtypes_bindings_push_vec2")
+fn void push_vec2(Allocator* allocator, Lua* lua, float x, float y) @export("gmath_bindings_push_vec2")
 {
     lua.pack((Vec2){ x, y });
 }

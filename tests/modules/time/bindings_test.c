@@ -2,11 +2,11 @@
 #include <glint/ecs/ecs.h>
 #include <glint/meta/meta.h>
 #include <glint/modules/script/bindings.h>
+#include <glint/modules/script/module.h>
 #include <glint/modules/script/script.h>
 #include <glint/modules/time/bindings.h>
 #include <glint/modules/time/module.h>
 #include <glint/modules/time/time.h>
-#include <glint/modules/types/bindings.h>
 #include <glint/unit/unit.h>
 
 #include <lua.h>
@@ -377,11 +377,11 @@ static bool gtime__test_create(gtime__TestContext* context, bool rebind) {
         if (!gunit_check("create module manager", context->modules != NULL)) {
             return false;
         }
-        gtypes_LuaService lua_service = {.lua = context->lua};
+        gscript_LuaService lua_service = {.lua = context->lua};
         gtime_Host host = {.frame_time = gtime__test_frame_time, .user = &context->delta1};
         if (!gunit_check(
                 "provide Lua service",
-                gecs_context_set(context->first, GECS_CONTEXT(context->first, gtypes_LuaService), &lua_service) != NULL
+                gecs_context_set(context->first, GECS_CONTEXT(context->first, gscript_LuaService), &lua_service) != NULL
             )) {
             return false;
         }
