@@ -15,7 +15,11 @@ fn runtime::Module descriptor() @export("gmath_module")
 fn bool import_dependencies(runtime::Modules* modules, World* world, void* user) @local
 {
     // Hosts can supply their own VM without loading the window module.
-    if (script::lua_service(world)) return true;
+    if (script::lua_service(world))
+    {
+        return true;
+    }
+
     return runtime::import_module(world.mem(), modules, window::descriptor());
 }
 

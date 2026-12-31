@@ -38,17 +38,35 @@ macro InvokeFn wrap_method($Type, $method, $func, $kind)
         var $Value = $Typefrom(meta::result_type($Return));
         var $first = meta::first_argument($kind);
         $if $kind == MethodKind.STATIC:
-            if (receiver.type || receiver.data || receiver.size) return INVALID_RECEIVER;
+            if (receiver.type || receiver.data || receiver.size)
+            {
+                return INVALID_RECEIVER;
+            }
         $else
-            if (!matches_slot(receiver, meta::describe($Type))) return INVALID_RECEIVER;
+            if (!matches_slot(receiver, meta::describe($Type)))
+            {
+                return INVALID_RECEIVER;
+            }
         $endif
-        if (count != $Fn::params.len - $first) return INVALID_ARITY;
-        if (count && !args) return INVALID_ARGUMENT;
+        if (count != $Fn::params.len - $first)
+        {
+            return INVALID_ARITY;
+        }
+        if (count && !args)
+        {
+            return INVALID_ARGUMENT;
+        }
 
         $if $Value == void || $Value == $Type*:
-            if (result) return INVALID_RESULT;
+            if (result)
+            {
+                return INVALID_RESULT;
+            }
         $else
-            if (!result || !matches_slot(*result, meta::describe($Value))) return INVALID_RESULT;
+            if (!result || !matches_slot(*result, meta::describe($Value)))
+            {
+                return INVALID_RESULT;
+            }
         $endif
 
         $if $Fn::param_struct == void:
@@ -64,7 +82,10 @@ macro InvokeFn wrap_method($Type, $method, $func, $kind)
                         params.$param = *($Type*)receiver.data;
                     $default:
                         var $Arg = $Typefrom($param.type);
-                        if (!matches_slot(args[$i - $first], meta::describe($Arg))) return INVALID_ARGUMENT;
+                        if (!matches_slot(args[$i - $first], meta::describe($Arg)))
+                        {
+                            return INVALID_ARGUMENT;
+                        }
                         params.$param = *($Arg*)args[$i - $first].data;
                 $endswitch
             $endforeach
@@ -78,10 +99,22 @@ macro InvokeFn wrap_constructor($Type, $kind, $arity)
 {
     return fn CallStatus(CallSlot receiver, CallSlot* args, usz count, CallSlot* result)
     {
-        if (receiver.type || receiver.data || receiver.size) return INVALID_RECEIVER;
-        if (count != $arity) return INVALID_ARITY;
-        if (count && !args) return INVALID_ARGUMENT;
-        if (!result || !matches_slot(*result, meta::describe($Type))) return INVALID_RESULT;
+        if (receiver.type || receiver.data || receiver.size)
+        {
+            return INVALID_RECEIVER;
+        }
+        if (count != $arity)
+        {
+            return INVALID_ARITY;
+        }
+        if (count && !args)
+        {
+            return INVALID_ARGUMENT;
+        }
+        if (!result || !matches_slot(*result, meta::describe($Type)))
+        {
+            return INVALID_RESULT;
+        }
 
         $switch $kind:
             $case DEFAULT:
@@ -93,14 +126,18 @@ macro InvokeFn wrap_constructor($Type, $kind, $arity)
                 $foreach $field : $Type::members:
                     $if meta::is_visible($field):
                         var $Arg = $Typefrom($field.type);
-                        if (!matches_slot(args[$i], meta::describe($Arg))) return INVALID_ARGUMENT;
+                        if (!matches_slot(args[$i], meta::describe($Arg)))
+                        {
+                            return INVALID_ARGUMENT;
+                        }
                         value.$field = *($Arg*)args[$i].data;
                         $i++;
                     $endif
                 $endforeach
                 $assert $i == $arity;
                 *($Type*)result.data = value;
-            $default: $error "Unsupported constructor role";
+            $default:
+                $error "Unsupported constructor role";
         $endswitch
         return OK;
     };
@@ -111,13 +148,24 @@ macro InvokeFn wrap_initializer($Type, $method, $func)
 {
     return fn CallStatus(CallSlot receiver, CallSlot* args, usz count, CallSlot* result)
     {
-        if (receiver.type || receiver.data || receiver.size) return INVALID_RECEIVER;
-        if (!result || !matches_slot(*result, meta::describe($Type))) return INVALID_RESULT;
+        if (receiver.type || receiver.data || receiver.size)
+        {
+            return INVALID_RECEIVER;
+        }
+        if (!result || !matches_slot(*result, meta::describe($Type)))
+        {
+            return INVALID_RESULT;
+        }
+
         $Type value = {};
         CallSlot target = { meta::describe($Type), &value, $Type::size, null };
         InvokeFn init = meta::wrap_method($Type, $method, $func, MethodKind.METHOD);
         CallStatus status = init(target, args, count, null);
-        if (status == OK) *($Type*)result.data = value;
+        if (status == OK)
+        {
+            *($Type*)result.data = value;
+        }
+
         return status;
     };
 }
@@ -125,23 +173,33 @@ macro InvokeFn wrap_initializer($Type, $method, $func)
 macro CallStatus @finish_call($Type, $method, $Return, receiver, result, #call) @local
 {
     $switch:
-        $case $Return == void: #call;
+        $case $Return == void:
+            #call;
         $case meta::fallible_void($Return):
-            if (catch #call) return CALL_FAILED;
+            if (catch #call)
+            {
+                return CALL_FAILED;
+            }
         $case $Return::kind == OPTIONAL:
             $Return value = #call;
             result.fault_name = null;
             if (catch err = value)
             {
                 $if $method.has_tag("glint_nil_on"):
-                    if (err == $method.get_tag("glint_nil_on")) return ABSENT;
+                    if (err == $method.get_tag("glint_nil_on"))
+                    {
+                        return ABSENT;
+                    }
                 $endif
                 result.fault_name = (ZString)err.description.ptr;
                 return CALL_FAILED;
             }
             *($Typefrom($Return::inner)*)result.data = value;
         $case $Return == $Type*:
-            if (#call != receiver.data) return INVALID_SELF;
+            if (#call != receiver.data)
+            {
+                return INVALID_SELF;
+            }
         $default:
             *($Return*)result.data = #call;
     $endswitch

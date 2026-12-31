@@ -61,8 +61,12 @@ macro reflect_method($Type, $name) => $reflect($Type.$eval($name));
 <* World-owned singleton initialization is never a public constructor. *>
 macro initializer_kind($Type, $method)
 {
-    $if $method.has_tag("glint_default_constructor"): return ConstructorKind.DEFAULT; $endif
-    $if !is_singleton($Type) && $method.has_tag("glint_constructor"): return ConstructorKind.GENERAL; $endif
+    $if $method.has_tag("glint_default_constructor"):
+        return ConstructorKind.DEFAULT;
+    $endif
+    $if !is_singleton($Type) && $method.has_tag("glint_constructor"):
+        return ConstructorKind.GENERAL;
+    $endif
     return ConstructorKind.NONE;
 }
 
@@ -157,6 +161,8 @@ macro bool fallible_void($Return) => $Return::kind == OPTIONAL &&& $Return::inne
 <* A fallible return uses the same value type and storage as its successful result. *>
 macro result_type($Return)
 {
-    $if $Return::kind == OPTIONAL: return $Return::inner; $endif
+    $if $Return::kind == OPTIONAL:
+        return $Return::inner;
+    $endif
     return $Return::typeid;
 }

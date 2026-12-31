@@ -7,11 +7,20 @@ struct Point meta::@Value("Point")
 }
 
 faultdef NEGATIVE;
-fn void Point.origin(&self) meta::@DefaultConstructor { self.x = 1; }
+
+fn void Point.origin(&self) meta::@DefaultConstructor
+{
+    self.x = 1;
+}
+
 fn void? Point.init(&self, float x, float y) meta::@Constructor
 {
     self.x = x;
-    if (y < 0) return NEGATIVE~;
+    if (y < 0)
+    {
+        return NEGATIVE~;
+    }
+
     self.y = y;
 }
 
@@ -39,16 +48,37 @@ struct Texture meta::@Resource("Texture") { int width; }
 fn bool test_components(World* world, Lua* lua) @export("gtest_script_components")
 {
     if (!world.@register_component(Stats) || !world.@register_component(Other) ||
-        !world.@register_component(Owned, &release_owned)) return false;
+        !world.@register_component(Owned, &release_owned))
+    {
+        return false;
+    }
+
     script::push_statics(lua, meta::describe(Point));
     lua.set_global("Point");
     script::push_statics(lua, meta::describe(Texture));
     lua.set_global("Texture");
-    if (catch lua.exec(STATICS, "=statics")) return false;
-    if (catch lua.exec(RESULTS, "=results")) return false;
-    if (catch lua.exec(FIELDS, "=fields")) return false;
-    if (catch lua.exec(METHODS, "=methods")) return false;
-    if (catch lua.exec(LIFETIME, "=lifetime")) return false;
+
+    if (catch lua.exec(STATICS, "=statics"))
+    {
+        return false;
+    }
+    if (catch lua.exec(RESULTS, "=results"))
+    {
+        return false;
+    }
+    if (catch lua.exec(FIELDS, "=fields"))
+    {
+        return false;
+    }
+    if (catch lua.exec(METHODS, "=methods"))
+    {
+        return false;
+    }
+    if (catch lua.exec(LIFETIME, "=lifetime"))
+    {
+        return false;
+    }
+
     return lua.top() == 0;
 }
 
@@ -191,13 +221,22 @@ const String LIFETIME = `
 `;
 
 macro Stats.statics(Stats* $unused = null) => meta::@statics(offset_point, lookup_point);
+
 fn Point offset_point(Point p, float x, float y) meta::@Name("offset") => { p.x + x, p.y + y };
 
 faultdef NOT_FOUND, INVALID_INDEX, INVALID_HEALTH;
+
 fn Point? lookup_point(int index) meta::@Name("lookup") meta::@NilOn(NOT_FOUND)
 {
-    if (!index) return NOT_FOUND~;
-    if (index < 0) return INVALID_INDEX~;
+    if (!index)
+    {
+        return NOT_FOUND~;
+    }
+    if (index < 0)
+    {
+        return INVALID_INDEX~;
+    }
+
     return { (float)index, 0 };
 }
 
@@ -205,8 +244,15 @@ fn int? Stats.available(self) meta::@Get("available") meta::@NilOn(meta::NIL) =>
 
 fn int? Stats.require_health(self) meta::@Method meta::@Name("requireHealth")
 {
-    if (!self.current) return meta::NIL~;
-    if (self.current < 0) return INVALID_HEALTH~;
+    if (!self.current)
+    {
+        return meta::NIL~;
+    }
+    if (self.current < 0)
+    {
+        return INVALID_HEALTH~;
+    }
+
     return self.current;
 }
 

@@ -94,9 +94,10 @@ A private name still needs internal linkage.
 
 ## F: Formatting
 
-### F.1: Follow `.clang-format`
+### F.1: Use consistent indentation and brace placement
 
-Use four spaces, no tabs, attached braces, and a 120-column limit.
+Use four spaces, no tabs, and a 120-column limit. In C, follow `.clang-format`
+and attach opening braces. In C3, put opening braces on the next line.
 
 ### F.2: Attach pointer stars to the type
 
@@ -110,9 +111,21 @@ Apply this to header declarations as well as implementations.
 
 Give validation, allocation, processing, and cleanup room to read.
 
-### F.5: Keep short guard clauses readable
+### F.5: Give each branch and loop its own block
 
-Expand longer branches into braced blocks.
+Use braces for `if`, `else`, and loop bodies in C and C3, even for a single
+statement. Put the body on its own line. In C3 compile-time code, put the body
+and the closing directive on separate lines.
+
+```c
+foreach (&entry : self.methods)
+{
+    if (entry.constructor == role)
+    {
+        return entry;
+    }
+}
+```
 
 ## A: Types, APIs, and ownership
 
