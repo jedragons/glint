@@ -107,8 +107,24 @@ macro check_methods($Type) @local
 
 macro check_statics($Type) @local
 {
+    String[] $names = {};
+    $foreach $kind : constructors_of($Type):
+        $if !is_value($Type):
+            return $Type::name +++ ": generated constructors require @Value";
+        $endif
+        var $name = constructor_name($Type, $kind);
+        $if !valid_name($name):
+            return $Type::name +++ ": expected a non-empty constructor name without NUL bytes";
+        $else
+            $if has_name($names, $name):
+                return $Type::name +++ ": duplicate static name '" +++ $name +++ "'";
+            $endif
+            $names +++= { $name };
+        $endif
+    $endforeach
+
     var $entries = statics_of($Type);
-    $foreach $i, $entry : $entries:
+    $foreach $entry : $entries:
         var $method = $entry[0];
         var $path = $Type::name +++ "." +++ $method.name +++ ": ";
         var $name = field_name($method);
@@ -120,17 +136,18 @@ macro check_statics($Type) @local
                 return $path +++ "static functions cannot have instance roles, @Ignore or @ReadOnly";
             $case !valid_name($name):
                 return $path +++ "expected a non-empty public name without NUL bytes";
-            $case is_component($Type) && ($name == "set" || $name == "get" || $name == "has" || $name == "remove"):
-                return $path +++ "reserved component operation '" +++ $name +++ "'";
             $case !$defined($method.type) ||| $method.type.kind != FUNC:
                 return $path +++ "expected a function";
+            $default:
+                $if is_component($Type) && ($name == "set" || $name == "get" || $name == "has" || $name == "remove"):
+                    return $path +++ "reserved component operation '" +++ $name +++ "'";
+                $endif
+                // Type and instance members live on different tables.
+                $if has_name($names, $name):
+                    return $path +++ "duplicate static name '" +++ $name +++ "'";
+                $endif
+                $names +++= { $name };
         $endswitch
-        // Type and instance members live on different tables.
-        $foreach $j, $other : $entries:
-            $if $j < $i &&& field_name($other[0]) == $name:
-                return $path +++ "duplicate static name '" +++ $name +++ "'";
-            $endif
-        $endforeach
         var $problem = check_signature($Type, $Typefrom($method.type), MethodKind.STATIC);
         $if $problem != "":
             return $path +++ $problem;
@@ -282,16 +299,25 @@ macro valid_path($name) @local
     return !$empty;
 }
 
+macro has_name($names, $name) @local
+{
+    $foreach $other : $names:
+        $if $other == $name: return true; $endif
+    $endforeach
+    return false;
+}
+
 macro valid_name($name) @local
 {
     $if $Typeof($name) != String ||| $name == "":
         return false;
+    $else
+        // The C registry would otherwise truncate names and alias distinct declarations.
+        $foreach $byte : $name:
+            $if !$byte:
+                return false;
+            $endif
+        $endforeach
+        return true;
     $endif
-    // The C registry would otherwise truncate names and alias distinct declarations.
-    $foreach $byte : $name:
-        $if !$byte:
-            return false;
-        $endif
-    $endforeach
-    return true;
 }

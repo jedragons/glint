@@ -70,6 +70,39 @@ macro InvokeFn wrap_method($Type, $func, $kind)
     };
 }
 
+<* Construct locally so a rejected argument leaves the caller's output untouched. *>
+macro InvokeFn wrap_constructor($Type, $kind, $arity)
+{
+    return fn CallStatus(CallSlot receiver, CallSlot* args, usz count, CallSlot* result)
+    {
+        if (receiver.type || receiver.data || receiver.size) return INVALID_RECEIVER;
+        if (count != $arity) return INVALID_ARITY;
+        if (count && !args) return INVALID_ARGUMENT;
+        if (!result || !matches_slot(*result, meta::describe($Type))) return INVALID_RESULT;
+
+        $switch $kind:
+            $case DEFAULT:
+                $assert $arity == 0;
+                *($Type*)result.data = {};
+            $case FIELD:
+                $Type value = {};
+                var $i = 0;
+                $foreach $field : $Type::members:
+                    $if meta::is_visible($field):
+                        var $Arg = $Typefrom($field.type);
+                        if (!matches_slot(args[$i], meta::describe($Arg))) return INVALID_ARGUMENT;
+                        value.$field = *($Arg*)args[$i].data;
+                        $i++;
+                    $endif
+                $endforeach
+                $assert $i == $arity;
+                *($Type*)result.data = value;
+            $default: $error "Unsupported constructor tag: " +++ $kind.tag;
+        $endswitch
+        return OK;
+    };
+}
+
 macro CallStatus @finish_call($Type, $Return, receiver, result, #call) @local
 {
     $switch:

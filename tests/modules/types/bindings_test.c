@@ -85,6 +85,7 @@ GUNIT_TEST(vector_values,
             "assert(a.x == 0 and b.y == 0 and dot(a, b) == 0)\n"
             "assert(dot(a + b, Vec2.new(2, 3)) == 18)\n"
             "assert(Vec2.zero():length() == 0 and a.dot == nil)\n"
+            "assert(Vec2.default == nil and a.new == nil and a.zero == nil)\n"
             "assert(not pcall(dot, a) and not pcall(dot, a, b, b))\n"
             "assert(not pcall(dot, false, a) and not pcall(Vec2.new, false))\n"
             "assert(not pcall(Vec2.new, '1'))\n"
@@ -161,6 +162,7 @@ GUNIT_TEST(rectangle_construction,
     GUNIT_SECTION("defaults to zero position and size", {
         const char* source =
             "local rect = Rect.new()\n"
+            "assert(Rect.default == nil and Rect.zero == nil)\n"
             "assert(rect.x == 0)\n"
             "assert(rect.y == 0)\n"
             "assert(rect.w == 0)\n"
