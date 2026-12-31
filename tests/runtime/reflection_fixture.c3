@@ -92,6 +92,7 @@ fn void? export_fixture(ModuleBinding[] modules) @local
     file::save("fixture.d.luau", (char[])b.str_view())!;
     test_typescript(&forward, &reverse)!;
     test_lua(&forward)!;
+    test_luau_definitions(&forward)!;
 }
 
 fn bool bind_assets(Binder* binder, void* user) @local
@@ -102,7 +103,7 @@ fn bool bind_assets(Binder* binder, void* user) @local
 fn bool bind_fixture(Binder* binder, void* user) @local
 {
     return binder.@declare(Tint) && binder.@declare(Shape) && binder.@declare(Mode, "FixtureMode") &&
-        binder.@declare(Utility, "Utility", "utility");
+        binder.@declare(Utility, "Utility", "utility") && bind_luau_types(binder);
 }
 
 const String SCRIPT @local = `

@@ -16,37 +16,23 @@ fn bool definitions(Registry* registry, DString* text, String source = "")
     }
     foreach (&entry : registry.entries())
     {
-        if (!identifier(entry.name) || (entry.global_name && !identifier(entry.global_name)))
+        if (!validate_declaration(registry, entry))
         {
-            return registry.fail("%s.%s: expected a Luau identifier", entry.module_name, entry.name);
-        }
-        foreach (field : entry.type.fields)
-        {
-            if (!identifier(field.name))
-            {
-                return registry.fail("%s.%s.%s: invalid field name", entry.module_name, entry.name, field.name);
-            }
-        }
-        foreach (method : entry.type.methods)
-        {
-            if (!identifier(method.name))
-            {
-                return registry.fail("%s.%s.%s: invalid method name", entry.module_name, entry.name, method.name);
-            }
-        }
-        foreach (item : entry.type.constants)
-        {
-            if (!identifier(item.name))
-            {
-                return registry.fail("%s.%s.%s: invalid constant name", entry.module_name, entry.name, item.name);
-            }
+            return false;
         }
     }
-    append_handwritten(text, source);
-    if (registry.count)
+
+    String prefix = handwritten(source);
+    text.append_string(prefix);
+    if (registry.count == 0)
     {
-        text.appendfn("%s", GENERATED);
+        return true;
     }
+    if (prefix.len > 0 && prefix[prefix.len - 1] != '\n')
+    {
+        text.append_char('\n');
+    }
+    text.appendfn("%s", GENERATED);
     Writer writer = { registry, text };
     foreach (&entry : registry.entries())
     {
@@ -55,18 +41,106 @@ fn bool definitions(Registry* registry, DString* text, String source = "")
     return true;
 }
 
-<*
- Keep the handwritten prefix even when a module leaves the selection.
- @require text != null
-*>
-fn void append_handwritten(DString* text, String source) @local
+fn bool validate_declaration(Registry* registry, Declaration* entry) @local
 {
-    sz end = source.index_of(GENERATED) ?? source.len;
-    text.append_string(source[:end]);
-    if (end && source[end - 1] != '\n')
+    TypeDesc* type = entry.type;
+    if (!identifier(entry.name) || entry.name.str_view() == "typeof")
     {
-        text.append_char('\n');
+        return registry.fail("%s.%s: expected a Luau identifier", entry.module_name, entry.name);
     }
+    if (entry.global_name != null && !identifier(entry.global_name))
+    {
+        return registry.fail("%s.%s: invalid singleton global '%s'", entry.module_name, entry.name, entry.global_name);
+    }
+    if (type.kind == ENUM)
+    {
+        if (type.enum_names.len == 0 || type.enum_names.ptr == null)
+        {
+            return registry.fail("%s.%s: missing enum names", entry.module_name, entry.name);
+        }
+        foreach (name : type.enum_names)
+        {
+            if (name == null || name[0] == 0)
+            {
+                return registry.fail("%s.%s: invalid enum name", entry.module_name, entry.name);
+            }
+        }
+        return true;
+    }
+
+    // Extern types only accept identifiers after a read or write modifier.
+    foreach (field : type.fields)
+    {
+        if (field.type.kind == CONTEXT || (field.readonly && !identifier(field.name) && !table_type(type)))
+        {
+            return registry.fail("%s.%s.%s: invalid Luau field", entry.module_name, entry.name, field.name);
+        }
+    }
+    foreach (method : type.methods)
+    {
+        if (method.kind == HIDDEN)
+        {
+            continue;
+        }
+        bool property = method.kind == GETTER || method.kind == SETTER;
+        if (property && !identifier(method.name) && type.kind != SINGLETON)
+        {
+            Method* getter = type.method(method.name, GETTER);
+            if (getter == null || getter.nullable || type.method(method.name, SETTER) == null)
+            {
+                return registry.fail("%s.%s.%s: Luau read/write modifiers require an identifier",
+                    entry.module_name, entry.name, method.name);
+            }
+        }
+        if ((method.result != null && method.result.kind == CONTEXT) ||
+            (method.result == null && (method.kind == GETTER || method.nullable)) ||
+            (method.kind == SETTER && (method.parameters.len != 1 || method.parameters[0].type.kind == CONTEXT)))
+        {
+            return registry.fail("%s.%s.%s: invalid Luau signature", entry.module_name, entry.name, method.name);
+        }
+    }
+    return true;
+}
+
+// Only a standalone marker ends the prefix. Preserve the author's line endings.
+fn String handwritten(String source) @local
+{
+    sz start = 0;
+    foreach (i, c : source)
+    {
+        if (c == '\n')
+        {
+            sz end = i > start && source[i - 1] == '\r' ? i - 1 : i;
+            if (source[start:end - start] == GENERATED)
+            {
+                return source[:start];
+            }
+            start = i + 1;
+        }
+    }
+    return source[start..] == GENERATED ? source[:start] : source;
+}
+
+// Singleton methods are already bound. Value methods require a registered metatable,
+// but field-only values also accept ordinary Luau table literals.
+fn bool table_type(TypeDesc* type) @local
+{
+    if (type.kind == SINGLETON)
+    {
+        return true;
+    }
+    if (type.kind != VALUE)
+    {
+        return false;
+    }
+    foreach (method : type.methods)
+    {
+        if (method.kind != STATIC && method.kind != HIDDEN)
+        {
+            return false;
+        }
+    }
+    return true;
 }
 
 struct Writer @local
@@ -84,43 +158,49 @@ fn void Writer.declaration(&self, Declaration* entry)
         out.appendf("\nexport type %s = ", entry.name);
         foreach (i, name : type.enum_names)
         {
-            if (i)
+            if (i != 0)
             {
                 out.append_string(" | ");
             }
-            out.append_char('"');
-            foreach (c : name.str_view())
-            {
-                out.append_char(ascii::to_lower(c));
-            }
-            out.append_char('"');
+            self.literal(name, true);
         }
         out.append_char('\n');
         return;
     }
 
-    out.appendfn("\ndeclare extern type %s with", entry.name);
+    bool table = table_type(type);
+    if (table)
+    {
+        out.appendfn("\nexport type %s = {", entry.name);
+    }
+    else
+    {
+        out.appendfn("\ndeclare extern type %s with", entry.name);
+    }
     foreach (field : type.fields)
     {
-        out.appendfn("    %s%s: %s", field.readonly ? "read " : "", field.name, self.name(field.type));
+        self.key(field.name, field.readonly ? "read " : "");
+        out.appendfn("%s%s", self.name(field.type), table ? "," : "");
     }
     foreach (&method : type.methods)
     {
         self.member(type, method);
     }
-    out.appendfn("end\n\ndeclare %s: {", entry.name);
+    out.appendfn("%s\n\ndeclare %s: {", table ? "}" : "end", entry.name);
     foreach (item : type.constants)
     {
-        out.appendfn("    read %s: %s,", item.name, entry.name);
+        self.key(item.name, "read ");
+        out.appendfn("%s,", entry.name);
     }
     foreach (&method : type.methods)
     {
-        if (method.kind != STATIC || (method.constructor == DEFAULT && type.constructor(GENERAL)))
+        if (method.kind != STATIC || (method.constructor == DEFAULT && type.constructor(GENERAL) != null))
         {
             continue;
         }
-        out.appendf("    %s: ", method.name);
-        bool both = method.constructor == GENERAL && type.constructor(DEFAULT);
+        // push_statics freezes the entire table when constants are present.
+        self.key(method.name, type.constants.len > 0 ? "read " : "");
+        bool both = method.constructor == GENERAL && type.constructor(DEFAULT) != null;
         if (both)
         {
             out.appendf("(() -> %s) & (", entry.name);
@@ -135,7 +215,7 @@ fn void Writer.declaration(&self, Declaration* entry)
         out.append_string("    has: (entity: Entity) -> boolean,\n    remove: (entity: Entity) -> (),\n");
     }
     out.append_string("}\n");
-    if (entry.global_name)
+    if (entry.global_name != null)
     {
         out.appendfn("declare %s: %s", entry.global_name, entry.name);
     }
@@ -145,31 +225,50 @@ fn void Writer.member(&self, TypeDesc* type, Method* method)
 {
     DString* out = self.text;
     String nullable = method.nullable ? "?" : "";
+    String separator = type.kind == SINGLETON ? "," : "";
     switch (method.kind)
     {
         case GETTER:
-            out.appendfn("    %s%s: %s%s", type.method(method.name, SETTER) ? "" : "read ",
-                method.name, self.name(method.result), nullable);
+            // A nullable getter can have a setter that still requires a concrete value.
+            bool separate = method.nullable || type.method(method.name, SETTER) == null;
+            self.key(method.name, separate ? "read " : "");
+            out.appendfn("%s%s%s", self.name(method.result), nullable, separator);
         case SETTER:
-            if (!type.method(method.name, GETTER))
+            Method* getter = type.method(method.name, GETTER);
+            if (getter == null || getter.nullable)
             {
-                out.appendfn("    write %s: %s", method.name, self.name(method.parameters[0].type));
+                self.key(method.name, "write ");
+                out.appendfn("%s%s", self.name(method.parameters[0].type), separator);
             }
         case METHOD:
             if (type.kind == SINGLETON)
             {
-                out.appendf("    read %s: ", method.name);
+                self.key(method.name, "read ");
                 self.parameters(method, false);
-                out.appendfn(" -> %s%s", self.name(method.result), nullable);
+                out.appendfn(" -> %s%s,", self.name(method.result), nullable);
                 return;
             }
-            out.appendf("    function %s", method.name);
-            self.parameters(method, true);
-            out.appendfn(": %s%s", self.name(method.result), nullable);
+            if (identifier(method.name))
+            {
+                out.appendf("    function %s", method.name);
+                self.parameters(method, true);
+                out.appendfn(": %s%s", self.name(method.result), nullable);
+            }
+            else
+            {
+                self.key(method.name);
+                self.parameters(method, true, type);
+                out.appendfn(" -> %s%s", self.name(method.result), nullable);
+            }
             if (method.operator_kind != NONE)
             {
                 String[] operators = { "", "__add", "__sub", "__mul", "__div" };
-                out.appendf("    function %s", operators[(sz)method.operator_kind]);
+                String operator_name = operators[(sz)method.operator_kind];
+                if (method.name.str_view() == operator_name)
+                {
+                    return;
+                }
+                out.appendf("    function %s", operator_name);
                 self.parameters(method, true);
                 out.appendfn(": %s", self.name(method.result));
             }
@@ -178,9 +277,13 @@ fn void Writer.member(&self, TypeDesc* type, Method* method)
     }
 }
 
-fn void Writer.parameters(&self, Method* method, bool receiver)
+fn void Writer.parameters(&self, Method* method, bool receiver, TypeDesc* explicit_self = null)
 {
     self.text.append_string(receiver ? "(self" : "(");
+    if (explicit_self != null)
+    {
+        self.text.appendf(": %s", self.name(explicit_self));
+    }
     bool comma = receiver;
     foreach (i, param : method.parameters)
     {
@@ -206,9 +309,43 @@ fn void Writer.parameters(&self, Method* method, bool receiver)
     self.text.append_char(')');
 }
 
+fn void Writer.key(&self, ZString name, String access = "")
+{
+    self.text.append_string("    ");
+    self.text.append_string(access);
+    if (identifier(name))
+    {
+        self.text.append_string(name.str_view());
+    }
+    else
+    {
+        self.text.append_char('[');
+        self.literal(name, false);
+        self.text.append_char(']');
+    }
+    self.text.append_string(": ");
+}
+
+fn void Writer.literal(&self, ZString name, bool lowercase)
+{
+    self.text.append_char('"');
+    foreach (c : name.str_view())
+    {
+        if (c < ' ' || c == '"' || c == '\\' || c >= 127)
+        {
+            self.text.appendf("\\%03d", (int)c);
+        }
+        else
+        {
+            self.text.append_char(lowercase ? ascii::to_lower(c) : c);
+        }
+    }
+    self.text.append_char('"');
+}
+
 fn String Writer.name(&self, TypeDesc* type)
 {
-    if (!type)
+    if (type == null)
     {
         return "()";
     }
@@ -229,7 +366,7 @@ fn String Writer.name(&self, TypeDesc* type)
 
 fn bool identifier(ZString name) @local
 {
-    if (!name || !name[0] || ascii::is_digit(name[0]))
+    if (name == null || name[0] == 0 || ascii::is_digit(name[0]))
     {
         return false;
     }
