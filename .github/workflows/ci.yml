@@ -102,6 +102,10 @@ jobs:
       - name: Configure
         run: cmake -S . -B build -DGLINT_BUILD_TESTS=ON -DCMAKE_BUILD_TYPE=Debug ${{ matrix.cmake_args }}
 
+      - name: Check committed definitions before automatic refresh
+        if: matrix.name == 'Linux x86-64'
+        run: cmake --build build --config Debug --target glint_definitions_check --parallel
+
       - name: Build
         run: cmake --build build --config Debug --parallel
 

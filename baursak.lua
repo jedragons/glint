@@ -59,7 +59,7 @@ task("check:fix", {
 	depends = { "tidy:fix", "luau:check" },
 })
 
---- Share one configured host build between the analyzer and the definition exporter
+--- Configure and build the host tools
 task("build:host", {
 	run = function()
 		run("configure")
@@ -99,26 +99,23 @@ task("tidy:fix", {
 	end,
 })
 
---- Generate a temporary definition file for checks without editing the source tree
-task("definitions:build", {
-	depends = { "build:host" },
-	run = function()
-		local bin = is_plat("windows") and "glint_definitions.exe" or "glint_definitions"
-		sh({
-			tostring(fs.path("build") / "default" / "sources" / bin),
-			"build/default/glint.d.luau",
-			"definitions/glint.d.luau",
-		})
-	end,
-})
+local function definition_target(mode)
+	return {
+		depends = { "configure" },
+		run = function()
+			sh({ "cmake", "--build", "--preset", "default", "--target", "glint_definitions_" .. mode })
+		end,
+	}
+end
+
+--- Generate temporary definitions for checks without editing the source tree
+task("definitions:build", definition_target("preview"))
 
 --- Refresh the generated section used by editors
-task("definitions", {
-	depends = { "definitions:build" },
-	run = function()
-		sh({ "cmake", "-E", "copy_if_different", "build/default/glint.d.luau", "definitions/glint.d.luau" })
-	end,
-})
+task("definitions", definition_target("refresh"))
+
+--- Check for stale editor definitions without refreshing them
+task("definitions:check", definition_target("check"))
 
 --- Type-check Luau examples with luau-lsp
 task("luau:check", {

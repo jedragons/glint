@@ -69,7 +69,14 @@ function(glint_compile_c3 target)
     elseif(CMAKE_DL_LIBS)
         target_link_libraries(${target} PRIVATE ${CMAKE_DL_LIBS})
     endif()
-    set(dir "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/${target}-c3/$<CONFIG>")
+    # A single-config generator can inspect the exporter's sources without
+    # a configuration while resolving $<TARGET_FILE:glint_definitions>.
+    set(dir "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/${target}-c3")
+    if(CMAKE_CONFIGURATION_TYPES)
+        string(APPEND dir "/$<CONFIG>")
+    else()
+        string(APPEND dir "/${CMAKE_BUILD_TYPE}")
+    endif()
     set(object "${dir}/${target}-c3${CMAKE_C_OUTPUT_EXTENSION}")
     set(driver "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/GlintCompileC3.cmake")
     add_custom_command(OUTPUT "${object}"
