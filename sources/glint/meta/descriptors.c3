@@ -9,6 +9,19 @@ struct TypeDesc
     Field[] fields;
     Method[] methods;
     ZString[] enum_names;
+    Constant[] constants;
+    AliveFn alive;
+    LifetimeFn retain;
+    LifetimeFn destroy;
+}
+
+alias AliveFn = fn bool(void* data);
+alias LifetimeFn = fn void(void* data);
+
+struct Constant
+{
+    ZString name;
+    void* data;
 }
 
 enum Kind : uint
@@ -22,6 +35,9 @@ enum Kind : uint
     COMPONENT,
     RESOURCE,
     SINGLETON,
+    CONTEXT,
+    STRING,
+    ZSTRING,
 }
 
 struct Field
@@ -30,6 +46,7 @@ struct Field
     TypeDesc* type;
     usz offset;
     bool readonly;
+    bool view;
 }
 
 struct Method
@@ -52,6 +69,7 @@ struct Parameter
 {
     ZString name;
     TypeDesc* type;
+    bool optional;
 }
 
 <* Borrow the static, read-only descriptor of a reflected declaration or scalar. *>
@@ -121,6 +139,12 @@ const TypeDesc DESC = build(Native);
 macro TypeDesc build($Type) @local
 {
     $switch:
+        $case $Type == CallContext || $Type == String || $Type == ZString:
+            return {
+                .name = $Type::name,
+                .kind = ($Type == CallContext) ? Kind.CONTEXT : (($Type == String) ? Kind.STRING : Kind.ZSTRING),
+                .size = $Type::size, .alignment = $Type::alignment,
+            };
         $case meta::is_singleton($Type):
             meta::validate($Type);
             return {
@@ -134,6 +158,10 @@ macro TypeDesc build($Type) @local
                 .name = meta::type_name($Type), .kind = kind_of($Type),
                 .size = $Type::size, .alignment = $Type::alignment,
                 .fields = fields_of($Type), .methods = methods_of($Type),
+                .constants = constants_of($Type),
+                .alive = alive_of($Type),
+                .retain = lifetime_of($Type, "glint_retain"),
+                .destroy = lifetime_of($Type, "glint_destructor"),
             };
         $default:
             return {
@@ -142,6 +170,35 @@ macro TypeDesc build($Type) @local
                 .enum_names = enum_names_of($Type),
             };
     $endswitch
+}
+
+macro AliveFn alive_of($Type) @local
+{
+    $foreach $name : $Type::methods:
+        $if meta::reflect_method($Type, $name).has_tag("glint_alive"):
+            return fn bool(void* data) => (($Type*)data).$eval($name)();
+        $endif
+    $endforeach
+    return null;
+}
+
+macro LifetimeFn lifetime_of($Type, $tag) @local
+{
+    $foreach $name : $Type::methods:
+        $if meta::reflect_method($Type, $name).has_tag($tag):
+            return fn void(void* data) => (($Type*)data).$eval($name)();
+        $endif
+    $endforeach
+    return null;
+}
+
+macro Constant[] constants_of($Type) @local
+{
+    Constant[] $items = {};
+    $foreach $entry : meta::constant_entries($Type):
+        $items +++= { (Constant){ $entry[0], $entry[1] } };
+    $endforeach
+    return $items;
 }
 
 macro Field[] fields_of($Type) @local
@@ -154,6 +211,7 @@ macro Field[] fields_of($Type) @local
                 .type = &schema::DESC{$Typefrom($field.type)},
                 .offset = $field.offset,
                 .readonly = meta::is_readonly($field),
+                .view = $field.has_tag("glint_view"),
             } };
         $endif
     $endforeach
@@ -208,7 +266,7 @@ macro Parameter[] constructor_parameters($Type, $kind) @local
             Parameter[] $params = {};
             $foreach $field : $Type::members:
                 $if meta::is_visible($field):
-                    $params +++= { (Parameter){ meta::field_name($field), &schema::DESC{$Typefrom($field.type)} } };
+                    $params +++= { (Parameter){ meta::field_name($field), &schema::DESC{$Typefrom($field.type)}, false } };
                 $endif
             $endforeach
             return $params;
@@ -253,7 +311,12 @@ macro Parameter[] parameters_of($Fn, $first) @local
     Parameter[] $params = {};
     $foreach $i, $param : $Fn::params:
         $if $i >= $first:
-            $params +++= { (Parameter){ $param.name, &schema::DESC{$Typefrom($param.type)} } };
+            $if meta::is_optional($Typefrom($param.type)):
+                var $Inner = $Typefrom($param.type.members[0].type);
+                $params +++= { (Parameter){ $param.name, &schema::DESC{$Inner}, true } };
+            $else
+                $params +++= { (Parameter){ $param.name, &schema::DESC{$Typefrom($param.type)}, false } };
+            $endif
         $endif
     $endforeach
     return $params;

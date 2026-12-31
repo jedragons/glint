@@ -26,7 +26,15 @@ enum {
     GMETA_COMPONENT,
     GMETA_RESOURCE,
     GMETA_SINGLETON,
+    GMETA_CONTEXT,
+    GMETA_STRING,
+    GMETA_ZSTRING,
 };
+
+typedef struct gmeta_Constant {
+    const char* name;
+    const void* data;
+} gmeta_Constant;
 
 struct gmeta_TypeDesc {
     const char* name;
@@ -40,6 +48,11 @@ struct gmeta_TypeDesc {
     /// Enum names indexed by ordinal. Empty for other types.
     const char* const* enum_names;
     size_t enum_count;
+    const gmeta_Constant* constants;
+    size_t constant_count;
+    bool (*alive)(void* data);
+    void (*retain)(void* data);
+    void (*destroy)(void* data);
 };
 
 struct gmeta_Field {
@@ -47,6 +60,7 @@ struct gmeta_Field {
     const gmeta_TypeDesc* type;
     size_t offset;
     bool readonly;
+    bool view;
 };
 
 typedef uint32_t gmeta_MethodKind;
@@ -79,7 +93,19 @@ enum {
 typedef struct gmeta_Parameter {
     const char* name;
     const gmeta_TypeDesc* type;
+    /// Omitted arguments still occupy a slot with NULL data.
+    bool optional;
 } gmeta_Parameter;
+
+typedef struct gmeta_CallContext {
+    struct gecs_World* world;
+    void* user;
+} gmeta_CallContext;
+
+typedef struct gmeta_String {
+    const char* data;
+    size_t length;
+} gmeta_String;
 
 /// Borrowed storage for one native value. Use the exact descriptor from the
 /// signature, a suitably aligned address and the available size in bytes.

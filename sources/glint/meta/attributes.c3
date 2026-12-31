@@ -10,8 +10,14 @@ attrmacro @FieldConstructor = @tag("glint_field_constructor", true);
 attrmacro @DefaultConstructor = @tag("glint_default_constructor", true);
 attrmacro @Constructor = @tag("glint_constructor", true);
 attrmacro @Destructor = @tag("glint_destructor", true);
+<* Check the backing owner and generation before touching a handle. *>
+attrmacro @Alive = @tag("glint_alive", true);
+<* Acquire one independent reference for a bitwise copy of an owning component. *>
+attrmacro @Retain = @tag("glint_retain", true);
 attrmacro @Ignore = @tag("glint_ignore", true);
 attrmacro @ReadOnly = @tag("glint_readonly", true);
+<* Keep a nested value attached to its component owner on field access. *>
+attrmacro @View = @tag("glint_view", true);
 attrmacro @Name(name) = @tag("glint_name", name);
 attrmacro @Method = @tag("glint_method", true);
 attrmacro @Get(name) = @tag("glint_get", name);
