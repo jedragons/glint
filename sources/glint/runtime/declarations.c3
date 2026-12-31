@@ -74,6 +74,40 @@ fn bool Registry.collect(&self, ModuleBinding[] modules, Modules* imported = nul
     return self.resolve();
 }
 
+<* Prepare world storage for every descriptor before exposing any script globals. *>
+fn bool Registry.prepare(&self, World* world)
+{
+    foreach (&entry : self.entries())
+    {
+        TypeDesc* type = entry.type;
+        if (type.kind == RESOURCE && !type.alive)
+        {
+            return self.fail("%s.%s: resources require @Alive", entry.module_name, entry.name);
+        }
+        if (entry.prepare && (!world || !entry.prepare(world)))
+        {
+            return self.fail("cannot prepare %s.%s", entry.module_name, entry.name);
+        }
+        if (type.kind == COMPONENT)
+        {
+            Component id = world ? world.find_component(type.name) : 0;
+            if (!id || world.component_meta(id) != type)
+            {
+                return self.fail("missing component %s.%s", entry.module_name, entry.name);
+            }
+            if (world.component_desc(id).destroy != type.destroy || (type.destroy && !type.retain))
+            {
+                return self.fail("%s requires native lifetime management", type.name);
+            }
+        }
+        if (type.kind == SINGLETON && (!world || world.singleton_meta(world.find_context(type.name)) != type))
+        {
+            return self.fail("missing singleton %s.%s", entry.module_name, entry.name);
+        }
+    }
+    return true;
+}
+
 <*
  Collect one module's declarations without importing dependencies or running lifecycle hooks.
  A failed hook rolls back its own declarations and can be retried.

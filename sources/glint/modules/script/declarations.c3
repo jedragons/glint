@@ -28,26 +28,10 @@ fn int install_declarations(Lua* lua) @local
     Registry* registry = lua.context();
     Runtime* rt = runtime(lua);
     World* world = rt ? rt.world : null;
-    foreach (&entry : registry.entries())
+    if (!registry.prepare(world))
     {
-        if (entry.type.kind == RESOURCE && !entry.type.alive)
-        {
-            lua.raisef("%s.%s: resources require @Alive", entry.module_name, entry.name);
-        }
-        if (entry.prepare && (!world || !entry.prepare(world)))
-        {
-            lua.raisef("cannot prepare %s.%s", entry.module_name, entry.name);
-        }
-        if (entry.type.kind == COMPONENT &&
-            (!world || world.component_meta(world.find_component(entry.type.name)) != entry.type))
-        {
-            lua.raisef("missing component %s.%s", entry.module_name, entry.name);
-        }
-        if (entry.type.kind == SINGLETON &&
-            (!world || world.singleton_meta(world.find_context(entry.type.name)) != entry.type))
-        {
-            lua.raisef("missing singleton %s.%s", entry.module_name, entry.name);
-        }
+        lua.pack(registry.error);
+        lua.rethrow();
     }
 
     // Prepare every value metatable before publishing any constructors.
