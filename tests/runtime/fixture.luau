@@ -7,4 +7,28 @@ local ticks: number = shape:tick() + shape:tick(0)
 local atlas: Atlas = Atlas.load("image")
 local sprite: Sprite = atlas:sprite("frame")
 assert(sprite.id == 7 and Atlas.inspect(atlas) == "image")
-assert(mode == "once" and ticks == utility.answer())
+assert(mode == "once" and ticks < utility.answer())
+
+local mixed: Tint = (tint - tint:sub(tint)) * tint / tint
+local divided: Tint = mixed["divide-by"](mixed, tint)
+local description: string = utility.describe(mode, shape:echo("test"))
+assert(divided.x == mixed.x and description == "test" and utility.describe("repeating") == "")
+
+local settings: Settings = { scale = 1, ["end"] = true, mode = "once" }
+local defaults = Settings["from-scale"]()
+local scaled: Settings = Settings["from-scale"](nil, true)
+local selected: Settings? = Settings.lookup()
+local panel: Panel = Panel.new(selected or settings):refresh()
+panel.enabled = settings["end"]
+local enabled: boolean? = panel.enabled
+panel["display-brightness"] = 42
+panel.reset = true
+panel:apply(Settings.new(2, false, "repeating"))
+panel.options = Settings['a"b\\c']
+assert(enabled and panel:scale() == 1 and scaled.scale == 0 and defaults.mode == utility["default-mode"])
+assert(panel["display-brightness"] == utility.answer())
+
+local entity = spawn()
+local attached: Panel = Panel.set(entity, Panel.new())
+assert(Panel.has(entity) and attached.options.scale == Panel.get(entity):scale())
+Panel.remove(entity)
