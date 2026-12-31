@@ -92,15 +92,15 @@ fn void? lua_properties() @local
     }
 
     text.clear();
-    text.append_string("unchanged");
     methods[3].name = "goto";
-    if (script::lua_definitions(&registry, &text, "prefix") || !registry.error.contains("assets.Image.goto") ||
-        text.str_view() != "unchanged")
+    if (!script::lua_definitions(&registry, &text) || !text.str_view().contains(`Image["goto"] = function(arg0)`))
     {
-        io::eprintfn("Lua export must reject reserved names before emitting text");
+        io::eprintfn("Lua export must quote reserved names");
         return FAILED~;
     }
     methods[3].name = "adjust";
+    text.clear();
+    text.append_string("unchanged");
     methods[1].result = null;
     if (script::lua_definitions(&registry, &text) || !registry.error.contains("assets.Image.size") ||
         text.str_view() != "unchanged")

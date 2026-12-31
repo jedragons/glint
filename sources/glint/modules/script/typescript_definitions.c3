@@ -75,7 +75,8 @@ fn void TypeScriptWriter.declaration(&self, Declaration* entry)
     out.appendfn("\ninterface %s {", entry.name);
     foreach (field : type.fields)
     {
-        out.appendfn("    %s%s: %s;", field.readonly ? "readonly " : "", field.name, self.name(field.type));
+        self.key(field.name, field.readonly ? "readonly " : "");
+        out.appendfn(": %s;", self.name(field.type));
     }
     foreach (&method : type.methods)
     {
@@ -83,10 +84,11 @@ fn void TypeScriptWriter.declaration(&self, Declaration* entry)
         {
             case GETTER:
                 bool writable = type.method(method.name, SETTER) != null;
-                out.appendfn("    %s%s%s: %s%s;", writable ? "get " : "readonly ", method.name,
-                    writable ? "()" : "", self.name(method.result), method.nullable ? " | null" : "");
+                self.key(method.name, writable ? "get " : "readonly ");
+                out.appendfn("%s: %s%s;", writable ? "()" : "", self.name(method.result), method.nullable ? " | null" : "");
             case SETTER:
-                out.appendfn("    set %s(value: %s);", method.name, self.name(method.parameters[0].type));
+                self.key(method.name, "set ");
+                out.appendfn("(value: %s);", self.name(method.parameters[0].type));
             case METHOD:
                 self.signature(method);
             default:
@@ -98,7 +100,8 @@ fn void TypeScriptWriter.declaration(&self, Declaration* entry)
     out.appendfn("\ndeclare const %s: {", entry.name);
     foreach (item : type.constants)
     {
-        out.appendfn("    readonly %s: %s;", item.name, entry.name);
+        self.key(item.name, "readonly ");
+        out.appendfn(": %s;", entry.name);
     }
     foreach (&method : type.methods)
     {
@@ -136,7 +139,8 @@ fn void TypeScriptWriter.signature(&self, Method* method)
 
     // Unquoted new(...) would describe `new Type(...)` instead of `Type.new(...)`.
     DString* out = self.text;
-    out.appendf("    %s(", method.name == "new" ? "\"new\"" : method.name.str_view());
+    self.key(method.name, "");
+    out.append_char('(');
     bool comma = false;
     foreach (i, param : method.parameters)
     {
@@ -161,6 +165,17 @@ fn void TypeScriptWriter.signature(&self, Method* method)
         comma = true;
     }
     out.appendfn("): %s%s;", self.name(method.result), method.nullable ? " | null" : "");
+}
+
+fn void TypeScriptWriter.key(&self, ZString name, String prefix)
+{
+    self.text.appendf("    %s", prefix);
+    if (name != "new" && ts_identifier(name))
+    {
+        self.text.append_string(name.str_view());
+        return;
+    }
+    quoted_member(self.text, name);
 }
 
 fn String TypeScriptWriter.name(&self, TypeDesc* type)
@@ -212,14 +227,14 @@ fn bool validate_typescript(Registry* registry, Declaration* entry) @local
     }
     foreach (field : type.fields)
     {
-        if (!ts_identifier(field.name) || field.type.kind == CONTEXT)
+        if (!field.name || !field.name[0] || field.type.kind == CONTEXT)
         {
             return registry.fail("%s.%s.%s: invalid field", entry.module_name, entry.name, field.name);
         }
     }
     foreach (method : type.methods)
     {
-        if (!ts_identifier(method.name) || (method.result && method.result.kind == CONTEXT) ||
+        if (!method.name || !method.name[0] || (method.result && method.result.kind == CONTEXT) ||
             (method.kind == SETTER && (method.parameters.len != 1 || method.parameters[0].type.kind == CONTEXT)))
         {
             return registry.fail("%s.%s.%s: invalid method", entry.module_name, entry.name, method.name);
@@ -227,7 +242,7 @@ fn bool validate_typescript(Registry* registry, Declaration* entry) @local
     }
     foreach (item : type.constants)
     {
-        if (!ts_identifier(item.name))
+        if (!item.name || !item.name[0])
         {
             return registry.fail("%s.%s.%s: invalid constant name", entry.module_name, entry.name, item.name);
         }

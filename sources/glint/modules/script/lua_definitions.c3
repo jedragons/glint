@@ -78,7 +78,8 @@ fn void LuaWriter.declaration(&self, Declaration* entry)
     out.appendfn("\n---@class %s", entry.name);
     foreach (field : type.fields)
     {
-        out.appendfn("---@field %s %s%s", field.name, self.name(field.type), field.readonly ? " Read-only." : "");
+        self.key(field.name);
+        out.appendfn(" %s%s", self.name(field.type), field.readonly ? " Read-only." : "");
     }
     foreach (&method : type.methods)
     {
@@ -89,7 +90,9 @@ fn void LuaWriter.declaration(&self, Declaration* entry)
     out.appendfn("\n%s = {}", entry.name);
     foreach (item : type.constants)
     {
-        out.appendfn("\n---Read-only.\n---@type %s\n%s.%s = nil", entry.name, entry.name, item.name);
+        out.appendfn("\n---Read-only.\n---@type %s", entry.name);
+        self.key(item.name, entry.name);
+        out.append_string(" = nil\n");
     }
     foreach (&method : type.methods)
     {
@@ -120,15 +123,18 @@ fn void LuaWriter.member(&self, Declaration* entry, Method* method)
     switch (method.kind)
     {
         case GETTER:
-            out.appendfn("---@field %s %s%s%s", method.name, self.name(method.result), nullable,
+            self.key(method.name);
+            out.appendfn(" %s%s%s", self.name(method.result), nullable,
                 type.method(method.name, SETTER) ? "" : " Read-only.");
         case SETTER:
             if (!type.method(method.name, GETTER))
             {
-                out.appendfn("---@field %s %s Write-only.", method.name, self.name(method.parameters[0].type));
+                self.key(method.name);
+                out.appendfn(" %s Write-only.", self.name(method.parameters[0].type));
             }
         case METHOD:
-            out.appendf("---@field %s fun(", method.name);
+            self.key(method.name);
+            out.append_string(" fun(");
             bool receiver = type.kind != SINGLETON;
             if (receiver)
             {
@@ -173,7 +179,15 @@ fn void LuaWriter.static_function(&self, Declaration* entry, Method* method)
     {
         out.appendfn("---@return %s%s", self.name(method.result), method.nullable ? "?" : "");
     }
-    out.appendf("function %s.%s(", entry.name, method.name);
+    if (lua_identifier(method.name))
+    {
+        out.appendf("function %s.%s(", entry.name, method.name);
+    }
+    else
+    {
+        self.key(method.name, entry.name);
+        out.append_string(" = function(");
+    }
     self.parameters(method, false, false);
     out.append_string(") end\n");
 }
@@ -197,6 +211,20 @@ fn void LuaWriter.parameters(&self, Method* method, bool typed, bool comma)
         }
         comma = true;
     }
+}
+
+fn void LuaWriter.key(&self, ZString name, ZString owner = null)
+{
+    self.text.append_string(owner ? owner.str_view() : "---@field ");
+    if (lua_identifier(name))
+    {
+        if (owner) self.text.append_char('.');
+        self.text.append_string(name.str_view());
+        return;
+    }
+    self.text.append_char('[');
+    quoted_member(self.text, name);
+    self.text.append_char(']');
 }
 
 fn void LuaWriter.parameter_name(&self, ZString name, sz index)
@@ -251,14 +279,14 @@ fn bool validate_lua(Registry* registry, Declaration* entry) @local
     }
     foreach (field : type.fields)
     {
-        if (!lua_identifier(field.name) || field.type.kind == CONTEXT)
+        if (!field.name || !field.name[0] || field.type.kind == CONTEXT)
         {
             return registry.fail("%s.%s.%s: invalid Lua field", entry.module_name, entry.name, field.name);
         }
     }
     foreach (method : type.methods)
     {
-        if (!lua_identifier(method.name))
+        if (!method.name || !method.name[0])
         {
             return registry.fail("%s.%s.%s: invalid method name", entry.module_name, entry.name, method.name);
         }
@@ -270,7 +298,7 @@ fn bool validate_lua(Registry* registry, Declaration* entry) @local
     }
     foreach (item : type.constants)
     {
-        if (!lua_identifier(item.name))
+        if (!item.name || !item.name[0])
         {
             return registry.fail("%s.%s.%s: invalid constant name", entry.module_name, entry.name, item.name);
         }

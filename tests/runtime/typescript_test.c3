@@ -46,7 +46,7 @@ fn void? test_typescript(Registry* forward, Registry* reverse)
 
 fn void? test_typescript_errors() @local
 {
-    Field[] fields = { { .name = "bad-field", .type = meta::describe(int) } };
+    Field[] fields = { { .name = "", .type = meta::describe(int) } };
     TypeDesc invalid = { .name = "Invalid", .kind = VALUE, .fields = fields };
     Declaration[] cases = {
         { .name = "class", .type = meta::describe(Tint) },
