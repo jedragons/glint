@@ -66,6 +66,16 @@ enum {
     GMETA_CONSTRUCTOR_GENERAL,
 };
 
+typedef uint32_t gmeta_OperatorKind;
+
+enum {
+    GMETA_OPERATOR_NONE,
+    GMETA_OPERATOR_ADD,
+    GMETA_OPERATOR_SUB,
+    GMETA_OPERATOR_MUL,
+    GMETA_OPERATOR_DIV,
+};
+
 typedef struct gmeta_Parameter {
     const char* name;
     const gmeta_TypeDesc* type;
@@ -118,6 +128,8 @@ struct gmeta_Method {
     gmeta_MethodKind kind;
     /// Constructors are GMETA_STATIC. Field parameters follow visible declaration order.
     gmeta_ConstructorKind constructor;
+    /// Arithmetic is an additional role on a named GMETA_METHOD taking and returning its value type.
+    gmeta_OperatorKind operator_kind;
     const gmeta_Parameter* parameters;
     size_t parameter_count;
     const gmeta_TypeDesc* result;

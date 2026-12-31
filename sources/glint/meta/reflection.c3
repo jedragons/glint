@@ -10,6 +10,15 @@ enum MethodKind : uint
     STATIC,
 }
 
+enum OperatorKind : uint (String tag)
+{
+    NONE { "" },
+    ADD  { "glint_add" },
+    SUB  { "glint_sub" },
+    MUL  { "glint_mul" },
+    DIV  { "glint_div" },
+}
+
 enum ConstructorKind : uint
 {
     NONE,
@@ -111,11 +120,25 @@ macro method_name($method)
 macro method_kind($method)
 {
     $switch:
-        $case $method.has_tag("glint_method"): return MethodKind.METHOD;
-        $case $method.has_tag("glint_get"): return MethodKind.GETTER;
-        $case $method.has_tag("glint_set"): return MethodKind.SETTER;
-        $default: return MethodKind.HIDDEN;
+        $case $method.has_tag("glint_method") || operator_kind($method) != OperatorKind.NONE:
+            return MethodKind.METHOD;
+        $case $method.has_tag("glint_get"):
+            return MethodKind.GETTER;
+        $case $method.has_tag("glint_set"):
+            return MethodKind.SETTER;
+        $default:
+            return MethodKind.HIDDEN;
     $endswitch
+}
+
+macro operator_kind($method)
+{
+    $foreach $kind : OperatorKind::values:
+        $if $kind != OperatorKind.NONE &&& $method.has_tag($kind.tag):
+            return $kind;
+        $endif
+    $endforeach
+    return OperatorKind.NONE;
 }
 
 macro field_name($field)

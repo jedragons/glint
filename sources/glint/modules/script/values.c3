@@ -6,14 +6,6 @@ import std::core::mem, std::core::ascii, std::math;
 // in both directions, including on platforms with 64-bit native integers.
 const long MAX_EXACT_INTEGER @local = 9007199254740991;
 
-<* The userdata metatable on top exposes this value through lifetime-checked field reads. *>
-fn void register_value_view(Lua* lua, TypeDesc* type)
-{
-    lua.duplicate();
-    lua.push_light_userdata(type);
-    lua.raw_set(raw::LUA_REGISTRYINDEX);
-}
-
 <* Push one value. A nested @Value is a detached snapshot of its visible fields. *>
 fn void push_value(Lua* lua, TypeDesc* type, void* data) @private
 {
@@ -96,6 +88,35 @@ fn ZString check_name(Lua* lua, int index) @private
     ZString name = (ZString)bytes.ptr;
     if (name.len() != bytes.len) lua.raise("name contains a zero byte");
     return name;
+}
+
+// Methods operate on complete values, unlike partial table assignments.
+fn void read_operand(Lua* lua, int index, TypeDesc* type, void* data) @private
+{
+    if (lua.is_userdata(index))
+    {
+        read_view(lua, index, type, data);
+        return;
+    }
+    raw::luaL_checkstack(lua, 3, "value operand");
+    if (!lua.is_table(index) || !raw::lua_getmetatable(lua, index))
+    {
+        lua.raisef("expected a %s value", type.name);
+    }
+
+    lua.registry_value_by_ptr(type);
+    if (!raw::lua_rawequal(lua, -1, -2))
+    {
+        lua.raisef("expected a %s value", type.name);
+    }
+
+    lua.pop(2);
+    foreach (field : type.fields)
+    {
+        raw::lua_rawgetfield(lua, index, field.name);
+        read_value(lua, -1, field.type, (char*)data + field.offset);
+        lua.pop();
+    }
 }
 
 // Only registered native views may run accessors. Never retain their storage across reads.
