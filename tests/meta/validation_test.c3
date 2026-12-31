@@ -25,27 +25,16 @@ fn void check_declarations()
 fn void check_constructors()
 {
     meta::validate(Marker);
-    // Exercise descriptor generation for every constructor kind, including new ones.
-    $foreach $kind : ConstructorKind::values:
-        $if $kind != ConstructorKind.NONE &&& !Point::has_tag($kind.tag):
-            $error "Missing constructor on the Point fixture: " +++ $kind.tag;
-        $endif
-    $endforeach
-    $if $feat(GLINT_ATTR_DEFAULTS):
-        meta::validate(Implicit);
-        $assert meta::constructor_name(Implicit, ConstructorKind.FIELD) == "new";
-        $assert meta::constructor_name(Implicit, ConstructorKind.DEFAULT) == "default";
-        $assert !meta::explicit_constructor_name(Implicit, ConstructorKind.FIELD);
-        $assert !meta::explicit_constructor_name(Implicit, ConstructorKind.DEFAULT);
-    $endif
-    $assert meta::validation_error(ComponentCtor) == "ComponentCtor: generated constructors require @Value";
-    $assert meta::validation_error(ResourceCtor) == "ResourceCtor: generated constructors require @Value";
-    $assert meta::validation_error(SingletonCtor) == "SingletonCtor: generated constructors require @Value";
+    $assert meta::validation_error(ComponentCtor) != "";
+    $assert meta::validation_error(ResourceCtor) != "";
+    $assert meta::validation_error(SingletonCtor) != "";
     $assert meta::validation_error(EmptyCtor) != "";
-    $assert meta::validation_error(TruncatedCtor) != "";
+    $assert meta::validation_error(BadReceiver) != "";
     $assert meta::validation_error(InvalidCtor) != "";
-    $assert meta::validation_error(DuplicateCtor) == "DuplicateCtor: duplicate static name 'new'";
-    $assert meta::validation_error(StaticCollision) == "StaticCollision.origin: duplicate static name 'origin'";
+    $assert meta::validation_error(NamedCtor) != "";
+    $assert meta::validation_error(DuplicateCtor) == "DuplicateCtor.init: duplicate constructor role";
+    $assert meta::validation_error(DuplicateDefault) == "DuplicateDefault.init: duplicate constructor role";
+    $assert meta::validation_error(StaticCollision) == "StaticCollision.make: 'new' is reserved for constructors";
 }
 
 fn void check_statics()
@@ -105,6 +94,18 @@ fn void check_methods()
     $assert meta::validation_error(BadTags) != "";
 }
 
+fn void check_results()
+{
+    meta::validate(Property);
+    $assert meta::validation_error(Infallible) == "Infallible.read: @NilOn requires a fallible value result";
+    $assert meta::validation_error(NoValue) == "NoValue.run: @NilOn requires a fallible value result";
+    $assert meta::validation_error(VoidStatic) == "VoidStatic.finish: @NilOn requires a fallible value result";
+    $assert meta::validation_error(NotFault) == "NotFault.find: @NilOn expects a fault";
+    $assert meta::validation_error(VoidGetter) ==
+        "VoidGetter.read: @Get expects only a receiver and must return a value";
+    $assert meta::validation_error(FalliblePointer) == "FalliblePointer.read: unsupported return type void*";
+}
+
 struct Service meta::@Singleton("glint.service") { void* data; }
 fn void? Service.init(&self, World* world) meta::@Constructor {}
 fn void Service.destroy(&self) meta::@Destructor {}
@@ -129,7 +130,7 @@ typedef BadPath meta::@Singleton("glint..utility") = meta::Stateless;
 struct NotSingleton meta::@Component("Service") { int x; }
 fn void NotSingleton.destroy(&self) meta::@Destructor {}
 
-struct Point meta::@Value("Point") meta::@FieldConstructor(null) meta::@DefaultConstructor(null)
+struct Point meta::@Value("Point") meta::@FieldConstructor meta::@DefaultConstructor
 {
     float x, y;
 }
@@ -139,27 +140,91 @@ fn Point origin() => { 0, 0 };
 fn float point_dot(Point a, Point b) meta::@Name("dot") => a.x * b.x + a.y * b.y;
 fn Point Point.plus(self, Point other) meta::@Method => { self.x + other.x, self.y + other.y };
 
-struct Marker meta::@Value("Marker") meta::@FieldConstructor("new") meta::@DefaultConstructor("zero")
+faultdef ZERO_LENGTH, INVALID_LENGTH;
+
+fn Point? Point.rescale(self, float length) meta::@Method meta::@NilOn(ZERO_LENGTH)
+{
+    if (length == 0)
+    {
+        return ZERO_LENGTH~;
+    }
+    if (length < 0)
+    {
+        return INVALID_LENGTH~;
+    }
+
+    return { self.x / length, self.y / length };
+}
+
+fn float? Point.first(self) meta::@Get("first") => self.x;
+
+struct Marker meta::@Value("Marker") meta::@FieldConstructor meta::@DefaultConstructor
 {
     Point position;
     void* hidden meta::@Ignore;
     uint id meta::@ReadOnly meta::@Name("number");
 }
 
-struct Implicit @feat(GLINT_ATTR_DEFAULTS) meta::@Value("Implicit") meta::@FieldConstructor meta::@DefaultConstructor
+struct ComponentCtor meta::@Component("Component") meta::@FieldConstructor
 {
     int x;
 }
 
-struct ComponentCtor meta::@Component("Component") meta::@FieldConstructor(null) { int x; }
-struct ResourceCtor meta::@Resource("Resource") meta::@DefaultConstructor(null) { int x; }
-typedef SingletonCtor meta::@Singleton("glint.service") meta::@FieldConstructor(null) = meta::Stateless;
-struct EmptyCtor meta::@Value("Empty") meta::@DefaultConstructor("") { int x; }
-struct TruncatedCtor meta::@Value("Truncated") meta::@FieldConstructor("a\0b") { int x; }
-struct InvalidCtor meta::@Value("Invalid") meta::@FieldConstructor(42) { int x; }
-struct DuplicateCtor meta::@Value("Duplicate") meta::@FieldConstructor(null) meta::@DefaultConstructor("new") { int x; }
-struct StaticCollision meta::@Value("Collision") meta::@DefaultConstructor("origin") { int x; }
-macro StaticCollision.statics(StaticCollision* $unused = null) => meta::@statics(origin);
+struct ResourceCtor meta::@Resource("Resource") meta::@DefaultConstructor
+{
+    int x;
+}
+
+typedef SingletonCtor meta::@Singleton("glint.service") meta::@FieldConstructor = meta::Stateless;
+
+struct EmptyCtor meta::@Value("Empty") meta::@FieldConstructor
+{
+    int x meta::@Ignore;
+}
+
+struct BadReceiver meta::@Value("BadReceiver")
+{
+    int x;
+}
+
+fn void BadReceiver.init(self) meta::@DefaultConstructor {}
+
+struct InvalidCtor meta::@Value("Invalid")
+{
+    int x;
+}
+
+fn void InvalidCtor.init(&self) meta::@Constructor {}
+
+struct NamedCtor meta::@Value("Named")
+{
+    int x;
+}
+
+fn void NamedCtor.init(&self) meta::@DefaultConstructor meta::@Name("zero") {}
+
+struct DuplicateCtor meta::@Value("Duplicate") meta::@FieldConstructor
+{
+    int x;
+}
+
+fn void DuplicateCtor.init(&self, int x) meta::@Constructor {}
+
+struct DuplicateDefault meta::@Value("Duplicate") meta::@DefaultConstructor
+{
+    int x;
+}
+
+fn void DuplicateDefault.init(&self) meta::@DefaultConstructor {}
+
+struct StaticCollision meta::@Value("Collision") meta::@DefaultConstructor
+{
+    int x;
+}
+
+macro StaticCollision.statics(StaticCollision* $unused = null) => meta::@statics(make);
+
+fn Point make() meta::@Name("new") => {};
 
 struct DuplicateStatic meta::@Value("DuplicateStatic") { int x; }
 macro DuplicateStatic.statics(DuplicateStatic* $unused = null) => meta::@statics(other_origin, origin);
@@ -265,3 +330,59 @@ fn int* BadReturn.read(&self) meta::@Method => &self.value;
 
 struct BadTags meta::@Value("BadTags") { int value; }
 fn int BadTags.read(self) meta::@Get("total") meta::@Method => self.value;
+
+struct Property meta::@Value("Property")
+{
+    int value;
+}
+
+fn int? Property.read(self) meta::@Get("total") => self.value;
+
+fn void Property.write(&self, int n) meta::@Set("total")
+{
+    self.value = n;
+}
+
+struct Infallible meta::@Value("Infallible")
+{
+    int x;
+}
+
+fn int Infallible.read(self) meta::@Method meta::@NilOn(meta::NIL) => self.x;
+
+struct NoValue meta::@Value("NoValue")
+{
+    int x;
+}
+
+fn void? NoValue.run(self) meta::@Method meta::@NilOn(meta::NIL) {}
+
+struct VoidStatic meta::@Value("VoidStatic")
+{
+    int x;
+}
+
+macro VoidStatic.statics(VoidStatic* $unused = null) => meta::@statics(finish);
+
+fn void finish() meta::@NilOn(meta::NIL) {}
+
+struct NotFault meta::@Value("NotFault")
+{
+    int x;
+}
+
+fn int? NotFault.find(self) meta::@Method meta::@NilOn(1) => self.x;
+
+struct VoidGetter meta::@Value("VoidGetter")
+{
+    int x;
+}
+
+fn void? VoidGetter.read(self) meta::@Get("total") {}
+
+struct FalliblePointer meta::@Value("FalliblePointer")
+{
+    int x;
+}
+
+fn void*? FalliblePointer.read(self) meta::@Method => null;

@@ -63,7 +63,7 @@ typedef uint32_t gmeta_ConstructorKind;
 enum {
     GMETA_CONSTRUCTOR_NONE,
     GMETA_CONSTRUCTOR_DEFAULT,
-    GMETA_CONSTRUCTOR_FIELD,
+    GMETA_CONSTRUCTOR_GENERAL,
 };
 
 typedef struct gmeta_Parameter {
@@ -77,6 +77,8 @@ typedef struct gmeta_CallSlot {
     const gmeta_TypeDesc* type;
     void* data;
     size_t size;
+    /// Borrowed native fault description on GMETA_CALL_FAILED for a value result.
+    const char* fault_name;
 } gmeta_CallSlot;
 
 typedef uint32_t gmeta_CallStatus;
@@ -91,6 +93,7 @@ enum {
     GMETA_INVALID_RESULT,
     GMETA_INVALID_SELF,
     GMETA_CALL_FAILED,
+    GMETA_ABSENT,
 };
 
 /// Pass one slot per parameter in declaration order. Pass NULL for result
@@ -99,6 +102,7 @@ enum {
 /// The caller keeps all storage live and supplies valid native values. For
 /// ECS attachments use gecs_ComponentRef_invoke to check liveness first.
 /// GMETA_INVALID_SELF means a fluent method ran but returned another pointer.
+/// Only GMETA_OK writes the value at result->data. GMETA_ABSENT denotes nil.
 typedef gmeta_CallStatus (*gmeta_InvokeFn)(
     gmeta_CallSlot receiver,
     const gmeta_CallSlot* args,
@@ -112,20 +116,19 @@ typedef gmeta_CallStatus (*gmeta_InvokeFn)(
 struct gmeta_Method {
     const char* name;
     gmeta_MethodKind kind;
-    /// Value constructors are GMETA_STATIC. Field parameters follow visible declaration order.
+    /// Constructors are GMETA_STATIC. Field parameters follow visible declaration order.
     gmeta_ConstructorKind constructor;
     const gmeta_Parameter* parameters;
     size_t parameter_count;
     const gmeta_TypeDesc* result;
     bool pointer_receiver;
     bool returns_self;
-    /// A void? method returns GMETA_CALL_FAILED on a native fault.
+    /// A native fault raises an error unless explicitly mapped to absence.
     bool fallible;
+    /// Only nullable results can return GMETA_ABSENT. Expose these as T? in scripts.
+    bool nullable;
     /// Bindings may fill omitted or nil arguments with zeroes before invoking.
     bool zero_defaults;
-    /// An explicitly named constructor is a static factory. Otherwise a backend can
-    /// use native construction syntax or the fallback name ("default" or "new").
-    bool explicit_name;
     gmeta_InvokeFn invoke;
 };
 
@@ -133,6 +136,9 @@ struct gmeta_Method {
 const gmeta_Field* gmeta_TypeDesc_field(const gmeta_TypeDesc* type, const char* name);
 
 const gmeta_Method* gmeta_TypeDesc_method(const gmeta_TypeDesc* type, const char* name, gmeta_MethodKind kind);
+
+/// Both constructors use "new". Look them up by role to distinguish the two signatures.
+const gmeta_Method* gmeta_TypeDesc_constructor(const gmeta_TypeDesc* type, gmeta_ConstructorKind role);
 
 #ifdef __cplusplus
 }

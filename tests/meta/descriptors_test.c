@@ -42,39 +42,33 @@ GUNIT_TEST(invoke_counter,
     int32_t counter = 0;
     int32_t input = 7;
     int32_t output = -1;
-    gmeta_CallSlot receiver = {type, &counter, sizeof(counter)};
-    gmeta_CallSlot arg = {set->parameters[0].type, &input, sizeof(input)};
-    gmeta_CallSlot result = {get->result, &output, sizeof(output)};
+    gmeta_CallSlot receiver = {type, &counter, sizeof(counter), NULL};
+    gmeta_CallSlot arg = {set->parameters[0].type, &input, sizeof(input), NULL};
+    gmeta_CallSlot result = {get->result, &output, sizeof(output), NULL};
     gunit_assert("write property", set->invoke(receiver, &arg, 1, NULL) == GMETA_OK && counter == 7);
     gunit_assert("fluent alias", add->invoke(receiver, &arg, 1, NULL) == GMETA_OK && counter == 14);
     gunit_assert("read property", get->invoke(receiver, NULL, 0, &result) == GMETA_OK && output == 14);
     gunit_assert("void method", reset->invoke(receiver, NULL, 0, NULL) == GMETA_OK && counter == 0);
 )
 
-GUNIT_TEST(constructor_names,
+GUNIT_TEST(constructor_roles,
     const gmeta_TypeDesc* point = gmeta_TypeDesc_field(gtest_meta_example(), "position")->type;
-    const gmeta_Method* fields = gmeta_TypeDesc_method(point, "new", GMETA_STATIC);
-    const gmeta_Method* empty = gmeta_TypeDesc_method(point, "default", GMETA_STATIC);
+    const gmeta_Method* fields = gmeta_TypeDesc_constructor(point, GMETA_CONSTRUCTOR_GENERAL);
+    const gmeta_Method* empty = gmeta_TypeDesc_constructor(point, GMETA_CONSTRUCTOR_DEFAULT);
     const gmeta_Method* origin = gmeta_TypeDesc_method(point, "origin", GMETA_STATIC);
-    gunit_assert("implicit field constructor", fields && fields->constructor == GMETA_CONSTRUCTOR_FIELD &&
-        !fields->explicit_name && fields->zero_defaults && fields->result == point);
-    gunit_assert("implicit default constructor", empty && empty->constructor == GMETA_CONSTRUCTOR_DEFAULT &&
-        !empty->explicit_name && !empty->zero_defaults && empty->parameter_count == 0 && empty->result == point);
+    gunit_assert("field constructor", fields && strcmp(fields->name, "new") == 0 &&
+        !fields->zero_defaults && fields->parameter_count == 2 && fields->result == point);
+    gunit_assert("default constructor", empty && strcmp(empty->name, "new") == 0 &&
+        !empty->zero_defaults && empty->parameter_count == 0 && empty->result == point);
     gunit_assert("ordinary factory", origin && origin->constructor == GMETA_CONSTRUCTOR_NONE);
 
-    const gmeta_TypeDesc* marker = gtest_meta_marker();
-    const gmeta_Method* named = gmeta_TypeDesc_method(marker, "new", GMETA_STATIC);
-    const gmeta_Method* zero = gmeta_TypeDesc_method(marker, "zero", GMETA_STATIC);
-    gunit_assert("explicit fallback spelling", named && named->constructor == GMETA_CONSTRUCTOR_FIELD &&
-        named->explicit_name && named->result == marker);
-    gunit_assert("explicit default factory", zero && zero->constructor == GMETA_CONSTRUCTOR_DEFAULT &&
-        zero->explicit_name && !gmeta_TypeDesc_method(marker, "default", GMETA_STATIC));
+    gunit_assert("no default static", !gmeta_TypeDesc_method(point, "default", GMETA_STATIC));
 )
 
 GUNIT_TEST(invoke_constructors,
     const gmeta_TypeDesc* type = gtest_meta_marker();
-    const gmeta_Method* make = gmeta_TypeDesc_method(type, "new", GMETA_STATIC);
-    const gmeta_Method* zero = gmeta_TypeDesc_method(type, "zero", GMETA_STATIC);
+    const gmeta_Method* make = gmeta_TypeDesc_constructor(type, GMETA_CONSTRUCTOR_GENERAL);
+    const gmeta_Method* zero = gmeta_TypeDesc_constructor(type, GMETA_CONSTRUCTOR_DEFAULT);
     gunit_assert("only visible parameters", make && zero && make->parameter_count == 2);
     gunit_assert("nested value first", strcmp(make->parameters[0].name, "position") == 0 &&
         make->parameters[0].type == type->fields[0].type);
@@ -85,8 +79,8 @@ GUNIT_TEST(invoke_constructors,
     uint32_t id = 42;
     gmeta__Marker output = {{8, 9}, &id, 10};
     gmeta_CallSlot none = {0};
-    gmeta_CallSlot result = {type, &output, sizeof(output)};
-    gmeta_CallSlot args[] = {{make->parameters[0].type, &point, sizeof(point)}, {type, &id, sizeof(id)}};
+    gmeta_CallSlot result = {type, &output, sizeof(output), NULL};
+    gmeta_CallSlot args[] = {{make->parameters[0].type, &point, sizeof(point), NULL}, {type, &id, sizeof(id), NULL}};
     gunit_assert("reject receiver", make->invoke(result, args, 2, &result) == GMETA_INVALID_RECEIVER);
     gunit_assert("native callers supply all arguments", make->invoke(none, args, 1, &result) == GMETA_INVALID_ARITY);
     gunit_assert("missing arguments", make->invoke(none, NULL, 2, &result) == GMETA_INVALID_ARGUMENT);
@@ -117,8 +111,8 @@ GUNIT_TEST(invoke_statics,
     gmeta__Point b = {4, 8};
     float product = 0;
     gmeta_CallSlot none = {0};
-    gmeta_CallSlot args[] = {{type, &a, sizeof(a)}, {type, &b, sizeof(b)}};
-    gmeta_CallSlot result = {dot->result, &product, sizeof(product)};
+    gmeta_CallSlot args[] = {{type, &a, sizeof(a), NULL}, {type, &b, sizeof(b), NULL}};
+    gmeta_CallSlot result = {dot->result, &product, sizeof(product), NULL};
     gunit_assert("reject receiver", dot->invoke(args[0], args, 2, &result) == GMETA_INVALID_RECEIVER);
     gunit_assert("require both arguments", dot->invoke(none, args, 1, &result) == GMETA_INVALID_ARITY);
     gmeta_CallSlot invalid[] = {result, args[1]};
@@ -135,12 +129,41 @@ GUNIT_TEST(invoke_by_value,
     gmeta__Point a = {1, 2};
     gmeta__Point b = {4, 8};
     gmeta__Point sum = {0};
-    gmeta_CallSlot receiver = {type, &a, sizeof(a)};
-    gmeta_CallSlot arg = {type, &b, sizeof(b)};
-    gmeta_CallSlot result = {type, &sum, sizeof(sum)};
+    gmeta_CallSlot receiver = {type, &a, sizeof(a), NULL};
+    gmeta_CallSlot arg = {type, &b, sizeof(b), NULL};
+    gmeta_CallSlot result = {type, &sum, sizeof(sum), NULL};
     gunit_assert("return a struct", plus->invoke(receiver, &arg, 1, &result) == GMETA_OK);
     gunit_assert("sum", sum.x == 5 && sum.y == 10);
     gunit_assert("preserve inputs", a.x == 1 && a.y == 2 && b.x == 4 && b.y == 8);
+)
+
+GUNIT_TEST(fallible_results,
+    const gmeta_TypeDesc* type = gmeta_TypeDesc_field(gtest_meta_example(), "position")->type;
+    const gmeta_Method* rescale = gmeta_TypeDesc_method(type, "rescale", GMETA_METHOD);
+    const gmeta_Method* first = gmeta_TypeDesc_method(type, "first", GMETA_GETTER);
+    const gmeta_Method* plus = gmeta_TypeDesc_method(type, "plus", GMETA_METHOD);
+    gunit_assert("nullable value", rescale && rescale->fallible && rescale->nullable && rescale->result == type);
+    gunit_assert("fallible scalar", first && first->fallible && !first->nullable &&
+        first->result == rescale->parameters[0].type);
+    gunit_assert("infallible value", plus && !plus->fallible && !plus->nullable);
+
+    gmeta__Point point = {6, 8};
+    gmeta__Point output = {11, 12};
+    float length = -1;
+    gmeta_CallSlot receiver = {type, &point, sizeof(point), NULL};
+    gmeta_CallSlot arg = {first->result, &length, sizeof(length), NULL};
+    gmeta_CallSlot result = {type, &output, sizeof(output), NULL};
+    gunit_assert("missing output", rescale->invoke(receiver, &arg, 1, NULL) == GMETA_INVALID_RESULT);
+    gunit_assert("wrong output", rescale->invoke(receiver, &arg, 1, &arg) == GMETA_INVALID_RESULT);
+    gunit_assert("unmapped fault", rescale->invoke(receiver, &arg, 1, &result) == GMETA_CALL_FAILED);
+    gunit_assert("fault description", result.fault_name && strstr(result.fault_name, "INVALID_LENGTH"));
+    gunit_assert("failure preserves output", output.x == 11 && output.y == 12);
+    length = 0;
+    gunit_assert("mapped fault", rescale->invoke(receiver, &arg, 1, &result) == GMETA_ABSENT);
+    gunit_assert("absence preserves output", !result.fault_name && output.x == 11 && output.y == 12);
+    length = 2;
+    gunit_assert("value", rescale->invoke(receiver, &arg, 1, &result) == GMETA_OK && output.x == 3 && output.y == 4);
+    gunit_assert("scalar", first->invoke(receiver, NULL, 0, &arg) == GMETA_OK && length == 6);
 )
 
 GUNIT_TEST(invoke_multiple_arguments,
@@ -151,10 +174,10 @@ GUNIT_TEST(invoke_multiple_arguments,
     gmeta__Texture texture = {0};
     int32_t width = 64;
     bool ready = true;
-    gmeta_CallSlot receiver = {type, &texture, sizeof(texture)};
+    gmeta_CallSlot receiver = {type, &texture, sizeof(texture), NULL};
     gmeta_CallSlot args[] = {
-        {configure->parameters[0].type, &width, sizeof(width)},
-        {configure->parameters[1].type, &ready, sizeof(ready)},
+        {configure->parameters[0].type, &width, sizeof(width), NULL},
+        {configure->parameters[1].type, &ready, sizeof(ready), NULL},
     };
     gunit_assert("mixed types", configure->invoke(receiver, args, 2, NULL) == GMETA_OK);
     gunit_assert("argument order", texture.width == 64 && texture.ready);
@@ -173,11 +196,11 @@ GUNIT_TEST(reject_invalid_calls,
     gunit_assert("counter methods", get && add);
     int32_t counter = 5;
     int32_t input = 3;
-    gmeta_CallSlot receiver = {type, &counter, sizeof(counter)};
-    gmeta_CallSlot arg = {get->result, &input, sizeof(input)};
-    gmeta_CallSlot small = {get->result, &input, 1};
+    gmeta_CallSlot receiver = {type, &counter, sizeof(counter), NULL};
+    gmeta_CallSlot arg = {get->result, &input, sizeof(input), NULL};
+    gmeta_CallSlot small = {get->result, &input, 1, NULL};
     _Alignas(int32_t) char bytes[sizeof(int32_t) + 1] = {0};
-    gmeta_CallSlot unaligned = {get->result, bytes + 1, sizeof(int32_t)};
+    gmeta_CallSlot unaligned = {get->result, bytes + 1, sizeof(int32_t), NULL};
 
     gunit_assert("wrong receiver type", add->invoke(arg, &arg, 1, NULL) == GMETA_INVALID_RECEIVER);
     gunit_assert("wrong arity", add->invoke(receiver, NULL, 0, NULL) == GMETA_INVALID_ARITY);
