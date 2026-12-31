@@ -561,7 +561,7 @@ fn CallStatus ComponentRef.invoke(self, Method* method, CallSlot* args, usz coun
     Pool* pool = lookup_attachment(self, &row);
     if (!pool) return STALE_RECEIVER;
     if (!method || !method.invoke) return INVALID_METHOD;
-    return method.invoke({ pool.metadata, pool.at(row), (usz)pool.size }, args, count, result);
+    return method.invoke({ pool.metadata, pool.at(row), (usz)pool.size, null }, args, count, result);
 }
 
 <*

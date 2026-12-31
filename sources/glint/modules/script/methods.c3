@@ -57,12 +57,13 @@ fn int invoke_method(Lua* lua, TypeDesc* type, Method* method, int first, Receiv
         {
             read_value(lua, index, param.type, data);
         }
-        args[i] = { param.type, data, param.type.size };
+        args[i] = { param.type, data, param.type.size, null };
     }
     CallSlot result;
     if (method.result && !method.returns_self)
     {
-        result = { method.result, scratch(lua, method.result, &output[0], $Typeof(output)::size), method.result.size };
+        void* data = scratch(lua, method.result, &output[0], $Typeof(output)::size);
+        result = { method.result, data, method.result.size, null };
     }
     CallSlot* out = result.data ? &result : null;
     CallStatus status;
@@ -72,7 +73,16 @@ fn int invoke_method(Lua* lua, TypeDesc* type, Method* method, int first, Receiv
         status = receiver.invoke(method, args, (usz)count, out);
     $endif
     if (status == STALE_RECEIVER) lua.raisef("%s receiver no longer exists", type.name);
-    if (status == CALL_FAILED) lua.raisef("native method %s.%s failed", type.name, method.name);
+    if (status == ABSENT)
+    {
+        lua.push_nil();
+        return 1;
+    }
+    if (status == CALL_FAILED)
+    {
+        if (result.fault_name) lua.raisef("native method %s.%s failed: %s", type.name, method.name, result.fault_name);
+        lua.raisef("native method %s.%s failed", type.name, method.name);
+    }
     if (status != OK) lua.raisef("invalid native call to %s.%s", type.name, method.name);
     if (method.returns_self)
     {

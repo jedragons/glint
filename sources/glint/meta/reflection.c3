@@ -153,3 +153,10 @@ macro is_singleton($Type) => $Type::has_tag("glint_singleton");
 macro is_stateless($Type) => $Type::kind == TYPEDEF &&& $Type::inner == Stateless::typeid;
 
 macro bool fallible_void($Return) => $Return::kind == OPTIONAL &&& $Return::inner == void;
+
+<* A fallible return uses the same value type and storage as its successful result. *>
+macro result_type($Return)
+{
+    $if $Return::kind == OPTIONAL: return $Return::inner; $endif
+    return $Return::typeid;
+}

@@ -94,6 +94,18 @@ fn void check_methods()
     $assert meta::validation_error(BadTags) != "";
 }
 
+fn void check_results()
+{
+    meta::validate(Property);
+    $assert meta::validation_error(Infallible) == "Infallible.read: @NilOn requires a fallible value result";
+    $assert meta::validation_error(NoValue) == "NoValue.run: @NilOn requires a fallible value result";
+    $assert meta::validation_error(VoidStatic) == "VoidStatic.finish: @NilOn requires a fallible value result";
+    $assert meta::validation_error(NotFault) == "NotFault.find: @NilOn expects a fault";
+    $assert meta::validation_error(VoidGetter) ==
+        "VoidGetter.read: @Get expects only a receiver and must return a value";
+    $assert meta::validation_error(FalliblePointer) == "FalliblePointer.read: unsupported return type void*";
+}
+
 struct Service meta::@Singleton("glint.service") { void* data; }
 fn void? Service.init(&self, World* world) meta::@Constructor {}
 fn void Service.destroy(&self) meta::@Destructor {}
@@ -127,6 +139,16 @@ macro Point.statics(Point* $unused = null) => meta::@statics(origin, point_dot);
 fn Point origin() => { 0, 0 };
 fn float point_dot(Point a, Point b) meta::@Name("dot") => a.x * b.x + a.y * b.y;
 fn Point Point.plus(self, Point other) meta::@Method => { self.x + other.x, self.y + other.y };
+
+faultdef ZERO_LENGTH, INVALID_LENGTH;
+fn Point? Point.rescale(self, float length) meta::@Method meta::@NilOn(ZERO_LENGTH)
+{
+    if (length == 0) return ZERO_LENGTH~;
+    if (length < 0) return INVALID_LENGTH~;
+    return { self.x / length, self.y / length };
+}
+
+fn float? Point.first(self) meta::@Get("first") => self.x;
 
 struct Marker meta::@Value("Marker") meta::@FieldConstructor meta::@DefaultConstructor
 {
@@ -257,3 +279,21 @@ fn int* BadReturn.read(&self) meta::@Method => &self.value;
 
 struct BadTags meta::@Value("BadTags") { int value; }
 fn int BadTags.read(self) meta::@Get("total") meta::@Method => self.value;
+
+struct Property meta::@Value("Property") { int value; }
+fn int? Property.read(self) meta::@Get("total") => self.value;
+fn void Property.write(&self, int n) meta::@Set("total") { self.value = n; }
+
+struct Infallible meta::@Value("Infallible") { int x; }
+fn int Infallible.read(self) meta::@Method meta::@NilOn(meta::NIL) => self.x;
+struct NoValue meta::@Value("NoValue") { int x; }
+fn void? NoValue.run(self) meta::@Method meta::@NilOn(meta::NIL) {}
+struct VoidStatic meta::@Value("VoidStatic") { int x; }
+macro VoidStatic.statics(VoidStatic* $unused = null) => meta::@statics(finish);
+fn void finish() meta::@NilOn(meta::NIL) {}
+struct NotFault meta::@Value("NotFault") { int x; }
+fn int? NotFault.find(self) meta::@Method meta::@NilOn(1) => self.x;
+struct VoidGetter meta::@Value("VoidGetter") { int x; }
+fn void? VoidGetter.read(self) meta::@Get("total") {}
+struct FalliblePointer meta::@Value("FalliblePointer") { int x; }
+fn void*? FalliblePointer.read(self) meta::@Method => null;
