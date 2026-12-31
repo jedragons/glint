@@ -93,13 +93,14 @@ fn bool start_service(World* world, void* user, char* error, usz size) @local
     Service* service = world.get_context(world.find_context("gscript_Service"));
     runtime::Modules** source = world.get_context(world.find_context("gscript_ModuleSource"));
     Builtins selection = catalog::builtins();
-    if (source && service && !install_modules(service.rt, selection[..], *source))
+    runtime::Config* config = world.get_context(world.find_context("glint_Config"));
+    ZString path = config ? config.initial_script : null;
+    if (source && service && !start_backend(service.behaviors, selection[..], *source, path))
     {
         take_error(service.rt, error, size);
         return false;
     }
-    runtime::Config* config = world.get_context(world.find_context("glint_Config"));
-    if (!config || !config.initial_script)
+    if (!path)
     {
         return true;
     }
@@ -112,7 +113,7 @@ fn bool start_service(World* world, void* user, char* error, usz size) @local
     {
         return false;
     }
-    if (behavior_attach(service.behaviors, entity, config.initial_script))
+    if (behavior_attach(service.behaviors, entity, path))
     {
         return true;
     }

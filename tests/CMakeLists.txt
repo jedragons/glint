@@ -74,6 +74,8 @@ glint_add_test(math_bindings modules/math/bindings_test.c GROUP modules)
 glint_add_test(window_bindings modules/window/bindings_test.c MOCK WINDOW)
 
 glint_add_test(game game_test.c ARGS ${PROJECT_SOURCE_DIR}/examples/basic)
+glint_register_suite(script_game)
+add_test(NAME glint_script_game COMMAND glint_suites_test script_game "${PROJECT_SOURCE_DIR}/tests/modules/script/assets")
 glint_platform_test(platform_integration game_window_test.c ARGS
     ${PROJECT_SOURCE_DIR}/examples/basic ${PROJECT_SOURCE_DIR}/examples/2d/atlas)
 glint_web_test(game_web game_window_test.c ARGS

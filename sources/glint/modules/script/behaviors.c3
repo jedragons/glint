@@ -39,6 +39,7 @@ struct Behaviors
     ScriptAsset* importer;
     bool changed;
     bool reloading;
+    Backend backend;
 }
 
 <* Borrow a cached asset's virtual path until the cache unloads it. *>
@@ -102,7 +103,14 @@ fn bool behavior_attach(Behaviors* b, Entity entity, ZString path) @export("gscr
     if (!entity.alive() || !reserve_entry(b)) return fail(lua, "entity was destroyed or behavior allocation failed");
 
     Behavior component = { .asset = asset, .lua = lua };
-    if (catch lua.exec_raw(&create_state, &component)) return false;
+    if (b.backend.js || b.backend.native)
+    {
+        component.lua = null;
+    }
+    else if (catch lua.exec_raw(&create_state, &component))
+    {
+        return false;
+    }
     if (!entity.set(b.component, &component))
     {
         release_state(&component);
@@ -195,6 +203,7 @@ fn bool behavior_destroy(Allocator* allocator, Behaviors* b) @export("gscript_be
     set_entity_attach(b.rt, null, null);
     set_entity_destroy(b.rt, null, null);
     b.world.unobserve_destroy(&on_native_destroy, b);
+    b.backend.close();
     core::free(allocator, b.items);
     core::free(allocator, b);
     return true;
@@ -211,7 +220,7 @@ fn int create_state(Lua* lua) @local
 fn void release_state(void* value) @local
 {
     Behavior* component = value;
-    component.lua.remove_registry_value(component.state_ref);
+    if (component.lua) component.lua.remove_registry_value(component.state_ref);
 }
 
 <* Return count for a missing ID. Callbacks can move entries, so never retain a row across a call. *>
@@ -255,17 +264,17 @@ fn void call_behavior(Behaviors* self, ScriptAsset* asset, ZString callback, Ent
     int top  = lua.top();
     ScriptAsset* parent = self.importer;
     self.importer = asset;
-    bool ok = call_module(self.rt, asset.live.reference, callback, entity);
+    bool ok = self.backend.call(self.rt, asset.live.reference, callback, entity);
     self.importer = parent;
     if (ok) return;
-    report_error(lua, asset.path, top, "unknown Lua callback error");
+    report_error(lua, asset.path, top, "unknown script callback error");
     asset.disabled = true;
 }
 
 fn void report_error(Lua* lua, ZString path, int top, ZString fallback) @private
 {
     ZString message = lua.error_message(fallback, top);
-    log::log(log::Level.ERROR, "[LUA] %s: %s", path, message);
+    log::log(log::Level.ERROR, "[script] %s: %s", path, message);
     lua.set_top(top);
 }
 
