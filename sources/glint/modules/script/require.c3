@@ -54,6 +54,7 @@ fn int require_module(Lua* lua) @private
     String name = check_name(lua, 1).str_view();
     if (require_singleton(lua, b ? b.world : rt.world, name)) return 1;
     if (!b) lua.raise("require needs an active script service");
+    if (b.backend.js || b.backend.native) lua.raise("require needs a Luau behavior runtime");
     String from = caller_path(lua);
     ScriptAsset* asset = resolve_script(b, from, name);
     if (!asset) lua.raisef("cannot resolve module '%s' from '%s'", name.ptr, from.ptr);
@@ -177,7 +178,7 @@ fn bool evaluate(Behaviors* b, ScriptAsset* asset, Exports* exports, bool behavi
     char* source = vfs::read(b.allocator, b.vfs, asset.path, &length);
     if (!source) return fail(lua, "could not read script");
     defer core::free(b.allocator, source);
-    if (length > (usz)sz::max) return fail(lua, "Luau source is too large");
+    if (length > (usz)sz::max) return fail(lua, "script source is too large");
 
     // Failed first loads keep their dependency edges until the next attempt.
     release_exports(b, exports);
@@ -186,6 +187,10 @@ fn bool evaluate(Behaviors* b, ScriptAsset* asset, Exports* exports, bool behavi
     asset.loading = true;
     defer b.importer = parent;
     defer asset.loading = false;
+    if (b.backend.js || b.backend.native)
+    {
+        return b.backend.load(lua, (String)source[:(sz)length], asset.path, exports);
+    }
     if (catch lua.exec((String)source[:(sz)length], asset.path, &save_exports, exports)) return false;
     if (behavior && !exports.table)
     {
@@ -205,7 +210,7 @@ fn void save_exports(Lua* lua, void* context) @local
 
 fn void release_exports(Behaviors* b, Exports* exports) @local
 {
-    if (exports.reference) b.rt.lua.remove_registry_value(exports.reference);
+    if (exports.reference) b.backend.release(b.rt.lua, exports.reference);
     while (exports.imports)
     {
         Dependency* dep = exports.imports;

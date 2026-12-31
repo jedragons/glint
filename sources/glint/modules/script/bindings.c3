@@ -80,6 +80,7 @@ fn void forget_entity(Runtime* rt, Entity entity) @export("gscript_bindings_forg
     {
         return;
     }
+    if (rt.behaviors) rt.behaviors.backend.forget(entity.id);
     Lua* lua = rt.lua;
     int top  = lua.top();
     if (catch lua.exec_raw(&forget_protected, &entity))

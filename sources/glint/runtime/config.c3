@@ -8,6 +8,7 @@ struct Config
     ZString asset_root;
     Mount* mounts;
     usz mount_count;
+    // Selects the behavior VM: .js/.mjs for QuickJS, .lua for Lua 5.5, otherwise Luau.
     ZString initial_script;
     Module* modules;
     usz module_count;
