@@ -69,9 +69,10 @@ GUNIT_TEST(vector_values,
         gunit_assert("bind vector type", gtypes__test_create(&context));
     })
 
-    GUNIT_SECTION("starts at the origin without constructor arguments", {
+    GUNIT_SECTION("provides the origin through a static factory", {
         const char* source =
-            "local vector = Vec2.new()\n"
+            "local vector = Vec2.zero()\n"
+            "assert(not pcall(Vec2.new) and not pcall(Vec2.new, 1) and not pcall(Vec2.new, nil, 4))\n"
             "assert(vector.x == 0)\n"
             "assert(vector.y == 0)\n";
         gunit_assert("construct a default vector", gtypes__test_run(&context, source));
@@ -80,17 +81,17 @@ GUNIT_TEST(vector_values,
     GUNIT_SECTION("calls static functions without a receiver", {
         const char* source =
             "local dot = Vec2.dot\n"
-            "local a = Vec2.new(nil, 4)\n"
-            "local b = Vec2.new(3)\n"
+            "local a = Vec2.new(0, 4)\n"
+            "local b = Vec2.new(3, 0)\n"
             "assert(a.x == 0 and b.y == 0 and dot(a, b) == 0)\n"
             "assert(dot(a + b, Vec2.new(2, 3)) == 18)\n"
             "assert(Vec2.zero():length() == 0 and a.dot == nil)\n"
             "assert(Vec2.default == nil and a.new == nil and a.zero == nil)\n"
             "assert(not pcall(dot, a) and not pcall(dot, a, b, b))\n"
             "assert(not pcall(dot, false, a) and not pcall(Vec2.new, false))\n"
-            "assert(not pcall(Vec2.new, '1'))\n"
+            "assert(not pcall(Vec2.new, '1', 0))\n"
             "local ok, err = pcall(Vec2.new, 1, 2, 3)\n"
-            "assert(not ok and string.find(err, 'Vec2.new expects at most 2 arguments', 1, true))\n"
+            "assert(not ok and string.find(err, 'Vec2.new expects 2 arguments', 1, true))\n"
             "local proxy = setmetatable({x = 2}, {__index = function() error('unexpected read') end})\n"
             "assert(dot(proxy, b) == 6)\n"
             "assert(not pcall(function() return Vec2:dot(a, b) end))\n"
@@ -115,7 +116,7 @@ GUNIT_TEST(vector_methods,
         gunit_assert("bind vector type", gtypes__test_create(&context));
         const char* source =
             "vector = Vec2.new(6, 8)\n"
-            "zero = Vec2.new()\n";
+            "zero = Vec2.zero()\n";
         gunit_assert("create vectors", gtypes__test_run(&context, source));
     })
 
@@ -159,22 +160,12 @@ GUNIT_TEST(rectangle_construction,
         gunit_assert("bind rectangle type", gtypes__test_create(&context));
     })
 
-    GUNIT_SECTION("defaults to zero position and size", {
+    GUNIT_SECTION("requires all four fields", {
         const char* source =
-            "local rect = Rect.new()\n"
             "assert(Rect.default == nil and Rect.zero == nil)\n"
-            "assert(rect.x == 0)\n"
-            "assert(rect.y == 0)\n"
-            "assert(rect.w == 0)\n"
-            "assert(rect.h == 0)\n";
-        gunit_assert("construct a default rectangle", gtypes__test_run(&context, source));
-    })
-
-    GUNIT_SECTION("defaults nil and omitted components independently", {
-        const char* source =
-            "local rect = Rect.new(2, nil, 7)\n"
-            "assert(rect.x == 2 and rect.y == 0 and rect.w == 7 and rect.h == 0)\n";
-        gunit_assert("construct a partial rectangle", gtypes__test_run(&context, source));
+            "assert(not pcall(Rect.new) and not pcall(Rect.new, 2, 3, 7))\n"
+            "assert(not pcall(Rect.new, 2, nil, 7, 8) and not pcall(Rect.new, 1, 2, 3, 4, 5))\n";
+        gunit_assert("reject invalid rectangle arguments", gtypes__test_run(&context, source));
     })
 
     GUNIT_SECTION("takes an explicit position and size", {

@@ -321,7 +321,7 @@ GUNIT_TEST(dim2_transform_mutation_invalidates_removed_handles,
         "saved.position.x = 13\n"
         "saved.position.y = 17\n"
         "saved.scale = Vec2.new(2, 3)\n"
-        "saved.origin = Vec2.new()\n"
+        "saved.origin = Vec2.zero()\n"
         "saved.rotation = 0\n"
         "assert(Transform2D.get(entity).position.x == 13 and saved.scale.y == 3)\n"
         "Transform2D.set(entity, saved)\n"
@@ -329,7 +329,7 @@ GUNIT_TEST(dim2_transform_mutation_invalidates_removed_handles,
         "Transform2D.remove(entity)\n"
         "assert(not pcall(function() return saved.rotation end))\n"
         "assert(not pcall(function() return vector.x end))\n"
-        "Transform2D.set(entity, Vec2.new(13, 17), Vec2.new(2, 3), Vec2.new(), 0)\n";
+        "Transform2D.set(entity, Vec2.new(13, 17), Vec2.new(2, 3), Vec2.zero(), 0)\n";
     gunit_assert(
         "removed transform and vector handles reject reads",
         gdim2__test_run_script(&ctx, source, "transform_mutation")
@@ -520,7 +520,7 @@ GUNIT_TEST(dim2_standalone_transform_defaults,
     const char* source =
         "local t = Transform2D.new()\n"
         "assert(t.scale.x == 1 and t.scale.y == 1 and t.position.x == 0 and t.rotation == 0)\n"
-        "assert(not pcall(function() return Transform2D.new(Vec2.new()) end))\n";
+        "assert(not pcall(function() return Transform2D.new(Vec2.zero()) end))\n";
     gunit_assert(
         "default transform has unit scale and partial construction fails",
         gdim2__test_run_script(&ctx, source, "transform_defaults")
@@ -743,7 +743,7 @@ static bool gdim2__test_create_bindings(gdim2__TestContext* ctx, bool shared) {
     if (!gunit_check("2D API bound", gdim2_bindings_bind(ctx->alloc, ctx->dim2, lua))) {
         return false;
     }
-    const char* source = "Transform2D.set(entity, Vec2.new(13, 17), Vec2.new(2, 3), Vec2.new(), 0)";
+    const char* source = "Transform2D.set(entity, Vec2.new(13, 17), Vec2.new(2, 3), Vec2.zero(), 0)";
     return gunit_check("transform fixture created", gdim2__test_run_script(ctx, source, "transform"));
 }
 
@@ -786,7 +786,7 @@ static bool gdim2__test_create_atlas(gdim2__TestContext* ctx, bool shared) {
     // Give each sprite its own screen position so draw checks need no render order.
     const char* source =
         "Sprite.set(entity, '/glint-dim2-test-atlas.json', 'f')\n"
-        "Transform2D.set(animated_entity, Vec2.new(40, 17), Vec2.new(1, 1), Vec2.new(), 0)\n"
+        "Transform2D.set(animated_entity, Vec2.new(40, 17), Vec2.new(1, 1), Vec2.zero(), 0)\n"
         "AnimatedSprite.set(animated_entity, '/glint-dim2-test-atlas.json', 'a')\n";
     return gdim2__test_run_script(ctx, source, "live sprites");
 }

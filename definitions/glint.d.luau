@@ -135,15 +135,13 @@ declare extern type Vec2 with
 end
 
 declare Vec2: {
-    -- Omitted or nil coordinates default to zero.
-    new: (x: number?, y: number?) -> Vec2,
+    new: (x: number, y: number) -> Vec2,
     zero: () -> Vec2,
     dot: (a: Vec2, b: Vec2) -> number,
 }
 
 export type Rect = { x: number, y: number, w: number, h: number }
--- Omitted or nil coordinates and dimensions default to zero.
-declare Rect: { new: (x: number?, y: number?, w: number?, h: number?) -> Rect }
+declare Rect: { new: (x: number, y: number, w: number, h: number) -> Rect }
 
 export type Color = { r: number, g: number, b: number, a: number }
 declare Color: {

@@ -1,4 +1,4 @@
-Follow [STYLEGUIDE.md](STYLEGUIDE.md) when writing C code.
+Follow [STYLEGUIDE.md](STYLEGUIDE.md) when writing C and C3 code.
 When changing a Luau binding, update `definitions/glint.d.luau` by hand for editor
 completion and type checking. Run `bk luau:check` to check the examples.
 

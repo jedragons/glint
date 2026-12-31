@@ -234,7 +234,7 @@ GUNIT_TEST(invoke_timer_attachment,
     const gmeta_Method* pause = gmeta_TypeDesc_method(timer, "pause", GMETA_METHOD);
     gunit_assert("reflected timer operations", set && get && pause);
     float elapsed = 3;
-    gmeta_CallSlot slot = {get->result, &elapsed, sizeof(elapsed)};
+    gmeta_CallSlot slot = {get->result, &elapsed, sizeof(elapsed), NULL};
     gunit_assert("set elapsed", gecs_ComponentRef_invoke(ref, set, &slot, 1, NULL) == GMETA_OK);
     gunit_assert("pause timer", gecs_ComponentRef_invoke(ref, pause, NULL, 0, NULL) == GMETA_OK);
     const char* source =

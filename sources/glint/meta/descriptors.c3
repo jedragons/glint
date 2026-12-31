@@ -42,8 +42,8 @@ struct Method
     bool pointer_receiver;
     bool returns_self;
     bool fallible;
+    bool nullable;
     bool zero_defaults;
-    bool explicit_name;
     InvokeFn invoke;
 }
 
@@ -58,21 +58,55 @@ macro TypeDesc* describe($Type) => &schema::DESC{$Type};
 
 fn Field* TypeDesc.field(&self, ZString name) @export("gmeta_TypeDesc_field")
 {
-    if (!self || !name) return null;
+    if (!self || !name)
+    {
+        return null;
+    }
+
     foreach (&entry : self.fields)
     {
-        if (entry.name == name) return entry;
+        if (entry.name == name)
+        {
+            return entry;
+        }
     }
+
     return null;
 }
 
 fn Method* TypeDesc.method(&self, ZString name, MethodKind kind) @export("gmeta_TypeDesc_method")
 {
-    if (!self || !name) return null;
+    if (!self || !name)
+    {
+        return null;
+    }
+
     foreach (&entry : self.methods)
     {
-        if (entry.kind == kind && entry.name == name) return entry;
+        if (entry.kind == kind && entry.name == name)
+        {
+            return entry;
+        }
     }
+
+    return null;
+}
+
+fn Method* TypeDesc.constructor(&self, ConstructorKind role) @export("gmeta_TypeDesc_constructor")
+{
+    if (!self || role == NONE)
+    {
+        return null;
+    }
+
+    foreach (&entry : self.methods)
+    {
+        if (entry.constructor == role)
+        {
+            return entry;
+        }
+    }
+
     return null;
 }
 
@@ -128,12 +162,19 @@ macro Field[] fields_of($Type) @local
 macro Method[] methods_of($Type) @local
 {
     Method[] $methods = {};
-    $foreach $kind : meta::constructors_of($Type):
-        $methods +++= { describe_constructor($Type, $kind) };
-    $endforeach
+    $if $Type::has_tag("glint_default_constructor"):
+        $methods +++= { describe_constructor($Type, ConstructorKind.DEFAULT) };
+    $endif
+    $if $Type::has_tag("glint_field_constructor"):
+        $methods +++= { describe_constructor($Type, ConstructorKind.GENERAL) };
+    $endif
     $foreach $key : $Type::methods:
         var $method = meta::reflect_method($Type, $key);
         var $kind = meta::method_kind($method);
+        var $role = meta::initializer_kind($Type, $method);
+        $if $role != ConstructorKind.NONE:
+            $methods +++= { describe_initializer($Type, $role, $method, &$Type.$eval($key)) };
+        $endif
         $if $kind != MethodKind.HIDDEN:
             $methods +++= { describe_method($Type, $method, $kind, &$Type.$eval($key)) };
         $endif
@@ -148,13 +189,11 @@ macro Method describe_constructor($Type, $kind) @local
 {
     var $params = constructor_parameters($Type, $kind);
     return {
-        .name = meta::constructor_name($Type, $kind),
+        .name = "new",
         .kind = MethodKind.STATIC,
         .constructor = $kind,
         .parameters = $params,
         .result = &schema::DESC{$Type},
-        .zero_defaults = $kind.zero_defaults,
-        .explicit_name = meta::explicit_constructor_name($Type, $kind),
         .invoke = meta::wrap_constructor($Type, $kind, $params.len),
     };
 }
@@ -162,8 +201,9 @@ macro Method describe_constructor($Type, $kind) @local
 macro Parameter[] constructor_parameters($Type, $kind) @local
 {
     $switch $kind:
-        $case DEFAULT: return {};
-        $case FIELD:
+        $case DEFAULT:
+            return {};
+        $case GENERAL:
             Parameter[] $params = {};
             $foreach $field : $Type::members:
                 $if meta::is_visible($field):
@@ -171,8 +211,21 @@ macro Parameter[] constructor_parameters($Type, $kind) @local
                 $endif
             $endforeach
             return $params;
-        $default: $error "Unsupported constructor tag: " +++ $kind.tag;
+        $default:
+            $error "Unsupported constructor role";
     $endswitch
+}
+
+macro Method describe_initializer($Type, $role, $method, $func) @local
+{
+    var $Fn = $Typeof($func);
+    return {
+        .name = "new", .kind = MethodKind.STATIC, .constructor = $role,
+        .parameters = parameters_of($Fn, 1),
+        .result = &schema::DESC{$Type},
+        .fallible = meta::fallible_void($Typefrom($Fn::returns)),
+        .invoke = meta::wrap_initializer($Type, $method, $func),
+    };
 }
 
 macro Method describe_method($Type, $method, $kind, $func) @local
@@ -183,12 +236,13 @@ macro Method describe_method($Type, $method, $kind, $func) @local
         .name = $kind == MethodKind.STATIC ? meta::field_name($method) : meta::method_name($method),
         .kind = $kind,
         .parameters = parameters_of($Fn, meta::first_argument($kind)),
-        .result = result_of($Type, $Return),
+        .result = result_of($Type, $Typefrom(meta::result_type($Return))),
         .pointer_receiver = $kind != MethodKind.STATIC &&& $Fn::params[0].type == $Type*::typeid,
         .returns_self = $Return == $Type*,
-        .fallible = meta::fallible_void($Return),
+        .fallible = $Return::kind == OPTIONAL,
+        .nullable = $method.has_tag("glint_nil_on"),
         .zero_defaults = $method.has_tag("glint_zero_defaults"),
-        .invoke = meta::wrap_method($Type, $func, $kind),
+        .invoke = meta::wrap_method($Type, $method, $func, $kind),
     };
 }
 
@@ -206,9 +260,12 @@ macro Parameter[] parameters_of($Fn, $first) @local
 macro TypeDesc* result_of($Type, $Return) @local
 {
     $switch:
-        $case $Return == void || meta::fallible_void($Return): return null;
-        $case $Return == $Type*: return &schema::DESC{$Type};
-        $default: return &schema::DESC{$Return};
+        $case $Return == void:
+            return null;
+        $case $Return == $Type*:
+            return &schema::DESC{$Type};
+        $default:
+            return &schema::DESC{$Return};
     $endswitch
 }
 
@@ -226,15 +283,25 @@ macro ZString[] enum_names_of($Type) @local
 macro Kind kind_of($Type) @local
 {
     $switch $Type::kind:
-        $case BOOL: return Kind.BOOL;
-        $case SIGNED_INT: return Kind.SIGNED_INT;
-        $case UNSIGNED_INT: return Kind.UNSIGNED_INT;
-        $case FLOAT: return Kind.FLOAT;
-        $case ENUM: return Kind.ENUM;
+        $case BOOL:
+            return Kind.BOOL;
+        $case SIGNED_INT:
+            return Kind.SIGNED_INT;
+        $case UNSIGNED_INT:
+            return Kind.UNSIGNED_INT;
+        $case FLOAT:
+            return Kind.FLOAT;
+        $case ENUM:
+            return Kind.ENUM;
         $case STRUCT:
-            $if meta::is_component($Type): return Kind.COMPONENT; $endif
-            $if meta::is_resource($Type): return Kind.RESOURCE; $endif
+            $if meta::is_component($Type):
+                return Kind.COMPONENT;
+            $endif
+            $if meta::is_resource($Type):
+                return Kind.RESOURCE;
+            $endif
             return Kind.VALUE;
-        $default: $error "Unsupported descriptor type " +++ $Type::name;
+        $default:
+            $error "Unsupported descriptor type " +++ $Type::name;
     $endswitch
 }

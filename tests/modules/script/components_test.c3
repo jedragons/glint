@@ -6,6 +6,24 @@ struct Point meta::@Value("Point")
     float x, y;
 }
 
+faultdef NEGATIVE;
+
+fn void Point.origin(&self) meta::@DefaultConstructor
+{
+    self.x = 1;
+}
+
+fn void? Point.init(&self, float x, float y) meta::@Constructor
+{
+    self.x = x;
+    if (y < 0)
+    {
+        return NEGATIVE~;
+    }
+
+    self.y = y;
+}
+
 enum Mode : char { ONCE, REPEATING }
 
 struct Stats meta::@Component("game.Stats")
@@ -30,17 +48,47 @@ struct Texture meta::@Resource("Texture") { int width; }
 fn bool test_components(World* world, Lua* lua) @export("gtest_script_components")
 {
     if (!world.@register_component(Stats) || !world.@register_component(Other) ||
-        !world.@register_component(Owned, &release_owned)) return false;
+        !world.@register_component(Owned, &release_owned))
+    {
+        return false;
+    }
+
+    script::push_statics(lua, meta::describe(Point));
+    lua.set_global("Point");
     script::push_statics(lua, meta::describe(Texture));
     lua.set_global("Texture");
-    if (catch lua.exec(STATICS, "=statics")) return false;
-    if (catch lua.exec(FIELDS, "=fields")) return false;
-    if (catch lua.exec(METHODS, "=methods")) return false;
-    if (catch lua.exec(LIFETIME, "=lifetime")) return false;
+
+    if (catch lua.exec(STATICS, "=statics"))
+    {
+        return false;
+    }
+    if (catch lua.exec(RESULTS, "=results"))
+    {
+        return false;
+    }
+    if (catch lua.exec(FIELDS, "=fields"))
+    {
+        return false;
+    }
+    if (catch lua.exec(METHODS, "=methods"))
+    {
+        return false;
+    }
+    if (catch lua.exec(LIFETIME, "=lifetime"))
+    {
+        return false;
+    }
+
     return lua.top() == 0;
 }
 
 const String STATICS = `
+    local new = Point.new
+    assert(Point.default == nil and Point.init == nil)
+    assert(new().x == 1 and new().y == 0)
+    assert(new(3, 4).x == 3 and new(3, 4).y == 4)
+    assert(not pcall(new, 1) and not pcall(new, 1, nil) and not pcall(new, 1, 2, 3))
+    assert(not pcall(new, 1, -1))
     local Stats = Component.find("game.Stats")
     local offset = Stats.offset
     local p = offset({x = 2, y = 3}, 4, 5)
@@ -59,6 +107,26 @@ const String STATICS = `
     assert(select("#", Texture.check(1)) == 0)
     ok, err = pcall(Texture.check, 0)
     assert(not ok and string.find(err, "native method Texture.check failed", 1, true))
+`;
+
+const String RESULTS = `
+    local Stats = Component.find("game.Stats")
+    local point = Stats.lookup(3)
+    assert(point.x == 3 and point.y == 0)
+    assert(select("#", Stats.lookup(0)) == 1 and Stats.lookup(0) == nil)
+    local ok, err = pcall(Stats.lookup, -1)
+    assert(not ok and string.find(err, "game.Stats.lookup", 1, true) and string.find(err, "INVALID_INDEX", 1, true))
+    assert(not pcall(Stats.lookup, false))
+
+    local s = Stats.set(spawn())
+    assert(s.available == nil)
+    ok, err = pcall(s.requireHealth, s)
+    assert(not ok and string.find(err, "game.Stats.requireHealth", 1, true) and string.find(err, "meta::NIL", 1, true))
+    s.health = 7
+    assert(s.available == 7 and s:requireHealth() == 7)
+    s.health = -1
+    ok, err = pcall(function() return s.available end)
+    assert(not ok and string.find(err, "game.Stats.available", 1, true) and string.find(err, "INVALID_HEALTH", 1, true))
 `;
 
 const String FIELDS = `
@@ -152,8 +220,41 @@ const String LIFETIME = `
     assert(not pcall(Stats.remove, e))
 `;
 
-macro Stats.statics(Stats* $unused = null) => meta::@statics(offset_point);
+macro Stats.statics(Stats* $unused = null) => meta::@statics(offset_point, lookup_point);
+
 fn Point offset_point(Point p, float x, float y) meta::@Name("offset") => { p.x + x, p.y + y };
+
+faultdef NOT_FOUND, INVALID_INDEX, INVALID_HEALTH;
+
+fn Point? lookup_point(int index) meta::@Name("lookup") meta::@NilOn(NOT_FOUND)
+{
+    if (!index)
+    {
+        return NOT_FOUND~;
+    }
+    if (index < 0)
+    {
+        return INVALID_INDEX~;
+    }
+
+    return { (float)index, 0 };
+}
+
+fn int? Stats.available(self) meta::@Get("available") meta::@NilOn(meta::NIL) => self.require_health();
+
+fn int? Stats.require_health(self) meta::@Method meta::@Name("requireHealth")
+{
+    if (!self.current)
+    {
+        return meta::NIL~;
+    }
+    if (self.current < 0)
+    {
+        return INVALID_HEALTH~;
+    }
+
+    return self.current;
+}
 
 macro Texture.statics(Texture* $unused = null) => meta::@statics(supports, check);
 fn bool supports(int width) => width > 0;

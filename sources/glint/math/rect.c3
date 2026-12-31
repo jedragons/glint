@@ -1,7 +1,7 @@
 module glint::math;
 import glint::meta, luau;
 
-struct Rect meta::@Value("Rect") luau::@Table meta::@FieldConstructor(null)
+struct Rect meta::@Value("Rect") luau::@Table meta::@FieldConstructor
 {
     float x;
     float y;
