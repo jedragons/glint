@@ -33,6 +33,7 @@ add_executable(glint_suites_test
     modules/script/luau_raw_test.c3
     modules/script/luau_test.c3
     runtime/declarations_test.c3
+    runtime/reflection_fixture.c3
     engine.c
     "${CMAKE_CURRENT_BINARY_DIR}/core.c"
     "${CMAKE_CURRENT_BINARY_DIR}/modules.c"
