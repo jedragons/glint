@@ -84,7 +84,7 @@ macro InvokeFn wrap_constructor($Type, $kind, $arity)
             $case DEFAULT:
                 $assert $arity == 0;
                 *($Type*)result.data = {};
-            $case FIELD:
+            $case GENERAL:
                 $Type value = {};
                 var $i = 0;
                 $foreach $field : $Type::members:
@@ -97,9 +97,25 @@ macro InvokeFn wrap_constructor($Type, $kind, $arity)
                 $endforeach
                 $assert $i == $arity;
                 *($Type*)result.data = value;
-            $default: $error "Unsupported constructor tag: " +++ $kind.tag;
+            $default: $error "Unsupported constructor role";
         $endswitch
         return OK;
+    };
+}
+
+<* Validate and invoke the initializer as a method on a fresh temporary. *>
+macro InvokeFn wrap_initializer($Type, $func)
+{
+    return fn CallStatus(CallSlot receiver, CallSlot* args, usz count, CallSlot* result)
+    {
+        if (receiver.type || receiver.data || receiver.size) return INVALID_RECEIVER;
+        if (!result || !matches_slot(*result, meta::describe($Type))) return INVALID_RESULT;
+        $Type value = {};
+        CallSlot target = { meta::describe($Type), &value, $Type::size };
+        InvokeFn init = meta::wrap_method($Type, $func, MethodKind.METHOD);
+        CallStatus status = init(target, args, count, null);
+        if (status == OK) *($Type*)result.data = value;
+        return status;
     };
 }
 

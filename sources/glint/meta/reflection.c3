@@ -10,11 +10,11 @@ enum MethodKind : uint
     STATIC,
 }
 
-enum ConstructorKind : uint (String tag, String fallback_name, bool zero_defaults)
+enum ConstructorKind : uint
 {
-    NONE    { "", "", false },
-    DEFAULT { "glint_default_constructor", "default", false },
-    FIELD   { "glint_field_constructor", "new", true },
+    NONE,
+    DEFAULT,
+    GENERAL,
 }
 
 <* Validate the reflected declaration, then register its native layout under the public name. *>
@@ -58,30 +58,12 @@ macro type_name($Type)
 <* Pass a name from $Type::methods. The result also exposes the function signature via .type. *>
 macro reflect_method($Type, $name) => $reflect($Type.$eval($name));
 
-<* Only the presence of an attribute requests a constructor. Its name is optional. *>
-macro constructors_of($Type)
+<* World-owned singleton initialization is never a public constructor. *>
+macro initializer_kind($Type, $method)
 {
-    ConstructorKind[] $kinds = {};
-    $foreach $kind : ConstructorKind::values:
-        $if $kind != ConstructorKind.NONE &&& $Type::has_tag($kind.tag):
-            $kinds +++= { $kind };
-        $endif
-    $endforeach
-    return $kinds;
-}
-
-macro constructor_name($Type, $kind)
-{
-    $if explicit_constructor_name($Type, $kind):
-        return $Type::get_tag($kind.tag);
-    $endif
-    return $kind.fallback_name;
-}
-
-macro explicit_constructor_name($Type, $kind)
-{
-    var $name = $Type::get_tag($kind.tag);
-    return !($Typeof($name) == void* &&& $name == null);
+    $if $method.has_tag("glint_default_constructor"): return ConstructorKind.DEFAULT; $endif
+    $if !is_singleton($Type) && $method.has_tag("glint_constructor"): return ConstructorKind.GENERAL; $endif
+    return ConstructorKind.NONE;
 }
 
 <*

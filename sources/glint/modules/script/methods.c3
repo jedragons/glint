@@ -8,9 +8,11 @@ fn void push_statics(Lua* lua, TypeDesc* type, int extra_fields = 0)
     int count = extra_fields;
     foreach (&method : type.methods) if (method.kind == STATIC) count++;
     lua.create_table(count);
+    Method* general = type.constructor(GENERAL);
     foreach (&method : type.methods)
     {
         if (method.kind != STATIC) continue;
+        if (method.constructor == DEFAULT && general) continue;
         lua.push_light_userdata(type);
         lua.push_light_userdata(method);
         lua.create_c_function(method.name, &call_static, 2);
@@ -22,6 +24,10 @@ fn int call_static(Lua* lua) @local
 {
     TypeDesc* type = lua.capture();
     Method* method = lua.capture(2);
+    if (method.constructor == GENERAL && !lua.top())
+    {
+        if (Method* empty = type.constructor(DEFAULT)) method = empty;
+    }
     return invoke_method{CallSlot}(lua, type, method, 1, {});
 }
 

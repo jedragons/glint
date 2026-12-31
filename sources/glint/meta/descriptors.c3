@@ -43,7 +43,6 @@ struct Method
     bool returns_self;
     bool fallible;
     bool zero_defaults;
-    bool explicit_name;
     InvokeFn invoke;
 }
 
@@ -73,6 +72,13 @@ fn Method* TypeDesc.method(&self, ZString name, MethodKind kind) @export("gmeta_
     {
         if (entry.kind == kind && entry.name == name) return entry;
     }
+    return null;
+}
+
+fn Method* TypeDesc.constructor(&self, ConstructorKind role) @export("gmeta_TypeDesc_constructor")
+{
+    if (!self || role == NONE) return null;
+    foreach (&entry : self.methods) if (entry.constructor == role) return entry;
     return null;
 }
 
@@ -128,12 +134,19 @@ macro Field[] fields_of($Type) @local
 macro Method[] methods_of($Type) @local
 {
     Method[] $methods = {};
-    $foreach $kind : meta::constructors_of($Type):
-        $methods +++= { describe_constructor($Type, $kind) };
-    $endforeach
+    $if $Type::has_tag("glint_default_constructor"):
+        $methods +++= { describe_constructor($Type, ConstructorKind.DEFAULT) };
+    $endif
+    $if $Type::has_tag("glint_field_constructor"):
+        $methods +++= { describe_constructor($Type, ConstructorKind.GENERAL) };
+    $endif
     $foreach $key : $Type::methods:
         var $method = meta::reflect_method($Type, $key);
         var $kind = meta::method_kind($method);
+        var $role = meta::initializer_kind($Type, $method);
+        $if $role != ConstructorKind.NONE:
+            $methods +++= { describe_initializer($Type, $role, &$Type.$eval($key)) };
+        $endif
         $if $kind != MethodKind.HIDDEN:
             $methods +++= { describe_method($Type, $method, $kind, &$Type.$eval($key)) };
         $endif
@@ -148,13 +161,11 @@ macro Method describe_constructor($Type, $kind) @local
 {
     var $params = constructor_parameters($Type, $kind);
     return {
-        .name = meta::constructor_name($Type, $kind),
+        .name = "new",
         .kind = MethodKind.STATIC,
         .constructor = $kind,
         .parameters = $params,
         .result = &schema::DESC{$Type},
-        .zero_defaults = $kind.zero_defaults,
-        .explicit_name = meta::explicit_constructor_name($Type, $kind),
         .invoke = meta::wrap_constructor($Type, $kind, $params.len),
     };
 }
@@ -163,7 +174,7 @@ macro Parameter[] constructor_parameters($Type, $kind) @local
 {
     $switch $kind:
         $case DEFAULT: return {};
-        $case FIELD:
+        $case GENERAL:
             Parameter[] $params = {};
             $foreach $field : $Type::members:
                 $if meta::is_visible($field):
@@ -171,8 +182,20 @@ macro Parameter[] constructor_parameters($Type, $kind) @local
                 $endif
             $endforeach
             return $params;
-        $default: $error "Unsupported constructor tag: " +++ $kind.tag;
+        $default: $error "Unsupported constructor role";
     $endswitch
+}
+
+macro Method describe_initializer($Type, $role, $func) @local
+{
+    var $Fn = $Typeof($func);
+    return {
+        .name = "new", .kind = MethodKind.STATIC, .constructor = $role,
+        .parameters = parameters_of($Fn, 1),
+        .result = &schema::DESC{$Type},
+        .fallible = meta::fallible_void($Typefrom($Fn::returns)),
+        .invoke = meta::wrap_initializer($Type, $func),
+    };
 }
 
 macro Method describe_method($Type, $method, $kind, $func) @local

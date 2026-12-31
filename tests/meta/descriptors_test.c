@@ -51,30 +51,24 @@ GUNIT_TEST(invoke_counter,
     gunit_assert("void method", reset->invoke(receiver, NULL, 0, NULL) == GMETA_OK && counter == 0);
 )
 
-GUNIT_TEST(constructor_names,
+GUNIT_TEST(constructor_roles,
     const gmeta_TypeDesc* point = gmeta_TypeDesc_field(gtest_meta_example(), "position")->type;
-    const gmeta_Method* fields = gmeta_TypeDesc_method(point, "new", GMETA_STATIC);
-    const gmeta_Method* empty = gmeta_TypeDesc_method(point, "default", GMETA_STATIC);
+    const gmeta_Method* fields = gmeta_TypeDesc_constructor(point, GMETA_CONSTRUCTOR_GENERAL);
+    const gmeta_Method* empty = gmeta_TypeDesc_constructor(point, GMETA_CONSTRUCTOR_DEFAULT);
     const gmeta_Method* origin = gmeta_TypeDesc_method(point, "origin", GMETA_STATIC);
-    gunit_assert("implicit field constructor", fields && fields->constructor == GMETA_CONSTRUCTOR_FIELD &&
-        !fields->explicit_name && fields->zero_defaults && fields->result == point);
-    gunit_assert("implicit default constructor", empty && empty->constructor == GMETA_CONSTRUCTOR_DEFAULT &&
-        !empty->explicit_name && !empty->zero_defaults && empty->parameter_count == 0 && empty->result == point);
+    gunit_assert("field constructor", fields && strcmp(fields->name, "new") == 0 &&
+        !fields->zero_defaults && fields->parameter_count == 2 && fields->result == point);
+    gunit_assert("default constructor", empty && strcmp(empty->name, "new") == 0 &&
+        !empty->zero_defaults && empty->parameter_count == 0 && empty->result == point);
     gunit_assert("ordinary factory", origin && origin->constructor == GMETA_CONSTRUCTOR_NONE);
 
-    const gmeta_TypeDesc* marker = gtest_meta_marker();
-    const gmeta_Method* named = gmeta_TypeDesc_method(marker, "new", GMETA_STATIC);
-    const gmeta_Method* zero = gmeta_TypeDesc_method(marker, "zero", GMETA_STATIC);
-    gunit_assert("explicit fallback spelling", named && named->constructor == GMETA_CONSTRUCTOR_FIELD &&
-        named->explicit_name && named->result == marker);
-    gunit_assert("explicit default factory", zero && zero->constructor == GMETA_CONSTRUCTOR_DEFAULT &&
-        zero->explicit_name && !gmeta_TypeDesc_method(marker, "default", GMETA_STATIC));
+    gunit_assert("no default static", !gmeta_TypeDesc_method(point, "default", GMETA_STATIC));
 )
 
 GUNIT_TEST(invoke_constructors,
     const gmeta_TypeDesc* type = gtest_meta_marker();
-    const gmeta_Method* make = gmeta_TypeDesc_method(type, "new", GMETA_STATIC);
-    const gmeta_Method* zero = gmeta_TypeDesc_method(type, "zero", GMETA_STATIC);
+    const gmeta_Method* make = gmeta_TypeDesc_constructor(type, GMETA_CONSTRUCTOR_GENERAL);
+    const gmeta_Method* zero = gmeta_TypeDesc_constructor(type, GMETA_CONSTRUCTOR_DEFAULT);
     gunit_assert("only visible parameters", make && zero && make->parameter_count == 2);
     gunit_assert("nested value first", strcmp(make->parameters[0].name, "position") == 0 &&
         make->parameters[0].type == type->fields[0].type);

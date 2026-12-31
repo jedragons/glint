@@ -6,6 +6,15 @@ struct Point meta::@Value("Point")
     float x, y;
 }
 
+faultdef NEGATIVE;
+fn void Point.origin(&self) meta::@DefaultConstructor { self.x = 1; }
+fn void? Point.init(&self, float x, float y) meta::@Constructor
+{
+    self.x = x;
+    if (y < 0) return NEGATIVE~;
+    self.y = y;
+}
+
 enum Mode : char { ONCE, REPEATING }
 
 struct Stats meta::@Component("game.Stats")
@@ -31,6 +40,8 @@ fn bool test_components(World* world, Lua* lua) @export("gtest_script_components
 {
     if (!world.@register_component(Stats) || !world.@register_component(Other) ||
         !world.@register_component(Owned, &release_owned)) return false;
+    script::push_statics(lua, meta::describe(Point));
+    lua.set_global("Point");
     script::push_statics(lua, meta::describe(Texture));
     lua.set_global("Texture");
     if (catch lua.exec(STATICS, "=statics")) return false;
@@ -41,6 +52,12 @@ fn bool test_components(World* world, Lua* lua) @export("gtest_script_components
 }
 
 const String STATICS = `
+    local new = Point.new
+    assert(Point.default == nil and Point.init == nil)
+    assert(new().x == 1 and new().y == 0)
+    assert(new(3, 4).x == 3 and new(3, 4).y == 4)
+    assert(not pcall(new, 1) and not pcall(new, 1, nil) and not pcall(new, 1, 2, 3))
+    assert(not pcall(new, 1, -1))
     local Stats = Component.find("game.Stats")
     local offset = Stats.offset
     local p = offset({x = 2, y = 3}, 4, 5)

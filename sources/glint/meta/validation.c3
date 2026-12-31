@@ -66,6 +66,8 @@ macro check_fields($Type, $include_methods) @local
 
 macro check_methods($Type) @local
 {
+    var $ctor_error = check_constructors($Type);
+    $if $ctor_error != "": return $ctor_error; $endif
     var $constructor = false;
     var $destructor = false;
     $foreach $i, $key : $Type::methods:
@@ -76,7 +78,7 @@ macro check_methods($Type) @local
         $if $method.has_tag("glint_zero_defaults"):
             return $path +++ "@ZeroDefaults requires a static function";
         $endif
-        $if $init || $destroy:
+        $if ($init || $destroy) && initializer_kind($Type, $method) == ConstructorKind.NONE:
             $if ($init && $constructor) || ($destroy && $destructor):
                 return $path +++ "duplicate singleton lifecycle hook";
             $endif
@@ -105,24 +107,72 @@ macro check_methods($Type) @local
     return check_statics($Type);
 }
 
+macro check_constructors($Type) @local
+{
+    var $general = $Type::has_tag("glint_field_constructor");
+    var $default_init = $Type::has_tag("glint_default_constructor");
+    $if $Type::has_tag("glint_constructor"):
+        return $Type::name +++ ": @Constructor requires an initializer";
+    $endif
+    $if ($general || $default_init) && !is_value($Type):
+        return $Type::name +++ ": constructors require @Value";
+    $endif
+    $if $general && $Type::kind == STRUCT:
+        var $visible = false;
+        $foreach $field : $Type::members:
+            $if is_visible($field): $visible = true; $endif
+        $endforeach
+        $if !$visible:
+            return $Type::name +++ ": @FieldConstructor requires at least one visible field";
+        $endif
+    $endif
+    $foreach $key : $Type::methods:
+        var $method = reflect_method($Type, $key);
+        var $path = $Type::name +++ "." +++ $key +++ ": ";
+        var $kind = initializer_kind($Type, $method);
+        $if $method.has_tag("glint_field_constructor"):
+            return $path +++ "@FieldConstructor belongs on the type";
+        $endif
+        $if $kind != ConstructorKind.NONE:
+            var $is_default = $kind == ConstructorKind.DEFAULT;
+            $if $is_default ? $default_init : $general: return $path +++ "duplicate constructor role"; $endif
+            $default_init = $default_init || $is_default;
+            $general = $general || !$is_default;
+            var $error_text = check_initializer($Type, $method, $is_default);
+            $if $error_text != "": return $path +++ $error_text; $endif
+        $endif
+    $endforeach
+    return "";
+}
+
+macro check_initializer($Type, $method, $is_default) @local
+{
+    $switch:
+        $case !is_value($Type):
+            return "constructors require @Value";
+        $case ($is_default && $method.has_tag("glint_constructor")) || $method.has_tag("glint_destructor") ||
+              $method.has_tag("glint_name") || method_kind($method) != MethodKind.HIDDEN ||
+              !is_visible($method) || is_readonly($method):
+            return "initializers cannot be renamed or have other roles";
+        $case !$defined($method.type) ||| $method.type.kind != FUNC:
+            return "expected a function";
+        $default:
+            var $Fn = $Typefrom($method.type);
+            var $Return = $Typefrom($Fn::returns);
+            $if !$Fn::params.len ||| $Fn::params[0].type != $Type*::typeid ||| ($Return != void && !fallible_void($Return)):
+                return "initializer requires &self and returns void or void?";
+            $else
+                $if $is_default != ($Fn::params.len == 1):
+                    return "use @DefaultConstructor for zero arguments and @Constructor for one or more";
+                $endif
+                return check_signature($Type, $Fn, MethodKind.METHOD);
+            $endif
+    $endswitch
+}
+
 macro check_statics($Type) @local
 {
     String[] $names = {};
-    $foreach $kind : constructors_of($Type):
-        $if !is_value($Type):
-            return $Type::name +++ ": generated constructors require @Value";
-        $endif
-        var $name = constructor_name($Type, $kind);
-        $if !valid_name($name):
-            return $Type::name +++ ": expected a non-empty constructor name without NUL bytes";
-        $else
-            $if has_name($names, $name):
-                return $Type::name +++ ": duplicate static name '" +++ $name +++ "'";
-            $endif
-            $names +++= { $name };
-        $endif
-    $endforeach
-
     var $entries = statics_of($Type);
     $foreach $entry : $entries:
         var $method = $entry[0];
@@ -132,6 +182,7 @@ macro check_statics($Type) @local
             $case is_singleton($Type):
                 return $path +++ "singletons require instance methods";
             $case method_kind($method) != MethodKind.HIDDEN || $method.has_tag("glint_constructor") ||
+                  $method.has_tag("glint_default_constructor") || $method.has_tag("glint_field_constructor") ||
                   $method.has_tag("glint_destructor") || !is_visible($method) || is_readonly($method):
                 return $path +++ "static functions cannot have instance roles, @Ignore or @ReadOnly";
             $case !valid_name($name):
@@ -139,6 +190,7 @@ macro check_statics($Type) @local
             $case !$defined($method.type) ||| $method.type.kind != FUNC:
                 return $path +++ "expected a function";
             $default:
+                $if $name == "new": return $path +++ "'new' is reserved for constructors"; $endif
                 $if is_component($Type) && ($name == "set" || $name == "get" || $name == "has" || $name == "remove"):
                     return $path +++ "reserved component operation '" +++ $name +++ "'";
                 $endif
