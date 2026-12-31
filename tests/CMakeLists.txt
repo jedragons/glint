@@ -1,5 +1,7 @@
 include(${PROJECT_SOURCE_DIR}/cmake/GlintTests.cmake)
 
+glint_register_suite(lua_raw)
+add_test(NAME glint_lua_raw COMMAND glint_suites_test lua_raw)
 glint_add_test(luau modules/script/luau_test.c)
 glint_add_test(quickjs modules/script/quickjs_test.c)
 add_test(NAME glint_luau_exports
