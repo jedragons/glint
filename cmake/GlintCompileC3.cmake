@@ -1,4 +1,4 @@
-# compile-only names its output after the C3 module. Isolate each target
+# An object-files project names its output after the C3 module. Isolate each target
 # and configuration, then move the single object to CMake's declared output.
 cmake_minimum_required(VERSION 3.25)
 get_filename_component(directory "${object}" DIRECTORY)
@@ -14,8 +14,8 @@ else()
 endif()
 # --obj-out alone still makes c3c create a system temp directory. Parallel
 # Windows builds can race there, so use the target's private working directory.
-execute_process(COMMAND "${compiler}" compile-only --target "${triple}" ${optimization}
-    --build-dir . --obj-out . --single-module=yes --no-entry --reloc=pic ${inputs}
+execute_process(COMMAND "${compiler}" build "${target}" --path "${project}" --target "${triple}" ${optimization}
+    --build-dir "${scratch}" --obj-out "${scratch}"
     WORKING_DIRECTORY "${scratch}" COMMAND_ERROR_IS_FATAL ANY)
 file(GLOB objects "${scratch}/*.o" "${scratch}/*.obj")
 list(LENGTH objects count)
