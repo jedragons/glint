@@ -1,6 +1,26 @@
 module glint::meta;
+import glint::ecs;
 
-<* Borrowed storage for one native value. The caller owns its lifetime. *>
+<* Injected before public parameters. Both pointers are borrowed. *>
+struct CallContext
+{
+    World* world;
+    void* user;
+}
+
+<* A missing or nil trailing argument is distinct from an explicit zero. *>
+struct OptionalArg <Type> @tag("glint_optional", true)
+{
+    Type value;
+    bool present;
+}
+
+<*
+ Borrowed storage for one native value. Strings and handle arguments are
+ borrowed for the call. Copy strings before storing them. Returned strings
+ must remain readable until the backend copies them. A successful handle
+ result transfers one owned reference to the caller.
+*>
 struct CallSlot
 {
     TypeDesc* type;
@@ -80,6 +100,21 @@ macro InvokeFn wrap_method($Type, $method, $func, $kind)
                         params.$param = ($Type*)receiver.data;
                     $case $i < $first:
                         params.$param = *($Type*)receiver.data;
+                    $case meta::is_optional($Typefrom($param.type)):
+                        var $Arg = $Typefrom($param.type.members[0].type);
+                        CallSlot slot = args[$i - $first];
+                        if (slot.type != meta::describe($Arg))
+                        {
+                            return INVALID_ARGUMENT;
+                        }
+                        if (slot.data)
+                        {
+                            if (!matches_slot(slot, meta::describe($Arg)))
+                            {
+                                return INVALID_ARGUMENT;
+                            }
+                            params.$param = { *($Arg*)slot.data, true };
+                        }
                     $default:
                         var $Arg = $Typefrom($param.type);
                         if (!matches_slot(args[$i - $first], meta::describe($Arg)))

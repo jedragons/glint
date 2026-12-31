@@ -15,6 +15,7 @@ fn int run(int argc, char** argv) @export("gtest_declarations_run")
 fn void? run_tests() @local
 {
     standalone_binding()!;
+    reflection_fixture()!;
     method_references()!;
     duplicate_declarations()!;
     bind_errors()!;

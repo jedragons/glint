@@ -1,5 +1,6 @@
 module glint::modules::script;
 import glint::ecs, glint::modules::assets, glint::modules::vfs, glint::runtime, luau;
+import glint::modules::catalog;
 
 struct LuaService
 {
@@ -37,7 +38,13 @@ fn LuaService* lua_service(World* world)
 
 fn bool import_assets(runtime::Modules* modules, World* world, void* user) @local
 {
-    return runtime::import_module(world.mem(), modules, assets::descriptor());
+    if (!runtime::import_module(world.mem(), modules, assets::descriptor()))
+    {
+        return false;
+    }
+    // Borrowed only during this manager's start hook, after all imports and loads.
+    Component id = world.register_context("gscript_ModuleSource", runtime::Modules*::size, null);
+    return id && world.set_context(id, &modules) != null;
 }
 
 <* Reuse a host-provided service. Otherwise publish the runtime only after all initialization succeeds. *>
@@ -83,12 +90,19 @@ fn bool load_service(World* world, void* user, char* error, usz size) @local
 
 fn bool start_service(World* world, void* user, char* error, usz size) @local
 {
+    Service* service = world.get_context(world.find_context("gscript_Service"));
+    runtime::Modules** source = world.get_context(world.find_context("gscript_ModuleSource"));
+    Builtins selection = catalog::builtins();
+    if (source && service && !install_modules(service.rt, selection[..], *source))
+    {
+        take_error(service.rt, error, size);
+        return false;
+    }
     runtime::Config* config = world.get_context(world.find_context("glint_Config"));
     if (!config || !config.initial_script)
     {
         return true;
     }
-    Service* service = world.get_context(world.find_context("gscript_Service"));
     if (!service || !service.behaviors)
     {
         return false;

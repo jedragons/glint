@@ -13,7 +13,8 @@ struct Ref <ComponentType>
 macro Component World.@register_component(&self, $Type, DestroyFn destroy = null)
 {
     TypeDesc* type = meta::component_descriptor($Type);
-    return register_type{Pool}(&self.pools, self.frozen, type.name, type.size, destroy, (sz)type.alignment, type);
+    return register_type{Pool}(&self.pools, self.frozen, type.name, type.size, destroy ? destroy : type.destroy,
+        (sz)type.alignment, type);
 }
 
 <*

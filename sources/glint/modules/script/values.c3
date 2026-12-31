@@ -11,6 +11,14 @@ fn void push_value(Lua* lua, TypeDesc* type, void* data) @private
 {
     switch (type.kind)
     {
+        case STRING:
+            lua.pack(*(String*)data);
+        case ZSTRING:
+            if (!*(ZString*)data)
+            {
+                lua.raise("native method returned a null string");
+            }
+            lua.pack(*(ZString*)data);
         case BOOL: lua.pack(*(bool*)data);
         case SIGNED_INT:
         case UNSIGNED_INT:
@@ -44,6 +52,11 @@ fn void read_value(Lua* lua, int index, TypeDesc* type, void* data) @private
 {
     switch (type.kind)
     {
+        case STRING:
+            raw::luaL_checktype(lua, index, raw::LUA_TSTRING);
+            *(String*)data = lua.check_string(index);
+        case ZSTRING:
+            *(ZString*)data = check_name(lua, index);
         case BOOL:
             raw::luaL_checktype(lua, index, raw::LUA_TBOOLEAN);
             *(bool*)data = lua.boolean(index);

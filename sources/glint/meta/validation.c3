@@ -48,6 +48,12 @@ macro check_fields($Type, $include_methods) @local
 {
     $foreach $i, $field : $Type::members:
         var $path = $Type::name +++ "." +++ $field.name;
+        $if $field.has_tag("glint_view"):
+            $if !is_component($Type) ||| !is_visible($field) ||| is_readonly($field) |||
+                !is_value($Typefrom($field.type)):
+                return $path +++ ": @View requires a writable @Value field on a component";
+            $endif
+        $endif
         $switch:
             $case $field.has_tag("glint_nil_on"):
                 return $path +++ ": @NilOn requires a fallible value result";
@@ -83,11 +89,34 @@ macro check_methods($Type) @local
     $endif
     var $constructor = false;
     var $destructor = false;
+    var $alive = false;
+    var $retain = false;
     $foreach $i, $key : $Type::methods:
         var $method = reflect_method($Type, $key);
         var $path = $Type::name +++ "." +++ $key +++ ": ";
         var $init = $method.has_tag("glint_constructor");
         var $destroy = $method.has_tag("glint_destructor");
+        var $check = $method.has_tag("glint_alive");
+        var $copy = $method.has_tag("glint_retain");
+        $if $check || $copy || ($destroy && !is_singleton($Type)):
+            $if (!is_resource($Type) && !is_component($Type)) || ($copy && !is_component($Type)) ||
+                (int)$check + (int)$copy + (int)$destroy != 1 || $init || $method.has_tag("glint_default_constructor") ||
+                $method.has_tag("glint_name") || method_kind($method) != MethodKind.HIDDEN:
+                return $path +++ "invalid handle lifecycle role";
+            $endif
+            $if ($alive && $check) || ($retain && $copy) || ($destructor && $destroy):
+                return $path +++ "duplicate handle lifecycle hook";
+            $endif
+            var $Fn = $Typefrom($method.type);
+            $if $Fn::params.len != 1 ||| $Fn::params[0].type != $Type*::typeid |||
+                ($check ? $Fn::returns != bool::typeid : $Fn::returns != void::typeid):
+                return $path +++ "expected &self and a bool for @Alive or void for @Retain and @Destructor";
+            $endif
+            $alive = $alive || $check;
+            $retain = $retain || $copy;
+            $destructor = $destructor || $destroy;
+            $destroy = false;
+        $endif
         $if $method.has_tag("glint_zero_defaults"):
             return $path +++ "@ZeroDefaults requires a static function";
         $endif
@@ -117,6 +146,9 @@ macro check_methods($Type) @local
             $endif
         $endif
     $endforeach
+    $if is_component($Type) && $retain != $destructor:
+        return $Type::name +++ ": owning components require both @Retain and @Destructor";
+    $endif
     $if is_singleton($Type) && !is_stateless($Type) && !$constructor:
         return $Type::name +++ " requires a @Constructor";
     $endif
@@ -206,7 +238,8 @@ macro check_statics($Type) @local
                 return $path +++ "singletons require instance methods";
             $case method_kind($method) != MethodKind.HIDDEN || $method.has_tag("glint_constructor") ||
                   $method.has_tag("glint_default_constructor") || $method.has_tag("glint_field_constructor") ||
-                  $method.has_tag("glint_destructor") || !is_visible($method) || is_readonly($method):
+                  $method.has_tag("glint_destructor") || $method.has_tag("glint_retain") ||
+                  $method.has_tag("glint_alive") || !is_visible($method) || is_readonly($method):
                 return $path +++ "static functions cannot have instance roles, @Ignore or @ReadOnly";
             $case !valid_name($name):
                 return $path +++ "expected a non-empty public name without NUL bytes";
@@ -229,6 +262,16 @@ macro check_statics($Type) @local
         $if $problem != "":
             return $path +++ $problem;
         $endif
+    $endforeach
+    $foreach $entry : constant_entries($Type):
+        var $name = $entry[0];
+        $switch:
+            $case !is_value($Type) ||| $Typeof($entry[1]) != $Type*:
+                return $Type::name +++ ": constants require an address of the enclosing @Value";
+            $case !valid_name($name) ||| $name == "new" ||| has_name($names, $name):
+                return $Type::name +++ ": invalid or duplicate constant name";
+        $endswitch
+        $names +++= { $name };
     $endforeach
     return "";
 }
@@ -329,12 +372,37 @@ macro check_signature($Type, $method, $kind) @local
                 return "@Set expects &self, one value and a void return";
         $endswitch
     $endif
+    var $optional = false;
     $foreach $i, $param : $Fn::params:
         $if $i >= first_argument($kind):
-            var $problem = check_data_type($Typefrom($param.type), false, "parameter '" +++ $param.name +++ "'");
-            $if $problem != "":
-                return $problem;
-            $endif
+            var $Arg = $Typefrom($param.type);
+            $switch:
+                $case $Arg == CallContext:
+                    $if $i != first_argument($kind) ||| ($kind != MethodKind.STATIC && $kind != MethodKind.METHOD) |||
+                        initializer_kind($Type, $method) != ConstructorKind.NONE:
+                        return "CallContext must precede public arguments on a method or static";
+                    $endif
+                $case is_optional($Arg):
+                    $if $kind != MethodKind.METHOD && $kind != MethodKind.STATIC ||
+                        initializer_kind($Type, $method) != ConstructorKind.NONE || $method.has_tag("glint_zero_defaults"):
+                        return "optional arguments require an ordinary method or static";
+                    $endif
+                    $optional = true;
+                    var $problem = check_data_type($Typefrom($Arg::members[0].type), false, "optional argument");
+                    $if $problem != "":
+                        return $problem;
+                    $endif
+                $case $optional:
+                    return "required parameter after optional argument";
+                $case $method.has_tag("glint_zero_defaults") &&&
+                    ($Arg == ZString || is_component($Arg) || is_resource($Arg)):
+                    return "@ZeroDefaults cannot supply a null string or handle";
+                $default:
+                    var $problem = check_data_type($Arg, false, "parameter '" +++ $param.name +++ "'");
+                    $if $problem != "":
+                        return $problem;
+                    $endif
+            $endswitch
         $endif
     $endforeach
     $switch:
@@ -388,6 +456,11 @@ macro check_data_type($Field, $include_methods, $role) @local
 {
     $switch:
         $case is_scalar($Field): return "";
+        $case $role != "field" && ($Field == String || $Field == ZString):
+            return "";
+        $case $role != "field" &&& $Field::kind == STRUCT &&& (is_resource($Field) || is_component($Field)):
+            // Handle arguments are borrowed. A returned handle transfers one owned reference.
+            return "";
         $case $Field::kind == STRUCT &&& is_value($Field):
             return check_declaration($Field, $include_methods);
         $default:
@@ -420,7 +493,9 @@ macro valid_path($name) @local
 macro has_name($names, $name) @local
 {
     $foreach $other : $names:
-        $if $other == $name: return true; $endif
+        $if $other == $name:
+            return true;
+        $endif
     $endforeach
     return false;
 }

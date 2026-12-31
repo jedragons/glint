@@ -1,6 +1,8 @@
 Follow [STYLEGUIDE.md](STYLEGUIDE.md) when writing C and C3 code.
-When changing a Luau binding, update `definitions/glint.d.luau` by hand for editor
-completion and type checking. Run `bk luau:check` to check the examples.
+Keep handwritten Luau declarations at the top of `definitions/glint.d.luau`.
+When migrating a type, remove its handwritten declaration and register the
+module's `bind` hook in `sources/glint/modules/catalog.c3`. Run `bk definitions`
+to refresh the generated section for editors and `bk luau:check` to check examples.
 
 ## Working with C3
 

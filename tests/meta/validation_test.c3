@@ -49,6 +49,18 @@ fn void check_statics()
     $assert meta::validation_error(DefaultInstance) == "DefaultInstance.reset: @ZeroDefaults requires a static function";
 }
 
+fn void check_migration_roles()
+{
+    $assert meta::validation_error(DuplicateConstant) == "DuplicateConstant: invalid or duplicate constant name";
+    $assert meta::validation_error(ScalarView) == "ScalarView.x: @View requires a writable @Value field on a component";
+    $assert meta::validation_error(MissingRetain) == "MissingRetain: owning components require both @Retain and @Destructor";
+    $assert meta::validation_error(BadLiveness) != "";
+    $assert meta::validation_error(LateContext) ==
+        "LateContext.tick: CallContext must precede public arguments on a method or static";
+    $assert meta::validation_error(EarlyOptional) == "EarlyOptional.tick: required parameter after optional argument";
+    $assert meta::validation_error(NullHandle) == "NullHandle.make_null: @ZeroDefaults cannot supply a null string or handle";
+}
+
 fn void check_singletons()
 {
     meta::validate(Service);
@@ -240,6 +252,24 @@ fn int lookup() meta::@Name("get") => 0;
 struct StaticPointer meta::@Value("StaticPointer") { int x; }
 macro StaticPointer.statics(StaticPointer* $unused = null) => meta::@statics(bad);
 fn void bad(void* ptr) {}
+struct DuplicateConstant meta::@Value("DuplicateConstant") { int x; }
+const DuplicateConstant ITEM = { 1 };
+macro DuplicateConstant.constants(DuplicateConstant* $unused = null) => { { "a", &ITEM }, { "a", &ITEM } };
+
+struct ScalarView meta::@Component("ScalarView") { int x meta::@View; }
+struct MissingRetain meta::@Component("MissingRetain") { int x; }
+fn void MissingRetain.release(&self) meta::@Destructor {}
+struct BadLiveness meta::@Resource("BadLiveness") { int x; }
+fn int BadLiveness.alive(&self) meta::@Alive => self.x;
+
+struct LateContext meta::@Component("LateContext") { int x; }
+fn int LateContext.tick(self, int dt, CallContext ctx) meta::@Method => dt;
+struct EarlyOptional meta::@Component("EarlyOptional") { int x; }
+fn int EarlyOptional.tick(self, OptionalArg{int} dt, int offset) meta::@Method => offset;
+struct NullHandle meta::@Value("NullHandle") { int x; }
+macro NullHandle.statics(NullHandle* $unused = null) => meta::@statics(make_null);
+fn int make_null(Texture image) meta::@ZeroDefaults => 0;
+
 struct StaticSelf meta::@Resource("StaticSelf") { int x; }
 macro StaticSelf.statics(StaticSelf* $unused = null) => meta::@statics(unsafe_self);
 fn StaticSelf* unsafe_self() => null;

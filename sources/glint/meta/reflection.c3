@@ -106,6 +106,18 @@ macro statics_of($Type)
 
 macro first_argument($kind) => $kind == MethodKind.STATIC ? 0 : 1;
 
+macro is_optional($Type) => $Type::kind == STRUCT &&& $Type::has_tag("glint_optional");
+
+<* Example: macro Tint.constants(Tint* $unused = null) => { { "black", &BLACK } }; *>
+macro constant_entries($Type)
+{
+    $if $defined($Type.constants()):
+        return $Type.constants();
+    $else
+        return {};
+    $endif
+}
+
 macro method_name($method)
 {
     $switch method_kind($method):

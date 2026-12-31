@@ -119,6 +119,8 @@ fn int call_value_method(Lua* lua) @local
 
 fn CallStatus ValueReceiver.invoke(self, Method* method, CallSlot* args, usz count, CallSlot* result)
 {
+    int top = self.lua.top();
+    defer self.lua.set_top(top);
     ulong[2] storage;
     void* data = scratch(self.lua, self.type, &storage[0], $Typeof(storage)::size);
     read_operand(self.lua, 1, self.type, data);
