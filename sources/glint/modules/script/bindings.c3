@@ -6,7 +6,7 @@ struct EntityHandle @local luau::@Type("glint.Entity")
     Entity entity;
 }
 
-char runtime_key @local;
+char runtime_key @private;
 
 struct DestroyFrame @private
 {
@@ -54,12 +54,6 @@ fn Entity check_live_entity(Lua* lua, World* world, int index = 1)
     return entity;
 }
 
-struct WorldBinding @private
-{
-    Runtime* rt;
-    World* world;
-}
-
 <* Bind spawn and name lookup to one borrowed world. Leave any initialization error on the stack. *>
 fn bool bind_world(Runtime* rt, World* world) @export("gscript_bindings_bind_world")
 {
@@ -67,9 +61,12 @@ fn bool bind_world(Runtime* rt, World* world) @export("gscript_bindings_bind_wor
     {
         return false;
     }
-    WorldBinding binding = { rt, world };
-    if (catch rt.lua.exec_raw(&bind_protected, &binding)) return false;
-    rt.world = world;
+    if (rt.host.world && rt.host.world != world)
+    {
+        return fail(rt.lua, "script runtime is already bound to another world");
+    }
+    if (catch rt.lua.exec_raw(&bind_protected, world)) return false;
+    rt.host.world = world;
     return true;
 }
 
@@ -110,10 +107,7 @@ fn int forget_protected(Lua* lua) @local
 
 fn int bind_protected(Lua* lua) @local
 {
-    WorldBinding* binding = lua.context();
-    lua.push_light_userdata(binding.rt);
-    lua.set_registry_value_by_ptr(&runtime_key);
-    lua.push_light_userdata(binding.world);
+    lua.push_light_userdata(lua.context());
     int world_ctx = lua.top();
     bind_components(lua, world_ctx);
     lua.set_global_table("Entity", {

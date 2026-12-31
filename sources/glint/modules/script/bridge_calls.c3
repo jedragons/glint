@@ -2,11 +2,25 @@ module glint::modules::script::bridge;
 import glint::core, glint::ecs, glint::meta;
 import std::core::mem, std::core::mem::alloc;
 
+// Adapters that immediately copy a small value into the VM can supply
+// aligned result storage. Resources and components always need real handles.
+struct ValueBuffer
+{
+    ulong[4] data;
+}
+
+fn bool ValueBuffer.accepts(&self, TypeDesc* type)
+{
+    return type && type.kind == VALUE && type.size <= ValueBuffer::size && type.alignment <= ValueBuffer::alignment;
+}
+
 <*
  No VM callbacks during conversion. Release scratch storage before the adapter raises an exception.
+ A supplied buffer receives the value directly unless the call returns NIL.
  @require method != null
+ @require !buffer || buffer.accepts(method.result)
 *>
-fn bool Handle.invoke(&self, Method* method, Value[] inputs, Value* out)
+fn bool Handle.invoke(&self, Method* method, Value[] inputs, Value* out, ValueBuffer* buffer = null)
 {
     Host* host = self.host;
     sz count = method.parameters.len;
@@ -18,14 +32,22 @@ fn bool Handle.invoke(&self, Method* method, Value[] inputs, Value* out)
     }
     if (inputs.len > count - hidden || (!method.zero_defaults && inputs.len < required - hidden))
     {
-        return host.fail("wrong number of arguments for %s.%s", self.type.name, method.name);
+        if (method.zero_defaults)
+        {
+            return host.fail("%s.%s expects at most %d arguments", self.type.name, method.name, count - hidden);
+        }
+        if (required != count)
+        {
+            return host.fail("%s.%s expects %d to %d arguments", self.type.name, method.name, required - hidden, count - hidden);
+        }
+        return host.fail("%s.%s expects %d arguments", self.type.name, method.name, count - hidden);
     }
 
     // Keep common calls on the stack. Larger values and argument lists use
     // the world's allocator and are released on every return path.
-    Allocator* allocator = host.world.mem();
+    Allocator* allocator = host.mem();
     CallSlot[4] slots;
-    ulong[4] bytes;
+    ulong[2][4] bytes;
     CallSlot* args = count <= slots.len ? &slots[0] : core::calloc(allocator, (usz)count, CallSlot::size);
     if (!args)
     {
@@ -55,7 +77,9 @@ fn bool Handle.invoke(&self, Method* method, Value[] inputs, Value* out)
         {
             continue;
         }
-        void* data = scratch(allocator, type, i < bytes.len ? &bytes[i] : null);
+        ulong[2]* local = null;
+        if (i < bytes.len) local = &bytes[i];
+        void* data = scratch(allocator, type, local);
         if (!data)
         {
             return host.fail("cannot allocate argument");
@@ -72,11 +96,11 @@ fn bool Handle.invoke(&self, Method* method, Value[] inputs, Value* out)
     }
 
     CallSlot result;
-    ulong local;
+    ulong[2] local;
     if (method.result && !method.returns_self)
     {
         TypeDesc* type = method.result;
-        result = { type, scratch(allocator, type, &local), type.size, null };
+        result = { type, buffer ? (void*)buffer : scratch(allocator, type, &local), type.size, null };
         if (!result.data)
         {
             return host.fail("cannot allocate result");
@@ -84,7 +108,7 @@ fn bool Handle.invoke(&self, Method* method, Value[] inputs, Value* out)
     }
     defer
     {
-        if (result.data && result.data != &local)
+        if (!buffer && result.data && result.data != &local)
         {
             alloc::free_aligned(*allocator, result.data);
         }
@@ -107,7 +131,7 @@ fn bool Handle.invoke(&self, Method* method, Value[] inputs, Value* out)
     }
     if (status != OK)
     {
-        return host.fail("%s.%s failed: %s", self.type.name, method.name,
+        return host.fail("native method %s.%s failed: %s", self.type.name, method.name,
             result.fault_name ? result.fault_name : (ZString)"invalid native call");
     }
     if (method.returns_self)
@@ -115,12 +139,12 @@ fn bool Handle.invoke(&self, Method* method, Value[] inputs, Value* out)
         self.references++;
         return out.object(self);
     }
-    return !result.data || host.encode(result.type, result.data, out);
+    return buffer || !result.data || host.encode(result.type, result.data, out);
 }
 
-fn void* scratch(Allocator* allocator, TypeDesc* type, ulong* local) @local
+fn void* scratch(Allocator* allocator, TypeDesc* type, ulong[2]* local) @local
 {
-    if (local && type.size <= ulong::size && type.alignment <= ulong::alignment)
+    if (local && type.size <= ulong[2]::size && type.alignment <= ulong::alignment)
     {
         return local;
     }

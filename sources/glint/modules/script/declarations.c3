@@ -1,9 +1,9 @@
 module glint::modules::script;
-import glint::runtime, glint::ecs, glint::meta, luau;
+import glint::runtime, glint::ecs, glint::meta, glint::modules::script::bridge, luau;
 
 <*
- Install a complete selection before running game code. The registry can be
- discarded immediately. Native descriptors and borrowed module users must
+ Install a complete selection before running game code. The runtime keeps
+ the current registry. Native descriptors and borrowed module users must
  outlive the VM. As for bind_world, a failure leaves an error on the stack.
 *>
 fn bool install_modules(Runtime* rt, ModuleBinding[] modules, runtime::Modules* imported = null)
@@ -12,33 +12,23 @@ fn bool install_modules(Runtime* rt, ModuleBinding[] modules, runtime::Modules* 
     {
         return false;
     }
-    Registry registry = { .allocator = *rt.allocator };
-    defer registry.free();
-    if (!registry.collect(modules, imported))
+    if (!rt.host.prepare(modules, imported))
     {
-        rt.lua.pack(registry.error);
-        return false;
+        return fail(rt.lua, bridge::error(&rt.host));
     }
 
-    return !registry.count || @ok(rt.lua.exec_raw(&install_declarations, &registry));
+    return !rt.host.registry.count || @ok(rt.lua.exec_raw(&install_declarations, rt));
 }
 
 fn int install_declarations(Lua* lua) @local
 {
-    Registry* registry = lua.context();
-    Runtime* rt = runtime(lua);
-    World* world = rt ? rt.world : null;
-    if (!registry.prepare(world))
-    {
-        lua.pack(registry.error);
-        lua.rethrow();
-    }
+    Runtime* rt = lua.context();
+    Registry* registry = &rt.host.registry;
+    World* world = rt.host.world;
 
     // Prepare every value metatable before publishing any constructors.
     foreach (&entry : registry.entries())
     {
-        lua.push_light_userdata(entry.user);
-        lua.set_registry_value_by_ptr(&entry.type.methods);
         if (entry.type.kind == VALUE)
         {
             lua.registry_value_by_ptr(entry.type);

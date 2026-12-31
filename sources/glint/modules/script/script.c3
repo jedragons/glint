@@ -1,5 +1,5 @@
 module glint::modules::script;
-import glint::core, glint::ecs, luau, libc;
+import glint::core, glint::ecs, glint::modules::script::bridge, luau, libc;
 
 alias AttachFn = fn bool(Entity entity, ZString path, void* user);
 alias DestroyCallback = fn bool(Entity entity, void* user);
@@ -9,7 +9,7 @@ struct Runtime
 {
     Allocator* allocator;
     Lua* lua;
-    World* world;
+    bridge::Host host;
     Behaviors* behaviors;
     AttachFn attach_callback;
     void* attach_user;
@@ -28,6 +28,7 @@ fn Runtime* new_runtime(Allocator* allocator) @export("gscript_lua_new")
     Runtime* rt = core::calloc(allocator, 1, Runtime::size);
     if (!rt) return null;
     rt.allocator = allocator;
+    rt.host.allocator = allocator;
     rt.lua = luau::new(&vm_allocate, allocator) ?? null;
     if (!rt.lua || !@ok(rt.lua.exec_raw(&open_libraries, rt)))
     {
@@ -42,6 +43,7 @@ fn void destroy_runtime(Allocator* allocator, Runtime* rt) @export("gscript_lua_
 {
     if (!rt) return;
     if (rt.lua) rt.lua.close();
+    if (rt.host.registry.allocator) rt.host.registry.free();
     core::free(allocator, rt);
 }
 
@@ -119,6 +121,8 @@ fn void* vm_allocate(void* context, void* ptr, usz old_size, usz size) @local
 fn int open_libraries(Lua* lua) @local
 {
     Runtime* rt = lua.context();
+    lua.push_light_userdata(rt);
+    lua.set_registry_value_by_ptr(&runtime_key);
     register_entity(rt.allocator, lua);
     lua.load_std_libs({ BASE, STRING, MATH, TABLE, DEBUG });
     register_logging(lua);

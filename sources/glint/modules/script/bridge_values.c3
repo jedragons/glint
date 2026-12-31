@@ -4,8 +4,8 @@ import std::core::ascii, std::core::mem, std::math;
 
 const long MAX_EXACT @local = 9007199254740991;
 
-<* Native component and resource results transfer ownership even if encoding fails. *>
-fn bool Host.encode(&self, TypeDesc* type, void* data, Value* out)
+<* Native results transfer ownership even on failure. For a borrowed component, retain only the copy. *>
+fn bool Host.encode(&self, TypeDesc* type, void* data, Value* out, bool borrowed = false)
 {
     switch (type.kind)
     {
@@ -41,13 +41,14 @@ fn bool Host.encode(&self, TypeDesc* type, void* data, Value* out)
             Handle* copy = self.create(OWNED, type);
             if (!copy)
             {
-                if (type.destroy)
+                if (!borrowed && type.destroy)
                 {
                     type.destroy(data);
                 }
                 return false;
             }
             mem::copy(copy.storage(), data, (sz)type.size);
+            if (borrowed && type.retain) type.retain(copy.storage());
             if (!copy.resolve())
             {
                 release(copy);
@@ -136,7 +137,7 @@ fn bool Host.decode(&self, Value* value, TypeDesc* type, void* data)
 
 fn bool Host.string_result(&self, String text, Value* out, bool lower = false)
 {
-    char* copy = core::alloc(self.world.mem(), (usz)text.len + 1);
+    char* copy = core::alloc(self.mem(), (usz)text.len + 1);
     if (!copy)
     {
         return self.fail("cannot allocate string result");

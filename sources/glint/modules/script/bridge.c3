@@ -11,6 +11,7 @@ struct Host
     char[512] diagnostic;
     Attach attach;
     void* user;
+    Allocator* allocator;
 }
 
 alias Attach = fn bool(Entity entity, ZString path, void* user);
@@ -32,7 +33,7 @@ struct Value
 
 enum Role
 {
-    ENTITIES, ENTITY, NAMESPACE, SINGLETON, ATTACHED, OWNED, VIEW,
+    ENTITIES, ENTITY, NAMESPACE, SINGLETON, ATTACHED, OWNED, VIEW, BORROWED,
 }
 
 struct Handle
@@ -46,12 +47,13 @@ struct Handle
     ComponentRef ref;
     Handle* root;
     usz offset;
+    void* borrowed;
 }
 
 <* Collect and prepare the entire selection before publishing any globals. *>
 fn bool Host.prepare(&self, ModuleBinding[] modules, Modules* imported = null)
 {
-    Registry next = { .allocator = *self.world.mem() };
+    Registry next = { .allocator = *self.mem() };
     if (!next.collect(modules, imported) || !next.prepare(self.world))
     {
         self.fail("%s", next.error);
@@ -114,42 +116,13 @@ fn bool get(Handle* self, ZString key, Value* out) @export("gbridge_get")
                     return host.encode(type, item.data, out);
                 }
             }
-            if (type.method(key, STATIC) || component_operation(type, key))
+            if (type.method(key, STATIC) || component_operation(type, key) != NONE)
             {
                 out.kind = STATIC;
                 return true;
             }
         default:
-            char* data = self.resolve();
-            if (!data)
-            {
-                return false;
-            }
-            if (Field* field = type.field(key))
-            {
-                if (field.view || (self.role == VIEW && field.type.kind == VALUE && !field.readonly))
-                {
-                    Handle* view = host.create(VIEW, field.type);
-                    if (!view)
-                    {
-                        return false;
-                    }
-                    view.root = self.root ? self.root : self;
-                    view.root.references++;
-                    view.offset = self.offset + field.offset;
-                    return out.object(view);
-                }
-                return host.encode(field.type, data + field.offset, out);
-            }
-            if (Method* getter = type.method(key, GETTER))
-            {
-                return self.invoke(getter, {}, out);
-            }
-            if (type.method(key, METHOD))
-            {
-                out.kind = self.role == SINGLETON ? Tag.STATIC : Tag.METHOD;
-                return true;
-            }
+            return self.read_member(type.member(key), out);
     }
     return host.fail("unknown member %s.%s", type.name, key);
 }
@@ -203,17 +176,70 @@ fn bool call(Host* host, Handle* self, ZString key, Value* args, usz count, Valu
     {
         return self.call_entity(key, inputs, out);
     }
-    if (self.role == NAMESPACE && component_operation(self.type, key))
+    if (self.role == NAMESPACE && self.type.kind == COMPONENT)
     {
-        return self.component(key, inputs, out);
+        Operation op = component_operation(self.type, key);
+        if (op != NONE) return self.component(op, inputs, out);
     }
-    MethodKind kind = self.role == NAMESPACE ? MethodKind.STATIC : MethodKind.METHOD;
-    Method* method = self.type.method(key, kind);
+    Method* method = self.select_method(key, count);
     if (!method)
     {
         return host.fail("unknown method %s.%s", self.type.name, key);
     }
-    if (method.constructor != NONE)
+    return self.invoke(method, inputs, out);
+}
+
+// Resolve the descriptor before reserving VM storage. Never carry the
+// address of an ECS row across a VM allocation.
+struct Member
+{
+    ZString key;
+    TypeDesc* result;
+    Field* field;
+    Method* getter;
+}
+
+fn Member TypeDesc.member(&self, ZString key)
+{
+    if (Field* field = self.field(key)) return { key, field.type, field, null };
+    if (Method* getter = self.method(key, GETTER)) return { key, getter.result, null, getter };
+    return { .key = key };
+}
+
+fn bool Handle.read_member(&self, Member member, Value* out)
+{
+    if (member.getter) return self.invoke(member.getter, {}, out);
+    char* data = self.resolve();
+    if (!data) return false;
+    Field* field = member.field;
+    if (field)
+    {
+        if (field.view || (self.role == VIEW && field.type.kind == VALUE && !field.readonly))
+        {
+            Handle* view = self.host.create(VIEW, field.type);
+            if (!view) return false;
+            view.root = self.root ? self.root : self;
+            view.root.references++;
+            view.offset = self.offset + field.offset;
+            return out.object(view);
+        }
+        return self.host.encode(field.type, data + field.offset, out);
+    }
+    if (!self.type.method(member.key, METHOD))
+    {
+        return self.host.fail("unknown member %s.%s", self.type.name, member.key);
+    }
+    out.kind = self.role == SINGLETON ? Tag.STATIC : Tag.METHOD;
+    return true;
+}
+
+// Adapters that accept structured literals need the selected parameter types
+// before converting their arguments. Keep overload selection in one place.
+fn Method* Handle.select_method(&self, ZString key, usz count)
+{
+    MethodKind kind = self.role == NAMESPACE ? MethodKind.STATIC : MethodKind.METHOD;
+    Method* method = self.type.method(key, kind);
+    if (method && method.constructor != NONE)
     {
         ConstructorKind role = count ? ConstructorKind.GENERAL : ConstructorKind.DEFAULT;
         if (Method* selected = self.type.constructor(role))
@@ -221,7 +247,7 @@ fn bool call(Host* host, Handle* self, ZString key, Value* args, usz count, Valu
             method = selected;
         }
     }
-    return self.invoke(method, inputs, out);
+    return method;
 }
 
 fn ZString operator_name(Handle* self, uint op) @export("gbridge_operator")
@@ -246,7 +272,7 @@ fn void dispose(Host* host, Value* value) @export("gbridge_dispose")
 {
     if (value.kind == STRING)
     {
-        core::free(host.world.mem(), value.text);
+        core::free(host.mem(), value.text);
     }
     release(value.handle);
     *value = {};
@@ -263,19 +289,36 @@ fn void release(Handle* handle) @export("gbridge_release")
         handle.type.destroy(handle.storage());
     }
     release(handle.root);
-    core::free(handle.host.world.mem(), handle);
+    core::free(handle.host.mem(), handle);
+}
+
+// Luau can allocate results before binding a world. Keep its VM allocator
+// stable across that transition, including for results awaiting finalization.
+fn Allocator* Host.mem(&self)
+{
+    if (self.allocator) return self.allocator;
+    return self.world ? self.world.mem() : core::malloc_allocator();
 }
 
 fn Handle* Host.create(&self, Role role, TypeDesc* type = null)
 {
     usz extra = role == OWNED ? type.size + type.alignment - 1 : 0;
-    Handle* handle = core::calloc(self.world.mem(), 1, Handle::size + extra);
+    Handle* handle = core::calloc(self.mem(), 1, Handle::size + extra);
     if (!handle)
     {
         self.fail("cannot allocate script handle");
         return null;
     }
-    *handle = { .host = self, .role = role, .type = type, .references = 1 };
+    *handle = self.borrow(role, type);
+    return handle;
+}
+
+// A borrowed receiver lives for one dispatch. Its initial reference belongs
+// to the caller; only additional references (e.g. fluent results) are released.
+fn Handle Host.borrow(&self, Role role, TypeDesc* type, void* data = null)
+{
+    Handle handle = { .host = self, .role = role, .type = type, .references = 1, .borrowed = data };
+    if (!type) return handle;
     if (Declaration* entry = self.registry.find(type))
     {
         handle.user = entry.user;
@@ -302,8 +345,8 @@ fn void* Handle.resolve(&self)
                 return null;
             }
         case SINGLETON:
-            Component id = host.world.find_context(type.name);
-            if (host.world.singleton_meta(id) != type || !(data = host.world.get_context(id)))
+            Component id = host.world ? host.world.find_context(type.name) : 0;
+            if (!id || host.world.singleton_meta(id) != type || !(data = host.world.get_context(id)))
             {
                 host.fail("%s singleton is unavailable", type.name);
                 return null;
@@ -313,6 +356,8 @@ fn void* Handle.resolve(&self)
             return root ? root + self.offset : null;
         case OWNED:
             data = self.storage();
+        case BORROWED:
+            data = self.borrowed;
         default:
             host.fail("expected an instance");
             return null;

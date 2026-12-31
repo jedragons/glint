@@ -1,5 +1,5 @@
 module glint::tests::declarations;
-import glint::ecs, glint::runtime, glint::meta, glint::modules::script, luau;
+import glint::ecs, glint::runtime, glint::meta, glint::modules::script, luau, luau::raw;
 import std::io, std::io::file;
 
 fn void? reflection_fixture()
@@ -52,10 +52,21 @@ fn void? exercise_vm(Allocator* allocator, World* world, runtime::Modules* impor
         io::eprintfn("reflection: %s", rt.lua.error_message("initialization failed"));
         return FAILED~;
     }
-    if (owner.references != 2)
+    if (owner.references != 2 || !@ok(rt.lua.exec_raw(&borrow_sprite, owner)) || owner.references != 3)
     {
         return FAILED~;
     }
+    // The native copy is unreachable, while the detached view still owns
+    // its parent. Collection must release exactly the extra reference.
+    if (!@ok(rt.lua.exec("assert(borrowed.id == 42); borrowed = nil", "=borrowed"))) return FAILED~;
+    raw::lua_gc(rt.lua, raw::LUA_GCCOLLECT, 0);
+    if (owner.references != 2 || !@ok(rt.lua.exec("assert(kept.y == 8)", "=collected"))) return FAILED~;
+    // Existing handles and their finalizers must keep the original world.
+    World* other = ecs::new_world(allocator);
+    if (!other) return FAILED~;
+    defer other.free();
+    if (script::bind_world(rt, other) || rt.lua.top() != 1) return FAILED~;
+    rt.lua.pop();
     owner.alive = false;
     modules[0].descriptor.user = &replacement;
     modules[1].descriptor.user = owner;
@@ -64,6 +75,14 @@ fn void? exercise_vm(Allocator* allocator, World* world, runtime::Modules* impor
         io::eprintfn("rebind: %s", rt.lua.error_message("initialization failed"));
         return FAILED~;
     }
+}
+
+fn int borrow_sprite(Lua* lua) @local
+{
+    Sprite source = { lua.context(), 42 };
+    script::push_detached_component(lua, { meta::describe(Sprite), &source, Sprite::size, null });
+    lua.set_global("borrowed");
+    return 0;
 }
 
 fn void? export_fixture(ModuleBinding[] modules) @local
@@ -121,6 +140,9 @@ const String SCRIPT @local = `
     timer = Shape.new(Tint.black)
     assert(timer:tick() == 4 and timer:tick(nil) == 4 and timer:tick(0) == 0)
     assert(timer:tick(8) == 8 and not pcall(function() timer:tick(1,2) end))
+    local valid, reason = pcall(function() timer:tick(1.5) end)
+    assert(not valid and string.find(reason, "expected int", 1, true))
+    assert(Tint.new():normalize() == nil and Tint.black:normalize().y == 1)
     assert(timer:echo("a\0b") == "a\0b")
     local shape = Shape.set(entity, Shape.new(Tint.new(2, 3)))
     assert(not pcall(Shape.remove, entity, 1) and Shape.has(entity))
@@ -131,6 +153,7 @@ const String SCRIPT @local = `
     assert(shape.tint.x == 7 and (Tint.black + view).x == 7)
     local detached = Shape.new(Tint.black).tint
     detached.y = 8
+    kept = detached
     assert((detached + Tint.black).y == 9)
     local add = view.add
     Shape.remove(entity)

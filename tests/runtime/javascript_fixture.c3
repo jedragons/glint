@@ -34,6 +34,8 @@ const String INITIAL @local = `
     check(utility.answer() === 42);
     const shape = Shape.set(actor, Shape.new(Tint.new(2, 3)));
     check(shape.tick() === 4 && shape.tick(null) === 4 && shape.tick(0) === 0);
+    rejects(() => shape.tick(1.5));
+    check(Tint.new().normalize() == null && Tint.black.normalize().y === 1);
     check(shape.mode === "once" && shape.echo("a\0b") === "a\0b");
     const view = shape.tint;
     view.x = 7;
