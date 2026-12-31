@@ -15,6 +15,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 endif()
 
 add_subdirectory(vendor/luau)
+add_subdirectory(vendor/quickjs)
 add_subdirectory(vendor/raylib)
 
 if(GLINT_BUILD_TESTS)

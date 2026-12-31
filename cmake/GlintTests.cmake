@@ -40,6 +40,7 @@ target_include_directories(glint_suites_test PRIVATE
     ${PROJECT_SOURCE_DIR}/tests
 )
 target_link_libraries(glint_suites_test PRIVATE Glint::luau ${CMAKE_DL_LIBS})
+target_link_libraries(glint_suites_test PRIVATE Glint::quickjs)
 if(NOT WIN32)
     target_link_libraries(glint_suites_test PRIVATE m)
 endif()

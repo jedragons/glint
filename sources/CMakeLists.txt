@@ -21,6 +21,7 @@ target_include_directories(glint PUBLIC
 )
 
 target_link_libraries(glint PUBLIC Glint::luau)
+target_link_libraries(glint PUBLIC Glint::quickjs)
 
 target_link_libraries(glint PRIVATE
     $<BUILD_INTERFACE:raylib>

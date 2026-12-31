@@ -6,6 +6,10 @@ endif()
 
 include(CMakeFindDependencyMacro)
 
+if(NOT WIN32 AND NOT EMSCRIPTEN)
+    find_dependency(Threads)
+endif()
+
 find_dependency(raylib CONFIG
     PATHS "${CMAKE_CURRENT_LIST_DIR}/../raylib"
     NO_DEFAULT_PATH
@@ -29,7 +33,6 @@ if(NOT "@BUILD_SHARED_LIBS@")
                 winmm
         )
     elseif(UNIX)
-        find_dependency(Threads)
         find_dependency(OpenGL)
         find_dependency(X11)
         set_property(TARGET raylib
