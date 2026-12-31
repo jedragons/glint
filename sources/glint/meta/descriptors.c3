@@ -42,6 +42,7 @@ struct Method
     bool pointer_receiver;
     bool returns_self;
     bool fallible;
+    bool nullable;
     bool zero_defaults;
     InvokeFn invoke;
 }
@@ -145,7 +146,7 @@ macro Method[] methods_of($Type) @local
         var $kind = meta::method_kind($method);
         var $role = meta::initializer_kind($Type, $method);
         $if $role != ConstructorKind.NONE:
-            $methods +++= { describe_initializer($Type, $role, &$Type.$eval($key)) };
+            $methods +++= { describe_initializer($Type, $role, $method, &$Type.$eval($key)) };
         $endif
         $if $kind != MethodKind.HIDDEN:
             $methods +++= { describe_method($Type, $method, $kind, &$Type.$eval($key)) };
@@ -186,7 +187,7 @@ macro Parameter[] constructor_parameters($Type, $kind) @local
     $endswitch
 }
 
-macro Method describe_initializer($Type, $role, $func) @local
+macro Method describe_initializer($Type, $role, $method, $func) @local
 {
     var $Fn = $Typeof($func);
     return {
@@ -194,7 +195,7 @@ macro Method describe_initializer($Type, $role, $func) @local
         .parameters = parameters_of($Fn, 1),
         .result = &schema::DESC{$Type},
         .fallible = meta::fallible_void($Typefrom($Fn::returns)),
-        .invoke = meta::wrap_initializer($Type, $func),
+        .invoke = meta::wrap_initializer($Type, $method, $func),
     };
 }
 
@@ -206,12 +207,13 @@ macro Method describe_method($Type, $method, $kind, $func) @local
         .name = $kind == MethodKind.STATIC ? meta::field_name($method) : meta::method_name($method),
         .kind = $kind,
         .parameters = parameters_of($Fn, meta::first_argument($kind)),
-        .result = result_of($Type, $Return),
+        .result = result_of($Type, $Typefrom(meta::result_type($Return))),
         .pointer_receiver = $kind != MethodKind.STATIC &&& $Fn::params[0].type == $Type*::typeid,
         .returns_self = $Return == $Type*,
-        .fallible = meta::fallible_void($Return),
+        .fallible = $Return::kind == OPTIONAL,
+        .nullable = $method.has_tag("glint_nil_on"),
         .zero_defaults = $method.has_tag("glint_zero_defaults"),
-        .invoke = meta::wrap_method($Type, $func, $kind),
+        .invoke = meta::wrap_method($Type, $method, $func, $kind),
     };
 }
 
@@ -229,7 +231,7 @@ macro Parameter[] parameters_of($Fn, $first) @local
 macro TypeDesc* result_of($Type, $Return) @local
 {
     $switch:
-        $case $Return == void || meta::fallible_void($Return): return null;
+        $case $Return == void: return null;
         $case $Return == $Type*: return &schema::DESC{$Type};
         $default: return &schema::DESC{$Return};
     $endswitch

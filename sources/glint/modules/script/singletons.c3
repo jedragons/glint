@@ -13,7 +13,7 @@ struct Signature @local
 {
     TypeDesc*[] parameters;
     TypeDesc* result;
-    bool fluent, fallible;
+    bool fluent, fallible, nullable;
 }
 
 <* Only canonical @glint/path imports address native singletons. Other paths use the VFS. *>
@@ -70,6 +70,7 @@ fn int singleton_index(Lua* lua) @local
     foreach (i, param : method.parameters) signature.parameters[i] = param.type;
     signature.fluent = method.returns_self;
     signature.fallible = method.fallible;
+    signature.nullable = method.nullable;
     signature.result = method.returns_self ? null : method.result;
     lua.create_c_function("singleton method", &call_singleton, 3);
     return 1;
@@ -113,12 +114,12 @@ fn CallStatus SingletonHandle.invoke(self, Method* method, CallSlot* args, usz c
 {
     TypeDesc* type = self.world.singleton_meta(self.id);
     if (!type || type.method(method.name, method.kind) != method) return STALE_RECEIVER;
-    return method.invoke({ type, self.world.get_context(self.id), type.size }, args, count, result);
+    return method.invoke({ type, self.world.get_context(self.id), type.size, null }, args, count, result);
 }
 
 fn bool Signature.matches(&self, Method* method)
 {
-    if (self.fluent != method.returns_self || self.fallible != method.fallible ||
+    if (self.fluent != method.returns_self || self.fallible != method.fallible || self.nullable != method.nullable ||
         self.parameters.len != method.parameters.len || (!self.fluent && self.result != method.result)) return false;
     foreach (i, param : method.parameters)
     {

@@ -77,6 +77,8 @@ typedef struct gmeta_CallSlot {
     const gmeta_TypeDesc* type;
     void* data;
     size_t size;
+    /// Borrowed native fault description on GMETA_CALL_FAILED for a value result.
+    const char* fault_name;
 } gmeta_CallSlot;
 
 typedef uint32_t gmeta_CallStatus;
@@ -91,6 +93,7 @@ enum {
     GMETA_INVALID_RESULT,
     GMETA_INVALID_SELF,
     GMETA_CALL_FAILED,
+    GMETA_ABSENT,
 };
 
 /// Pass one slot per parameter in declaration order. Pass NULL for result
@@ -99,6 +102,7 @@ enum {
 /// The caller keeps all storage live and supplies valid native values. For
 /// ECS attachments use gecs_ComponentRef_invoke to check liveness first.
 /// GMETA_INVALID_SELF means a fluent method ran but returned another pointer.
+/// Only GMETA_OK writes the value at result->data. GMETA_ABSENT denotes nil.
 typedef gmeta_CallStatus (*gmeta_InvokeFn)(
     gmeta_CallSlot receiver,
     const gmeta_CallSlot* args,
@@ -119,8 +123,10 @@ struct gmeta_Method {
     const gmeta_TypeDesc* result;
     bool pointer_receiver;
     bool returns_self;
-    /// A void? method returns GMETA_CALL_FAILED on a native fault.
+    /// A native fault raises an error unless explicitly mapped to absence.
     bool fallible;
+    /// Only nullable results can return GMETA_ABSENT. Expose these as T? in scripts.
+    bool nullable;
     /// Bindings may fill omitted or nil arguments with zeroes before invoking.
     bool zero_defaults;
     gmeta_InvokeFn invoke;

@@ -17,6 +17,12 @@ attrmacro @Method = @tag("glint_method", true);
 attrmacro @Get(name) = @tag("glint_get", name);
 attrmacro @Set(name) = @tag("glint_set", name);
 
+<* On a T? result, only this fault means absence. All other faults are errors. *>
+attrmacro @NilOn(reason) = @tag("glint_nil_on", reason);
+
+<* Generic absence for functions that explicitly declare @NilOn(meta::NIL). *>
+faultdef NIL;
+
 <* Bindings may zero-initialize omitted or nil arguments to this static function. *>
 attrmacro @ZeroDefaults = @tag("glint_zero_defaults", true);
 
