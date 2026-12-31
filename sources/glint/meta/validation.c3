@@ -130,8 +130,8 @@ macro check_constructors($Type) @local
     $if $Type::has_tag("glint_constructor"):
         return $Type::name +++ ": @Constructor requires an initializer";
     $endif
-    $if ($general || $default_init) && !is_value($Type):
-        return $Type::name +++ ": constructors require @Value";
+    $if ($general || $default_init) && !is_value($Type) && !is_component($Type):
+        return $Type::name +++ ": constructors require @Value or @Component";
     $endif
     $if $general && $Type::kind == STRUCT:
         var $visible = false;
@@ -170,8 +170,8 @@ macro check_constructors($Type) @local
 macro check_initializer($Type, $method, $is_default) @local
 {
     $switch:
-        $case !is_value($Type):
-            return "constructors require @Value";
+        $case !is_value($Type) && !is_component($Type):
+            return "constructors require @Value or @Component";
         $case ($is_default && $method.has_tag("glint_constructor")) || $method.has_tag("glint_destructor") ||
               $method.has_tag("glint_name") || method_kind($method) != MethodKind.HIDDEN ||
               !is_visible($method) || is_readonly($method):

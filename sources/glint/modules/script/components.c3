@@ -11,8 +11,63 @@ struct ComponentBinding @local
 
 struct ComponentHandle @local luau::@Type("glint.Component")
 {
+    // Only a detached value has a zero instance. Its bytes follow this header.
     ComponentRef ref;
     TypeDesc* type;
+}
+
+<* Push the component's statics and ECS operations. The world must be bound to this VM. *>
+fn void push_component_type(Lua* lua, World* world, Component id)
+{
+    Runtime* rt = runtime(lua);
+    if (!world || !rt || rt.world != world)
+    {
+        lua.raise("component world is not bound to this VM");
+    }
+
+    TypeDesc* type = check_component_type(lua, world, id);
+    ComponentBinding* binding = lua.create_userdata(ComponentBinding);
+    *binding = { world, id, type };
+    int context = lua.top();
+    push_statics(lua, type, 4);
+    lua.add_methods({
+        { "set", &component_set },
+        { "get", &component_get },
+        { "has", &component_has },
+        { "remove", &component_remove },
+    }, context);
+    lua.remove(context);
+}
+
+<* Push a VM-owned copy of a registered component. The source is borrowed only for this call. *>
+fn void push_detached_component(Lua* lua, CallSlot value)
+{
+    TypeDesc* type = value.type;
+    if (!type || type.kind != COMPONENT || !value.data || value.size < type.size)
+    {
+        lua.raise("expected a complete component value");
+    }
+    mem::copy(push_detached_storage(lua, type), value.data, (sz)type.size);
+}
+
+<* Check native lifetime requirements before a constructor can run or bytes can be copied. *>
+fn void* push_detached_storage(Lua* lua, TypeDesc* type) @private
+{
+    Runtime* rt = runtime(lua);
+    if (!rt || !rt.world)
+    {
+        lua.raise("no component world bound to this VM");
+    }
+
+    Component id = rt.world.find_component(type.name);
+    if (check_component_type(lua, rt.world, id) != type)
+    {
+        lua.raisef("incompatible component %s", type.name);
+    }
+
+    ComponentHandle* handle = lua.create_userdata(ComponentHandle, type.size + type.alignment - 1);
+    handle.type = type;
+    return handle.resolve(lua);
 }
 
 <* Look up metadata lazily: modules can register components after script initialization. *>
@@ -32,22 +87,30 @@ fn int find_component(Lua* lua) @local
     World* world = lua.capture();
     ZString name = check_name(lua, 1);
     Component id = world.find_component(name);
-    TypeDesc* type = world.component_meta(id);
-    if (!type) lua.raisef("no reflected component named '%s'", name);
-    // Components with destructors need ownership-aware constructors and copies.
-    if (world.component_desc(id).destroy) lua.raisef("%s requires native lifetime management", name);
+    if (!world.component_meta(id))
+    {
+        lua.raisef("no reflected component named '%s'", name);
+    }
 
-    ComponentBinding* binding = lua.create_userdata(ComponentBinding);
-    *binding = { world, id, type };
-    int context = lua.top();
-    push_statics(lua, type, 4);
-    lua.add_methods({
-        { "set", &component_set },
-        { "get", &component_get },
-        { "has", &component_has },
-        { "remove", &component_remove },
-    }, context);
+    push_component_type(lua, world, id);
     return 1;
+}
+
+fn TypeDesc* check_component_type(Lua* lua, World* world, Component id) @local
+{
+    TypeDesc* type = world.component_meta(id);
+    if (!type)
+    {
+        lua.raise("expected a registered reflected component");
+    }
+
+    // Components with destructors need ownership-aware constructors and copies.
+    if (world.component_desc(id).destroy)
+    {
+        lua.raisef("%s requires native lifetime management", type.name);
+    }
+
+    return type;
 }
 
 fn int component_set(Lua* lua) @local
@@ -172,12 +235,26 @@ fn int call_method(Lua* lua) @local
 
 fn int invoke(Lua* lua, ComponentHandle* handle, Method* method, int first) @local
 {
+    if (!handle.ref.instance)
+    {
+        CallSlot receiver = { handle.type, handle.resolve(lua), handle.type.size, null };
+        return invoke_method{CallSlot}(lua, handle.type, method, first, receiver);
+    }
     return invoke_method{ComponentRef}(lua, handle.type, method, first, handle.ref);
 }
 
 fn char* ComponentHandle.resolve(&self, Lua* lua)
 {
+    if (!self.ref.instance)
+    {
+        return mem::aligned_pointer(self + 1, (sz)self.type.alignment);
+    }
+
     char* data = self.ref.resolve();
-    if (!data) lua.raisef("%s component no longer exists", self.type.name);
+    if (!data)
+    {
+        lua.raisef("%s component no longer exists", self.type.name);
+    }
+
     return data;
 }

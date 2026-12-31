@@ -124,7 +124,7 @@ fn int bind_protected(Lua* lua) @local
     return 0;
 }
 
-fn Runtime* runtime(Lua* lua) @local
+fn Runtime* runtime(Lua* lua) @private
 {
     lua.registry_value_by_ptr(&runtime_key);
     Runtime* rt = lua.pointer(-1);

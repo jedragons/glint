@@ -25,9 +25,9 @@ fn void check_declarations()
 fn void check_constructors()
 {
     meta::validate(Marker);
-    $assert meta::validation_error(ComponentCtor) != "";
-    $assert meta::validation_error(ResourceCtor) != "";
-    $assert meta::validation_error(SingletonCtor) != "";
+    meta::validate(ComponentCtor);
+    $assert meta::validation_error(ResourceCtor) == "ResourceCtor: constructors require @Value or @Component";
+    $assert meta::validation_error(SingletonCtor) == "SingletonCtor: constructors require @Value or @Component";
     $assert meta::validation_error(EmptyCtor) != "";
     $assert meta::validation_error(BadReceiver) != "";
     $assert meta::validation_error(InvalidCtor) != "";
@@ -168,6 +168,11 @@ struct Marker meta::@Value("Marker") meta::@FieldConstructor meta::@DefaultConst
 struct ComponentCtor meta::@Component("Component") meta::@FieldConstructor
 {
     int x;
+}
+
+fn void ComponentCtor.init(&self) meta::@DefaultConstructor
+{
+    self.x = 1;
 }
 
 struct ResourceCtor meta::@Resource("Resource") meta::@DefaultConstructor
