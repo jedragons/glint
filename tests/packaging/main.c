@@ -1,5 +1,6 @@
 #include <glint/glint.h>
 #include <lualib.h>
+#include <quickjs.h>
 
 extern int gtest_load_chunk(lua_State* lua);
 
@@ -16,6 +17,12 @@ int main(int argc, char** argv) {
         glint_Game* game = glint_new(alloc, &config);
         glint_destroy(alloc, game);
     }
+
+    JSRuntime* runtime = JS_NewRuntime();
+    if (runtime == NULL) {
+        return 1;
+    }
+    JS_FreeRuntime(runtime);
 
     lua_State* lua = luaL_newstate();
     if (lua == NULL) {
