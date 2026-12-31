@@ -13,10 +13,10 @@ Pass matching structs by value when the header does. Preserve field order, field
 and the caller's allocator and ownership rules. See [vfs.c3](sources/glint/vfs/vfs.c3)
 and its [C header](sources/glint/vfs/vfs.h).
 
-List engine C3 files once in `GLINT_C3_SOURCES` in the root [CMakeLists.txt](CMakeLists.txt).
-The library and [test runner](cmake/GlintTests.cmake) share that list. Add test-only
-sources to the runner. Call `glint_compile_c3(target)` once in the target's defining
-directory after its last source addition so the modules can import one another.
+The [C3 project](project.json) discovers engine files under `sources/` and
+test-only files under `tests/`. Use `dir/**` or individual paths for new roots.
+`c3c build glint` builds the C3 object alone; `bk build` also links the native
+dependencies. Keep project target names in sync with `glint_compile_c3(target)`.
 
 Engine C3 code can use the C3 standard library. Keep C strings as pointers
 at the ABI boundary. A C3 slice carries a length as well as a pointer.

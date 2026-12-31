@@ -1,19 +1,39 @@
 include_guard(GLOBAL)
 
-# C3 resolves imports across all sources in a target in one compiler invocation.
-# Call after the target's last target_sources() in its defining directory.
+# project.json owns source selection. Mirror its recursive roots for incremental
+# rebuilds, including additions and deletions between CMake runs.
 function(glint_compile_c3 target)
     find_program(C3_COMPILER NAMES c3c REQUIRED NO_CMAKE_FIND_ROOT_PATH)
-    get_target_property(sources ${target} SOURCES)
-    list(FILTER sources INCLUDE REGEX "\\.c3$")
-    if(NOT sources)
-        message(FATAL_ERROR "${target} has no C3 sources")
+    set(manifest "${PROJECT_SOURCE_DIR}/project.json")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${manifest}")
+    file(READ "${manifest}" project)
+    string(JSON roots GET "${project}" sources)
+    string(JSON settings GET "${project}" targets "${target}")
+    string(JSON override ERROR_VARIABLE missing GET "${settings}" sources-override)
+    if(NOT missing)
+        set(roots "${override}")
     endif()
-    set(inputs)
-    foreach(source IN LISTS sources)
-        cmake_path(ABSOLUTE_PATH source NORMALIZE OUTPUT_VARIABLE input)
-        list(APPEND inputs "${input}")
+    string(JSON extra ERROR_VARIABLE missing GET "${settings}" sources)
+    if(missing)
+        set(extra "[]")
+    endif()
+    set(inputs "${manifest}")
+    foreach(paths IN ITEMS "${roots}" "${extra}")
+        string(JSON count LENGTH "${paths}")
+        while(count GREATER 0)
+            math(EXPR count "${count}-1")
+            string(JSON path GET "${paths}" ${count})
+            if(path MATCHES "/\\*\\*$")
+                string(REGEX REPLACE "/\\*\\*$" "" root "${path}")
+                file(GLOB_RECURSE files CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/${root}/*.c3"
+                    "${PROJECT_SOURCE_DIR}/${root}/*.c3i")
+                list(APPEND inputs ${files})
+            else()
+                list(APPEND inputs "${PROJECT_SOURCE_DIR}/${path}")
+            endif()
+        endwhile()
     endforeach()
+    target_sources(${target} PRIVATE ${inputs})
 
     set(processor "${CMAKE_SYSTEM_PROCESSOR}")
     if(CMAKE_VS_PLATFORM_NAME)
@@ -55,7 +75,7 @@ function(glint_compile_c3 target)
     add_custom_command(OUTPUT "${object}"
         COMMAND "${CMAKE_COMMAND}"
             "-Dcompiler=${C3_COMPILER}" "-Dtriple=${triple}" "-Dobject=${object}"
-            "-Dinputs=${inputs}" "-Dconfig=$<CONFIG>" -P "${driver}"
+            "-Dproject=${PROJECT_SOURCE_DIR}" "-Dtarget=${target}" "-Dconfig=$<CONFIG>" -P "${driver}"
         DEPENDS ${inputs} "${driver}" "${C3_COMPILER}"
         COMMENT "Compiling ${target} C3 sources for ${triple}"
         VERBATIM)

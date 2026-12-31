@@ -23,17 +23,6 @@ set(GLINT_TEST_GAME_SYMBOLS glint__RaylibState glint__WindowContext glint__test_
 
 # Keep the engine suites in five objects. The runner self-tests build separately.
 add_executable(glint_suites_test
-    ${GLINT_C3_SOURCES}
-    core/test_allocator.c3
-    ecs/typed_test.c3
-    meta/validation_test.c3
-    modules/script/components_test.c3
-    modules/script/singletons_test.c3
-    modules/script/value_methods_test.c3
-    modules/script/luau_raw_test.c3
-    modules/script/luau_test.c3
-    runtime/declarations_test.c3
-    runtime/reflection_fixture.c3
     engine.c
     "${CMAKE_CURRENT_BINARY_DIR}/core.c"
     "${CMAKE_CURRENT_BINARY_DIR}/modules.c"

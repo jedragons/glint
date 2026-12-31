@@ -1,0 +1,17 @@
+{
+    "sources": ["sources/**", "vendor/luau.c3/**"],
+    "single-module": true,
+    "no-entry": true,
+    "reloc": "pic",
+    "targets": {
+        "glint": { "type": "object-files" },
+        "glint_suites_test": {
+            "type": "object-files",
+            "sources": ["tests/**"]
+        },
+        "glint_definitions": {
+            "type": "object-files",
+            "sources-override": ["tools/definitions.c3"]
+        }
+    }
+}
