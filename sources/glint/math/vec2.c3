@@ -2,15 +2,14 @@ module glint::math;
 import glint::meta, luau;
 
 struct Vec2 meta::@Value("Vec2") luau::@Table luau::@Type("glint.Vec2")
+    meta::@FieldConstructor(null) meta::@DefaultConstructor("zero")
 {
     float x luau::@Field;
     float y luau::@Field;
 }
 
-macro Vec2.statics(Vec2* $unused = null) => meta::@statics(vec_new, vec_zero, vec_dot);
+macro Vec2.statics(Vec2* $unused = null) => meta::@statics(vec_dot);
 
-fn Vec2 vec_new(float x = 0, float y = 0) meta::@Name("new") meta::@ZeroDefaults => { x, y };
-fn Vec2 vec_zero() meta::@Name("zero") => {};
 fn float vec_dot(Vec2 a, Vec2 b) meta::@Name("dot") => a.x * b.x + a.y * b.y;
 
 extern fn float hypotf(float x, float y) @local @cname("hypotf");
