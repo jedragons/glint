@@ -58,6 +58,14 @@ enum {
     GMETA_STATIC,
 };
 
+typedef uint32_t gmeta_ConstructorKind;
+
+enum {
+    GMETA_CONSTRUCTOR_NONE,
+    GMETA_CONSTRUCTOR_DEFAULT,
+    GMETA_CONSTRUCTOR_FIELD,
+};
+
 typedef struct gmeta_Parameter {
     const char* name;
     const gmeta_TypeDesc* type;
@@ -104,6 +112,8 @@ typedef gmeta_CallStatus (*gmeta_InvokeFn)(
 struct gmeta_Method {
     const char* name;
     gmeta_MethodKind kind;
+    /// Value constructors are GMETA_STATIC. Field parameters follow visible declaration order.
+    gmeta_ConstructorKind constructor;
     const gmeta_Parameter* parameters;
     size_t parameter_count;
     const gmeta_TypeDesc* result;
@@ -113,6 +123,9 @@ struct gmeta_Method {
     bool fallible;
     /// Bindings may fill omitted or nil arguments with zeroes before invoking.
     bool zero_defaults;
+    /// An explicitly named constructor is a static factory. Otherwise a backend can
+    /// use native construction syntax or the fallback name ("default" or "new").
+    bool explicit_name;
     gmeta_InvokeFn invoke;
 };
 

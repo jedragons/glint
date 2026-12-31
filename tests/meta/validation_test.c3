@@ -4,6 +4,7 @@ import glint::meta, glint::ecs;
 fn TypeDesc* example_desc() @export("gtest_meta_example") => meta::describe(Example);
 fn TypeDesc* counter_desc() @export("gtest_meta_counter") => meta::describe(Counter);
 fn TypeDesc* texture_desc() @export("gtest_meta_texture") => meta::describe(Texture);
+fn TypeDesc* marker_desc() @export("gtest_meta_marker") => meta::describe(Marker);
 
 // The test runner compiles these assertions even when no VM is available.
 fn void check_declarations()
@@ -19,6 +20,26 @@ fn void check_declarations()
     $assert meta::validation_error(Hidden) != "";
     $assert meta::validation_error(Nested) == "Nested.value: Unsafe.data: unsupported field type void*; use @Ignore to hide it";
     $assert meta::validation_error(Duplicate) == "Duplicate.other: duplicate public name 'count' already used by count";
+}
+
+fn void check_constructors()
+{
+    meta::validate(Marker);
+    $if $feat(GLINT_ATTR_DEFAULTS):
+        meta::validate(Implicit);
+        $assert meta::constructor_name(Implicit, ConstructorKind.FIELD) == "new";
+        $assert meta::constructor_name(Implicit, ConstructorKind.DEFAULT) == "default";
+        $assert !meta::explicit_constructor_name(Implicit, ConstructorKind.FIELD);
+        $assert !meta::explicit_constructor_name(Implicit, ConstructorKind.DEFAULT);
+    $endif
+    $assert meta::validation_error(ComponentCtor) == "ComponentCtor: generated constructors require @Value";
+    $assert meta::validation_error(ResourceCtor) == "ResourceCtor: generated constructors require @Value";
+    $assert meta::validation_error(SingletonCtor) == "SingletonCtor: generated constructors require @Value";
+    $assert meta::validation_error(EmptyCtor) != "";
+    $assert meta::validation_error(TruncatedCtor) != "";
+    $assert meta::validation_error(InvalidCtor) != "";
+    $assert meta::validation_error(DuplicateCtor) == "DuplicateCtor: duplicate static name 'new'";
+    $assert meta::validation_error(StaticCollision) == "StaticCollision.origin: duplicate static name 'origin'";
 }
 
 fn void check_statics()
@@ -102,7 +123,7 @@ typedef BadPath meta::@Singleton("glint..utility") = meta::Stateless;
 struct NotSingleton meta::@Component("Service") { int x; }
 fn void NotSingleton.destroy(&self) meta::@Destructor {}
 
-struct Point meta::@Value("Point")
+struct Point meta::@Value("Point") meta::@FieldConstructor(null) meta::@DefaultConstructor(null)
 {
     float x, y;
 }
@@ -111,6 +132,28 @@ macro Point.statics(Point* $unused = null) => meta::@statics(origin, point_dot);
 fn Point origin() => { 0, 0 };
 fn float point_dot(Point a, Point b) meta::@Name("dot") => a.x * b.x + a.y * b.y;
 fn Point Point.plus(self, Point other) meta::@Method => { self.x + other.x, self.y + other.y };
+
+struct Marker meta::@Value("Marker") meta::@FieldConstructor("new") meta::@DefaultConstructor("zero")
+{
+    Point position;
+    void* hidden meta::@Ignore;
+    uint id meta::@ReadOnly meta::@Name("number");
+}
+
+struct Implicit @feat(GLINT_ATTR_DEFAULTS) meta::@Value("Implicit") meta::@FieldConstructor meta::@DefaultConstructor
+{
+    int x;
+}
+
+struct ComponentCtor meta::@Component("Component") meta::@FieldConstructor(null) { int x; }
+struct ResourceCtor meta::@Resource("Resource") meta::@DefaultConstructor(null) { int x; }
+typedef SingletonCtor meta::@Singleton("glint.service") meta::@FieldConstructor(null) = meta::Stateless;
+struct EmptyCtor meta::@Value("Empty") meta::@DefaultConstructor("") { int x; }
+struct TruncatedCtor meta::@Value("Truncated") meta::@FieldConstructor("a\0b") { int x; }
+struct InvalidCtor meta::@Value("Invalid") meta::@FieldConstructor(42) { int x; }
+struct DuplicateCtor meta::@Value("Duplicate") meta::@FieldConstructor(null) meta::@DefaultConstructor("new") { int x; }
+struct StaticCollision meta::@Value("Collision") meta::@DefaultConstructor("origin") { int x; }
+macro StaticCollision.statics(StaticCollision* $unused = null) => meta::@statics(origin);
 
 struct DuplicateStatic meta::@Value("DuplicateStatic") { int x; }
 macro DuplicateStatic.statics(DuplicateStatic* $unused = null) => meta::@statics(other_origin, origin);

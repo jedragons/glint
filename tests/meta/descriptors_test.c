@@ -6,6 +6,7 @@
 extern const gmeta_TypeDesc* gtest_meta_example(void);
 extern const gmeta_TypeDesc* gtest_meta_counter(void);
 extern const gmeta_TypeDesc* gtest_meta_texture(void);
+extern const gmeta_TypeDesc* gtest_meta_marker(void);
 
 typedef struct gmeta__Example {
     float position[2];
@@ -18,6 +19,12 @@ typedef struct gmeta__Point {
     float x;
     float y;
 } gmeta__Point;
+
+typedef struct gmeta__Marker {
+    gmeta__Point position;
+    void* hidden;
+    uint32_t id;
+} gmeta__Marker;
 
 typedef struct gmeta__Texture {
     int32_t width;
@@ -42,6 +49,58 @@ GUNIT_TEST(invoke_counter,
     gunit_assert("fluent alias", add->invoke(receiver, &arg, 1, NULL) == GMETA_OK && counter == 14);
     gunit_assert("read property", get->invoke(receiver, NULL, 0, &result) == GMETA_OK && output == 14);
     gunit_assert("void method", reset->invoke(receiver, NULL, 0, NULL) == GMETA_OK && counter == 0);
+)
+
+GUNIT_TEST(constructor_names,
+    const gmeta_TypeDesc* point = gmeta_TypeDesc_field(gtest_meta_example(), "position")->type;
+    const gmeta_Method* fields = gmeta_TypeDesc_method(point, "new", GMETA_STATIC);
+    const gmeta_Method* empty = gmeta_TypeDesc_method(point, "default", GMETA_STATIC);
+    const gmeta_Method* origin = gmeta_TypeDesc_method(point, "origin", GMETA_STATIC);
+    gunit_assert("implicit field constructor", fields && fields->constructor == GMETA_CONSTRUCTOR_FIELD &&
+        !fields->explicit_name && fields->zero_defaults && fields->result == point);
+    gunit_assert("implicit default constructor", empty && empty->constructor == GMETA_CONSTRUCTOR_DEFAULT &&
+        !empty->explicit_name && !empty->zero_defaults && empty->parameter_count == 0 && empty->result == point);
+    gunit_assert("ordinary factory", origin && origin->constructor == GMETA_CONSTRUCTOR_NONE);
+
+    const gmeta_TypeDesc* marker = gtest_meta_marker();
+    const gmeta_Method* named = gmeta_TypeDesc_method(marker, "new", GMETA_STATIC);
+    const gmeta_Method* zero = gmeta_TypeDesc_method(marker, "zero", GMETA_STATIC);
+    gunit_assert("explicit fallback spelling", named && named->constructor == GMETA_CONSTRUCTOR_FIELD &&
+        named->explicit_name && named->result == marker);
+    gunit_assert("explicit default factory", zero && zero->constructor == GMETA_CONSTRUCTOR_DEFAULT &&
+        zero->explicit_name && !gmeta_TypeDesc_method(marker, "default", GMETA_STATIC));
+)
+
+GUNIT_TEST(invoke_constructors,
+    const gmeta_TypeDesc* type = gtest_meta_marker();
+    const gmeta_Method* make = gmeta_TypeDesc_method(type, "new", GMETA_STATIC);
+    const gmeta_Method* zero = gmeta_TypeDesc_method(type, "zero", GMETA_STATIC);
+    gunit_assert("only visible parameters", make && zero && make->parameter_count == 2);
+    gunit_assert("nested value first", strcmp(make->parameters[0].name, "position") == 0 &&
+        make->parameters[0].type == type->fields[0].type);
+    gunit_assert("renamed read-only field second", strcmp(make->parameters[1].name, "number") == 0 &&
+        make->parameters[1].type == type->fields[1].type && type->fields[1].readonly);
+
+    gmeta__Point point = {2, 3};
+    uint32_t id = 42;
+    gmeta__Marker output = {{8, 9}, &id, 10};
+    gmeta_CallSlot none = {0};
+    gmeta_CallSlot result = {type, &output, sizeof(output)};
+    gmeta_CallSlot args[] = {{make->parameters[0].type, &point, sizeof(point)}, {type, &id, sizeof(id)}};
+    gunit_assert("reject receiver", make->invoke(result, args, 2, &result) == GMETA_INVALID_RECEIVER);
+    gunit_assert("native callers supply all arguments", make->invoke(none, args, 1, &result) == GMETA_INVALID_ARITY);
+    gunit_assert("missing arguments", make->invoke(none, NULL, 2, &result) == GMETA_INVALID_ARGUMENT);
+    gunit_assert("wrong second type", make->invoke(none, args, 2, &result) == GMETA_INVALID_ARGUMENT);
+    gunit_assert("no partial writes", output.position.x == 8 && output.hidden == &id && output.id == 10);
+    args[1].type = make->parameters[1].type;
+    gunit_assert("wrong result", make->invoke(none, args, 2, args) == GMETA_INVALID_RESULT);
+    gunit_assert("construct", make->invoke(none, args, 2, &result) == GMETA_OK);
+    gunit_assert("initialize visible fields and clear hidden data", output.position.x == 2 && output.position.y == 3 &&
+        !output.hidden && output.id == 42);
+    gunit_assert("no default arguments", zero->invoke(none, args, 1, &result) == GMETA_INVALID_ARITY);
+    gunit_assert("missing output", zero->invoke(none, NULL, 0, NULL) == GMETA_INVALID_RESULT);
+    gunit_assert("zero value", zero->invoke(none, NULL, 0, &result) == GMETA_OK &&
+        output.position.x == 0 && output.position.y == 0 && !output.hidden && output.id == 0);
 )
 
 GUNIT_TEST(invoke_statics,

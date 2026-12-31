@@ -10,6 +10,13 @@ enum MethodKind : uint
     STATIC,
 }
 
+enum ConstructorKind : uint
+{
+    NONE,
+    DEFAULT,
+    FIELD,
+}
+
 <* Validate the reflected declaration, then register its native layout under the public name. *>
 macro Component register_component(World* world, $Type, DestroyFn destroy = null)
 {
@@ -50,6 +57,42 @@ macro type_name($Type)
 
 <* Pass a name from $Type::methods. The result also exposes the function signature via .type. *>
 macro reflect_method($Type, $name) => $reflect($Type.$eval($name));
+
+<* Only the presence of an attribute requests a constructor. Its name is optional. *>
+macro constructors_of($Type)
+{
+    ConstructorKind[] $kinds = {};
+    $if $Type::has_tag("glint_default_constructor"):
+        $kinds +++= { ConstructorKind.DEFAULT };
+    $endif
+    $if $Type::has_tag("glint_field_constructor"):
+        $kinds +++= { ConstructorKind.FIELD };
+    $endif
+    return $kinds;
+}
+
+macro constructor_name($Type, $kind)
+{
+    $if explicit_constructor_name($Type, $kind):
+        return constructor_tag($Type, $kind);
+    $endif
+    return $kind == ConstructorKind.FIELD ? "new" : "default";
+}
+
+macro explicit_constructor_name($Type, $kind)
+{
+    var $name = constructor_tag($Type, $kind);
+    return !($Typeof($name) == void* &&& $name == null);
+}
+
+macro constructor_tag($Type, $kind) @local
+{
+    $if $kind == ConstructorKind.FIELD:
+        return $Type::get_tag("glint_field_constructor");
+    $else
+        return $Type::get_tag("glint_default_constructor");
+    $endif
+}
 
 <*
  Associate free functions with a type in its declaring module, e.g.
