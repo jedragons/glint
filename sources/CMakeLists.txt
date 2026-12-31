@@ -14,7 +14,8 @@ if(NOT CMAKE_CROSSCOMPILING)
 
     set(definition_inputs
         "${PROJECT_SOURCE_DIR}/definitions/glint.d.luau"
-        "${PROJECT_SOURCE_DIR}/definitions/glint.d.ts")
+        "${PROJECT_SOURCE_DIR}/definitions/glint.d.ts"
+        "${PROJECT_SOURCE_DIR}/definitions/glint.lua")
     set(driver "${PROJECT_SOURCE_DIR}/cmake/GlintDefinitions.cmake")
     set(exporter "-Dexporter=$<TARGET_FILE:glint_definitions>")
 
