@@ -1,5 +1,5 @@
 {
-    "sources": ["sources/**", "vendor/luau.c3/**"],
+    "sources": ["sources/**", "vendor/luau.c3/**", "vendor/quickjs.c3/**"],
     "single-module": true,
     "no-entry": true,
     "reloc": "pic",
