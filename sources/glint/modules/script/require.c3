@@ -52,7 +52,7 @@ fn int require_module(Lua* lua) @private
     Runtime* rt = lua.capture();
     Behaviors* b = rt.behaviors;
     String name = check_name(lua, 1).str_view();
-    if (require_singleton(lua, b ? b.world : rt.world, name)) return 1;
+    if (require_singleton(lua, b ? b.world : rt.host.world, name)) return 1;
     if (!b) lua.raise("require needs an active script service");
     if (b.backend.js || b.backend.native) lua.raise("require needs a Luau behavior runtime");
     String from = caller_path(lua);

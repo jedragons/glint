@@ -1,11 +1,5 @@
 module glint::modules::script;
-import glint::meta, luau, luau::raw;
-
-struct ValueReceiver @local
-{
-    Lua* lua;
-    TypeDesc* type;
-}
+import glint::meta, glint::modules::script::bridge, luau, luau::raw;
 
 <*
  Register the standalone metatable on top, leaving it there. Reflected results
@@ -114,15 +108,9 @@ fn int call_value_method(Lua* lua) @local
 {
     TypeDesc* type = lua.capture();
     Method* method = lua.capture(2);
-    return invoke_method{ValueReceiver}(lua, type, method, 2, { lua, type });
-}
-
-fn CallStatus ValueReceiver.invoke(self, Method* method, CallSlot* args, usz count, CallSlot* result)
-{
-    int top = self.lua.top();
-    defer self.lua.set_top(top);
-    ulong[2] storage;
-    void* data = scratch(self.lua, self.type, &storage[0], $Typeof(storage)::size);
-    read_operand(self.lua, 1, self.type, data);
-    return method.invoke({ self.type, data, self.type.size, null }, args, count, result);
+    int top = lua.top();
+    if (!top || lua.is_nil(1)) lua.raisef("expected a %s value", type.name);
+    Operand local;
+    bridge::Value receiver = table_input(lua, script_host(lua), 1, type, true, &local);
+    return dispatch(lua, receiver.handle, method, 2, 1, top);
 }

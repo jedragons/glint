@@ -1,5 +1,5 @@
 module glint::modules::script;
-import glint::ecs, glint::meta, luau, luau::raw;
+import glint::ecs, glint::meta, glint::modules::script::bridge, luau, luau::raw;
 
 struct SingletonHandle @local luau::@Type("glint.Singleton")
 {
@@ -37,6 +37,9 @@ fn void push_singleton(Lua* lua, World* world, Component id)
 {
     SingletonHandle handle = { world, id };
     handle.resolve(lua);
+    Host* host = script_host(lua);
+    if (host.world && host.world != world) lua.raise("singleton belongs to another world");
+    host.world = world;
     ZString key = world.singleton_name(id);
     lua.registry_value_by_ptr(key);
     if (!lua.is_nil(-1)) return;
@@ -57,17 +60,13 @@ fn int singleton_index(Lua* lua) @local
     SingletonHandle* handle = lua.borrow_userdata(SingletonHandle, 1);
     TypeDesc* type = handle.resolve(lua);
     ZString name = check_name(lua, 2);
-    Method* getter = type.method(name, GETTER);
-    if (getter)
-    {
-        return invoke_method{SingletonHandle}(lua, type, getter, 3, *handle);
-    }
-
+    Handle self = script_host(lua).borrow(SINGLETON, type);
+    Output local;
+    Member member = type.member(name);
+    Output* out = result_slot(lua, self.host, member.result, &local);
+    if (!self.read_member(member, &out.value)) lua.raise(bridge::error(self.host));
+    if (out.value.kind != STATIC) return out.push(lua);
     Method* method = type.method(name, METHOD);
-    if (!method)
-    {
-        lua.raisef("unknown member %s.%s", type.name, name);
-    }
 
     // Capture the proxy and Luau's copy of the member name along with its signature.
     lua.duplicate(1);
@@ -90,12 +89,8 @@ fn int singleton_index(Lua* lua) @local
 fn int singleton_newindex(Lua* lua) @local
 {
     SingletonHandle* handle = lua.borrow_userdata(SingletonHandle, 1);
-    TypeDesc* type = handle.resolve(lua);
-    ZString name = check_name(lua, 2);
-    Method* setter = type.method(name, SETTER);
-    if (setter) return invoke_method{SingletonHandle}(lua, type, setter, 3, *handle);
-    if (type.method(name, GETTER)) lua.raisef("%s.%s is read-only", type.name, name);
-    raw::luaL_error(lua, "unknown writable property %s.%s", type.name, name);
+    Handle self = script_host(lua).borrow(SINGLETON, handle.resolve(lua));
+    return write_member(lua, &self);
 }
 
 fn int call_singleton(Lua* lua) @local
@@ -107,7 +102,8 @@ fn int call_singleton(Lua* lua) @local
     Method* method = type.method(name, METHOD);
     if (!method) lua.raisef("%s.%s no longer exists", type.name, name);
     if (!signature.matches(method)) lua.raisef("incompatible signature for %s.%s", type.name, name);
-    return invoke_method{SingletonHandle}(lua, type, method, 1, *handle, luau::upvalue());
+    Handle self = script_host(lua).borrow(SINGLETON, type);
+    return dispatch(lua, &self, method, 1, luau::upvalue());
 }
 
 fn TypeDesc* SingletonHandle.resolve(self, Lua* lua)
@@ -119,17 +115,6 @@ fn TypeDesc* SingletonHandle.resolve(self, Lua* lua)
         lua.raisef("%s singleton is unavailable", name ? name : (ZString)"unknown");
     }
     return type;
-}
-
-fn CallStatus SingletonHandle.invoke(self, Method* method, CallSlot* args, usz count, CallSlot* result)
-{
-    TypeDesc* type = self.world.singleton_meta(self.id);
-    if (!type || type.method(method.name, method.kind) != method)
-    {
-        return STALE_RECEIVER;
-    }
-
-    return method.invoke({ type, self.world.get_context(self.id), type.size, null }, args, count, result);
 }
 
 fn bool Signature.matches(&self, Method* method)

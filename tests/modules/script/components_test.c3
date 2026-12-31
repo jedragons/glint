@@ -127,6 +127,7 @@ const String STATICS = `
     assert(not pcall(offset, p, false, 1))
     local e = spawn()
     local s = Stats.set(e)
+    assert(s.health == 0 and Stats.set(e, nil).health == 0)
     assert(not pcall(function() return s.offset end))
     Stats.remove(e)
     assert(offset(p, 1, 2).y == 10)

@@ -146,37 +146,59 @@ fn bool entity_method(ZString key) @local => key == "valid" || key == "destroy" 
 
 fn bool Value.is_name(&self) => self.kind == STRING && self.text && (usz)self.text.len() == self.length;
 
-fn bool component_operation(TypeDesc* type, ZString key) @private
+enum Operation : int (ZString key)
 {
-    return type.kind == COMPONENT && (key == "get" || key == "set" || key == "has" || key == "remove");
+    NONE { "" },
+    GET { "get" },
+    SET { "set" },
+    HAS { "has" },
+    REMOVE { "remove" },
 }
 
-fn bool Handle.component(&self, ZString key, Value[] args, Value* out)
+fn Operation component_operation(TypeDesc* type, ZString key) @private
+{
+    if (type.kind != COMPONENT) return NONE;
+    foreach (op : Operation::values)
+    {
+        if (op.key == key) return op;
+    }
+    return NONE;
+}
+
+fn bool Handle.component(&self, Operation op, Value[] args, Value* out)
 {
     Host* host = self.host;
     TypeDesc* type = self.type;
-    if (args.len != (key == "set" ? 2 : 1) || args[0].kind != OBJECT || !args[0].handle ||
-        args[0].handle.role != ENTITY || args[0].handle.host != host || !args[0].handle.entity.alive())
+    if (args.len != (op == SET ? 2 : 1) || args[0].kind != OBJECT || !args[0].handle ||
+        args[0].handle.role != ENTITY || args[0].handle.host != host)
     {
-        return host.fail("%s.%s expects a live entity%s", type.name, key, key == "set" ? " and a component" : "");
+        return host.fail("%s.%s expects a live entity%s", type.name, op.key, op == SET ? " and a component" : "");
     }
-    Entity target = args[0].handle.entity;
     Component index = host.world.find_component(type.name);
-    if (key == "has")
+    return host.apply_component(op, type, index, args[0].handle.entity, op == SET ? &args[1] : null, out);
+}
+
+fn bool Host.apply_component(&self, Operation op, TypeDesc* type, Component index, Entity target, Value* value, Value* out)
+{
+    if (target.world != self.world || !target.alive())
+    {
+        return self.fail("%s.%s expects a live entity", type.name, op.key);
+    }
+    if (op == HAS)
     {
         *out = { .kind = BOOL, .number = target.get(index) ? 1.0 : 0.0 };
         return true;
     }
-    if (key == "remove")
+    if (op == REMOVE)
     {
         target.remove(index);
         return true;
     }
-    if (key == "set" && !host.replace(target, index, type, &args[1]))
+    if (op == SET && !self.replace(target, index, type, value))
     {
         return false;
     }
-    Handle* handle = host.create(ATTACHED, type);
+    Handle* handle = self.create(ATTACHED, type);
     if (!handle)
     {
         return false;
@@ -186,7 +208,7 @@ fn bool Handle.component(&self, ZString key, Value[] args, Value* out)
     {
         if (!handle.ref.instance)
         {
-            host.fail("entity has no %s component", type.name);
+            self.fail("entity has no %s component", type.name);
         }
         release(handle);
         return false;
