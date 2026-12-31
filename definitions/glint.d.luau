@@ -31,13 +31,16 @@ declare Entity: {
 -- Failed behavior attachment destroys the new entity and raises an error.
 declare function spawn(scriptPath: string?): Entity
 
--- A live attachment. Replacing the value preserves handles; removal invalidates them.
+-- A detached value owns its data. A live attachment survives replacement but not removal.
 -- Nested values are table copies. Assign a table back to update a nested field.
 declare extern type ComponentRef with
     [string]: any
 end
 
 export type ComponentType = {
+    -- Present when the component declares a constructor. Returns a detached value.
+    new: ((...any) -> ComponentRef)?,
+    -- Copies the supplied value and returns a live attachment.
     set: (entity: Entity, value: (ComponentRef | { [string]: any })?) -> ComponentRef,
     get: (entity: Entity) -> ComponentRef,
     has: (entity: Entity) -> boolean,

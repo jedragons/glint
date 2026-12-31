@@ -1,5 +1,5 @@
 module glint::tests::components;
-import glint::ecs, glint::meta, glint::modules::script, luau;
+import glint::ecs, glint::meta, glint::modules::script, luau, luau::raw;
 
 struct Point meta::@Value("Point")
 {
@@ -17,7 +17,7 @@ fn void? Point.init(&self, float x, float y) meta::@Constructor
 
 enum Mode : char { ONCE, REPEATING }
 
-struct Stats meta::@Component("game.Stats")
+struct Stats @align(32) meta::@Component("game.Stats") meta::@FieldConstructor meta::@DefaultConstructor
 {
     int current meta::@Name("health");
     uint points;
@@ -32,16 +32,30 @@ struct Stats meta::@Component("game.Stats")
     int hidden meta::@Ignore;
 }
 
-struct Owned meta::@Component("Owned") { int count; }
+struct Owned meta::@Component("Owned") meta::@FieldConstructor { int count; }
+bool owned_initialized @local;
 struct Other meta::@Component("Other") { int count; }
 struct Texture meta::@Resource("Texture") { int width; }
 
 fn bool test_components(World* world, Lua* lua) @export("gtest_script_components")
 {
-    if (!world.@register_component(Stats) || !world.@register_component(Other) ||
+    Component stats = world.@register_component(Stats);
+    if (!stats || !world.@register_component(Other) ||
         !world.@register_component(Owned, &release_owned)) return false;
     script::push_statics(lua, meta::describe(Point));
     lua.set_global("Point");
+    script::push_component_type(lua, world, stats);
+    lua.set_global("Stats");
+    Stats source = { .current = 14, .revision = 7 };
+    script::push_detached_component(lua, { meta::describe(Stats), &source, Stats::size, null });
+    lua.set_global("snapshot");
+    source.current = 0;
+    // Exercise both entry points without going through Component.find.
+    owned_initialized = false;
+    script::push_statics(lua, meta::describe(Owned));
+    lua.set_global("Owned");
+    lua.create_c_function("copyOwned", &copy_owned);
+    lua.set_global("copyOwned");
     script::push_statics(lua, meta::describe(Texture));
     lua.set_global("Texture");
     if (catch lua.exec(STATICS, "=statics")) return false;
@@ -49,7 +63,10 @@ fn bool test_components(World* world, Lua* lua) @export("gtest_script_components
     if (catch lua.exec(FIELDS, "=fields")) return false;
     if (catch lua.exec(METHODS, "=methods")) return false;
     if (catch lua.exec(LIFETIME, "=lifetime")) return false;
-    return lua.top() == 0;
+    if (catch lua.exec(DETACHED, "=detached")) return false;
+    raw::lua_gc(lua, raw::LUA_GCCOLLECT, 0);
+    if (catch lua.exec(AFTER_GC, "=after_gc")) return false;
+    return !owned_initialized && !source.current && lua.top() == 0;
 }
 
 const String STATICS = `
@@ -190,6 +207,60 @@ const String LIFETIME = `
     assert(not pcall(Stats.remove, e))
 `;
 
+const String DETACHED = `
+    assert(snapshot.health == 14 and snapshot.revision == 7)
+    assert(snapshot:add(1) == snapshot and snapshot.total == 15)
+    local ok, err = pcall(Owned.new, 1)
+    assert(not ok and string.find(err, "requires native lifetime management", 1, true))
+    ok, err = pcall(Owned.new)
+    assert(not ok and string.find(err, "requires native lifetime management", 1, true))
+    ok, err = pcall(copyOwned)
+    assert(not ok and string.find(err, "requires native lifetime management", 1, true))
+    local find = Component.find("game.Stats")
+    assert(find.new().available == nil and not pcall(find.new, 1))
+    local s = find.new(2, 3, 4, -5, 6, 1.5, true, "repeating", {x = 7, y = 8}, 9)
+    assert(s.health == 2 and s.revision == 9 and s.mode == "repeating")
+    s.position = {x = 10}
+    assert(s.position.y == 8 and s:move({x = 1, y = 2}, 2).x == 12)
+    assert(not pcall(function() s.revision = 3 end))
+    assert(not pcall(function() s.positive = false end))
+    assert(not pcall(function() s.health = false end))
+    assert(not pcall(function() return s.hidden end))
+    s.total = 20
+    savedAdd = s.add
+    assert(savedAdd(s, 1) == s and s.health == 21 and s.positive)
+
+    local e = spawn()
+    local attached = Stats.set(e, s)
+    assert(attached ~= s and attached.add == savedAdd and attached.revision == 9)
+    s.health = 0
+    assert(savedAdd(attached, 2) == attached and find.get(e).total == 23 and not s.positive)
+    local newOther = Component.find("Other").new
+    assert(not pcall(newOther) and not pcall(newOther, -1))
+    local other = newOther(1)
+    assert(other.add ~= savedAdd and not pcall(savedAdd, other, 2) and other.count == 1)
+    assert(not pcall(Stats.set, e, other))
+    assert(not pcall(savedAdd, e, 2) and attached.total == 23)
+    Stats.remove(e)
+    local fresh = find.set(e, s)
+    assert(fresh.total == 0 and not pcall(savedAdd, attached, 1))
+    assert(not pcall(function() attached.total = 4 end))
+    assert(not pcall(Stats.set, e, attached))
+    e:destroy()
+    assert(not pcall(savedAdd, fresh, 1) and savedAdd(s, 1).health == 1)
+    weak = setmetatable({s}, {__mode = "v"})
+`;
+
+const String AFTER_GC = `
+    assert(weak[1] == nil)
+    assert(savedAdd(snapshot, 2) == snapshot and snapshot.total == 17)
+    local s = Stats.new(1, 0, 0, 0, 0, 1, false, "once", {x = 0, y = 0}, 2)
+    assert(savedAdd(s, 1).health == 2 and s.revision == 2)
+    local e = spawn()
+    local attached = Stats.set(e, snapshot)
+    assert(savedAdd(attached, 3).health == 20 and snapshot.health == 17)
+`;
+
 macro Stats.statics(Stats* $unused = null) => meta::@statics(offset_point, lookup_point);
 fn Point offset_point(Point p, float x, float y) meta::@Name("offset") => { p.x + x, p.y + y };
 
@@ -234,6 +305,23 @@ fn Point Stats.move(&self, Point offset, float scale) meta::@Method
     self.position.x += offset.x * scale;
     self.position.y += offset.y * scale;
     return self.position;
+}
+
+fn void? Other.init(&self, int n) meta::@Constructor
+{
+    if (n < 0) return NEGATIVE~;
+    self.count = n;
+}
+
+fn void Other.add(&self, int n) meta::@Method { self.count += n; }
+
+fn void Owned.init(&self) meta::@DefaultConstructor { owned_initialized = true; }
+
+fn int copy_owned(Lua* lua) @local
+{
+    Owned value = { 1 };
+    script::push_detached_component(lua, { meta::describe(Owned), &value, Owned::size, null });
+    return 1;
 }
 
 fn void release_owned(void* data) @local {}

@@ -62,7 +62,9 @@ fn int invoke_method(Lua* lua, TypeDesc* type, Method* method, int first, Receiv
     CallSlot result;
     if (method.result && !method.returns_self)
     {
-        void* data = scratch(lua, method.result, &output[0], $Typeof(output)::size);
+        // A component constructor writes directly into the checked userdata at the stack top.
+        void* data = method.result.kind == COMPONENT ? push_detached_storage(lua, method.result) :
+            scratch(lua, method.result, &output[0], $Typeof(output)::size);
         result = { method.result, data, method.result.size, null };
     }
     CallSlot* out = result.data ? &result : null;
@@ -90,7 +92,7 @@ fn int invoke_method(Lua* lua, TypeDesc* type, Method* method, int first, Receiv
         return 1;
     }
     if (!result.data) return 0;
-    push_value(lua, result.type, result.data);
+    if (result.type.kind != COMPONENT) push_value(lua, result.type, result.data);
     return 1;
 }
 
