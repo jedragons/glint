@@ -13,6 +13,7 @@ extern "C" {
 #endif
 
 typedef struct gmod_Modules gmod_Modules;
+typedef struct gdecl_Binder gdecl_Binder;
 
 #if GLINT_PLATFORM_WINDOWS
 #define GMOD_EXPORT __declspec(dllexport)
@@ -22,7 +23,7 @@ typedef struct gmod_Modules gmod_Modules;
 #define GMOD_EXPORT
 #endif
 
-#define GMOD_ABI_VERSION 5u
+#define GMOD_ABI_VERSION 6u
 
 /// Put this first in a designated initializer, including for static modules.
 #define GMOD_INIT .abi_version = GMOD_ABI_VERSION, .struct_size = sizeof(gmod_Module)
@@ -34,6 +35,10 @@ typedef struct gmod_Host {
 } gmod_Host;
 
 typedef bool (*gmod_ModuleImport)(gmod_Modules* modules, gecs_World* world, void* user);
+
+/// Record only this module's declarations using runtime/declarations.h.
+/// The binder is borrowed for the call. Leave runtime initialization to import and load.
+typedef bool (*gmod_ModuleBind)(gdecl_Binder* binder, void* user);
 
 /// Fallible lifecycle hook.
 ///
@@ -93,6 +98,9 @@ typedef struct gmod_Module {
 
     /// Side-effect-free veto: false leaves all modules loaded for a later retry.
     gmod_ModuleCanUnload can_unload;
+
+    /// Optional standalone hook. Runtime import and lifecycle operations never call it.
+    gmod_ModuleBind bind;
 } gmod_Module;
 
 /// Entry point type for a shared module.

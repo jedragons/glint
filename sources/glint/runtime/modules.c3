@@ -1,7 +1,7 @@
 module glint::runtime;
 import glint::ecs;
 
-const uint ABI_VERSION = 5;
+const uint ABI_VERSION = 6;
 
 typedef Modules = void;
 
@@ -12,6 +12,7 @@ struct Host
 }
 
 alias ModuleImport = fn bool(Modules* modules, World* world, void* user);
+alias ModuleBind = fn bool(Binder* binder, void* user);
 alias ModuleRun = fn bool(World* world, void* user, char* error, usz error_size);
 alias ModuleCanUnload = fn bool(World* world, void* user);
 alias ModuleHook = fn void(World* world, void* user);
@@ -61,6 +62,7 @@ struct Module
     int render_order;
     ModuleConfig config;
     ModuleCanUnload can_unload;
+    ModuleBind bind;
 }
 
 alias DescriptorFn = fn Module*();
