@@ -11,6 +11,7 @@ struct Vec2 meta::@Value("Vec2") luau::@Table luau::@Type("glint.Vec2")
 macro Vec2.statics(Vec2* $unused = null) => meta::@statics(vec_zero, vec_dot);
 
 fn Vec2 vec_zero() meta::@Name("zero") => {};
+
 fn float vec_dot(Vec2 a, Vec2 b) meta::@Name("dot") => a.x * b.x + a.y * b.y;
 
 extern fn float hypotf(float x, float y) @local @cname("hypotf");

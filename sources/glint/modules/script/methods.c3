@@ -6,13 +6,27 @@ import std::core::mem;
 fn void push_statics(Lua* lua, TypeDesc* type, int extra_fields = 0)
 {
     int count = extra_fields;
-    foreach (&method : type.methods) if (method.kind == STATIC) count++;
+    foreach (&method : type.methods)
+    {
+        if (method.kind == STATIC)
+        {
+            count += 1;
+        }
+    }
+
     lua.create_table(count);
     Method* general = type.constructor(GENERAL);
     foreach (&method : type.methods)
     {
-        if (method.kind != STATIC) continue;
-        if (method.constructor == DEFAULT && general) continue;
+        if (method.kind != STATIC)
+        {
+            continue;
+        }
+        if (method.constructor == DEFAULT && general)
+        {
+            continue;
+        }
+
         lua.push_light_userdata(type);
         lua.push_light_userdata(method);
         lua.create_c_function(method.name, &call_static, 2);
@@ -26,8 +40,12 @@ fn int call_static(Lua* lua) @local
     Method* method = lua.capture(2);
     if (method.constructor == GENERAL && !lua.top())
     {
-        if (Method* empty = type.constructor(DEFAULT)) method = empty;
+        if (Method* empty = type.constructor(DEFAULT))
+        {
+            method = empty;
+        }
     }
+
     return invoke_method{CallSlot}(lua, type, method, 1, {});
 }
 
@@ -39,9 +57,14 @@ fn int invoke_method(Lua* lua, TypeDesc* type, Method* method, int first, Receiv
     int supplied = lua.top() - first + 1;
     if (supplied > count || (supplied < count && !method.zero_defaults))
     {
-        if (method.zero_defaults) lua.raisef("%s.%s expects at most %d arguments", type.name, method.name, count);
+        if (method.zero_defaults)
+        {
+            lua.raisef("%s.%s expects at most %d arguments", type.name, method.name, count);
+        }
+
         lua.raisef("%s.%s expects %d arguments", type.name, method.name, count);
     }
+
     // Common calls through Rect.new fit on the stack, including the result.
     raw::luaL_checkstack(lua, count + 4, "reflected method arguments");
     CallSlot[4] slots;
@@ -59,6 +82,7 @@ fn int invoke_method(Lua* lua, TypeDesc* type, Method* method, int first, Receiv
         }
         args[i] = { param.type, data, param.type.size, null };
     }
+
     CallSlot result;
     if (method.result && !method.returns_self)
     {
@@ -72,7 +96,11 @@ fn int invoke_method(Lua* lua, TypeDesc* type, Method* method, int first, Receiv
     $else
         status = receiver.invoke(method, args, (usz)count, out);
     $endif
-    if (status == STALE_RECEIVER) lua.raisef("%s receiver no longer exists", type.name);
+
+    if (status == STALE_RECEIVER)
+    {
+        lua.raisef("%s receiver no longer exists", type.name);
+    }
     if (status == ABSENT)
     {
         lua.push_nil();
@@ -80,16 +108,28 @@ fn int invoke_method(Lua* lua, TypeDesc* type, Method* method, int first, Receiv
     }
     if (status == CALL_FAILED)
     {
-        if (result.fault_name) lua.raisef("native method %s.%s failed: %s", type.name, method.name, result.fault_name);
+        if (result.fault_name)
+        {
+            lua.raisef("native method %s.%s failed: %s", type.name, method.name, result.fault_name);
+        }
+
         lua.raisef("native method %s.%s failed", type.name, method.name);
     }
-    if (status != OK) lua.raisef("invalid native call to %s.%s", type.name, method.name);
+    if (status != OK)
+    {
+        lua.raisef("invalid native call to %s.%s", type.name, method.name);
+    }
+
     if (method.returns_self)
     {
         lua.duplicate(self_index);
         return 1;
     }
-    if (!result.data) return 0;
+    if (!result.data)
+    {
+        return 0;
+    }
+
     push_value(lua, result.type, result.data);
     return 1;
 }

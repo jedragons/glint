@@ -58,28 +58,55 @@ macro TypeDesc* describe($Type) => &schema::DESC{$Type};
 
 fn Field* TypeDesc.field(&self, ZString name) @export("gmeta_TypeDesc_field")
 {
-    if (!self || !name) return null;
+    if (!self || !name)
+    {
+        return null;
+    }
+
     foreach (&entry : self.fields)
     {
-        if (entry.name == name) return entry;
+        if (entry.name == name)
+        {
+            return entry;
+        }
     }
+
     return null;
 }
 
 fn Method* TypeDesc.method(&self, ZString name, MethodKind kind) @export("gmeta_TypeDesc_method")
 {
-    if (!self || !name) return null;
+    if (!self || !name)
+    {
+        return null;
+    }
+
     foreach (&entry : self.methods)
     {
-        if (entry.kind == kind && entry.name == name) return entry;
+        if (entry.kind == kind && entry.name == name)
+        {
+            return entry;
+        }
     }
+
     return null;
 }
 
 fn Method* TypeDesc.constructor(&self, ConstructorKind role) @export("gmeta_TypeDesc_constructor")
 {
-    if (!self || role == NONE) return null;
-    foreach (&entry : self.methods) if (entry.constructor == role) return entry;
+    if (!self || role == NONE)
+    {
+        return null;
+    }
+
+    foreach (&entry : self.methods)
+    {
+        if (entry.constructor == role)
+        {
+            return entry;
+        }
+    }
+
     return null;
 }
 
@@ -174,7 +201,8 @@ macro Method describe_constructor($Type, $kind) @local
 macro Parameter[] constructor_parameters($Type, $kind) @local
 {
     $switch $kind:
-        $case DEFAULT: return {};
+        $case DEFAULT:
+            return {};
         $case GENERAL:
             Parameter[] $params = {};
             $foreach $field : $Type::members:
@@ -183,7 +211,8 @@ macro Parameter[] constructor_parameters($Type, $kind) @local
                 $endif
             $endforeach
             return $params;
-        $default: $error "Unsupported constructor role";
+        $default:
+            $error "Unsupported constructor role";
     $endswitch
 }
 
@@ -231,9 +260,12 @@ macro Parameter[] parameters_of($Fn, $first) @local
 macro TypeDesc* result_of($Type, $Return) @local
 {
     $switch:
-        $case $Return == void: return null;
-        $case $Return == $Type*: return &schema::DESC{$Type};
-        $default: return &schema::DESC{$Return};
+        $case $Return == void:
+            return null;
+        $case $Return == $Type*:
+            return &schema::DESC{$Type};
+        $default:
+            return &schema::DESC{$Return};
     $endswitch
 }
 
@@ -251,15 +283,25 @@ macro ZString[] enum_names_of($Type) @local
 macro Kind kind_of($Type) @local
 {
     $switch $Type::kind:
-        $case BOOL: return Kind.BOOL;
-        $case SIGNED_INT: return Kind.SIGNED_INT;
-        $case UNSIGNED_INT: return Kind.UNSIGNED_INT;
-        $case FLOAT: return Kind.FLOAT;
-        $case ENUM: return Kind.ENUM;
+        $case BOOL:
+            return Kind.BOOL;
+        $case SIGNED_INT:
+            return Kind.SIGNED_INT;
+        $case UNSIGNED_INT:
+            return Kind.UNSIGNED_INT;
+        $case FLOAT:
+            return Kind.FLOAT;
+        $case ENUM:
+            return Kind.ENUM;
         $case STRUCT:
-            $if meta::is_component($Type): return Kind.COMPONENT; $endif
-            $if meta::is_resource($Type): return Kind.RESOURCE; $endif
+            $if meta::is_component($Type):
+                return Kind.COMPONENT;
+            $endif
+            $if meta::is_resource($Type):
+                return Kind.RESOURCE;
+            $endif
             return Kind.VALUE;
-        $default: $error "Unsupported descriptor type " +++ $Type::name;
+        $default:
+            $error "Unsupported descriptor type " +++ $Type::name;
     $endswitch
 }
