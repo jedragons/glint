@@ -27,6 +27,7 @@ fn void? reflection_fixture()
             return FAILED~;
         }
     }
+    exercise_bridge(world, imported, modules)!;
     exercise_vm(&allocator, world, imported, modules, &owner)!;
     if (owner.references)
     {

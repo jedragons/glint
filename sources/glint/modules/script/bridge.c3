@@ -1,0 +1,340 @@
+module glint::modules::script::bridge;
+import glint::core, glint::ecs, glint::meta, glint::runtime;
+import std::core::mem, std::io;
+
+// Keep the adapter ABI in sync with bridge.h. A host borrows its world and
+// module users. Close every VM and its finalizers before freeing the host.
+struct Host
+{
+    World* world;
+    Registry registry;
+    char[512] diagnostic;
+    Attach attach;
+    void* user;
+}
+
+alias Attach = fn bool(Entity entity, ZString path, void* user);
+alias Publish = fn bool(void* vm, ZString name, Handle* handle);
+
+enum Tag : uint
+{
+    VOID, NIL, BOOL, NUMBER, STRING, OBJECT, METHOD, STATIC, DYNAMIC,
+}
+
+struct Value
+{
+    Tag kind;
+    double number;
+    ZString text;
+    usz length;
+    Handle* handle;
+}
+
+enum Role
+{
+    ENTITIES, ENTITY, NAMESPACE, SINGLETON, ATTACHED, OWNED, VIEW,
+}
+
+struct Handle
+{
+    Host* host;
+    Role role;
+    TypeDesc* type;
+    void* user;
+    usz references;
+    Entity entity;
+    ComponentRef ref;
+    Handle* root;
+    usz offset;
+}
+
+<* Collect and prepare the entire selection before publishing any globals. *>
+fn bool Host.prepare(&self, ModuleBinding[] modules, Modules* imported = null)
+{
+    Registry next = { .allocator = *self.world.mem() };
+    if (!next.collect(modules, imported) || !next.prepare(self.world))
+    {
+        self.fail("%s", next.error);
+        next.free();
+        return false;
+    }
+    if (self.registry.modules)
+    {
+        self.registry.free();
+    }
+    self.registry = next;
+    return true;
+}
+
+fn bool publish(Host* host, void* vm, Publish install) @export("gbridge_publish")
+{
+    Handle* entities = host.create(ENTITIES);
+    if (!entities || !install(vm, "Entity", entities))
+    {
+        return false;
+    }
+    foreach (&entry : host.registry.entries())
+    {
+        if (entry.type.kind == ENUM)
+        {
+            continue;
+        }
+        Handle* type = host.create(NAMESPACE, entry.type);
+        if (!type || !install(vm, entry.name, type))
+        {
+            return false;
+        }
+        if (entry.global_name)
+        {
+            Handle* instance = host.create(SINGLETON, entry.type);
+            if (!instance || !install(vm, entry.global_name, instance))
+            {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+fn bool get(Handle* self, ZString key, Value* out) @export("gbridge_get")
+{
+    *out = {};
+    Host* host = self.host;
+    TypeDesc* type = self.type;
+    switch (self.role)
+    {
+        case ENTITIES:
+        case ENTITY:
+            return self.get_entity(key, out);
+        case NAMESPACE:
+            foreach (item : type.constants)
+            {
+                if (item.name == key)
+                {
+                    return host.encode(type, item.data, out);
+                }
+            }
+            if (type.method(key, STATIC) || component_operation(type, key))
+            {
+                out.kind = STATIC;
+                return true;
+            }
+        default:
+            char* data = self.resolve();
+            if (!data)
+            {
+                return false;
+            }
+            if (Field* field = type.field(key))
+            {
+                if (field.view || (self.role == VIEW && field.type.kind == VALUE && !field.readonly))
+                {
+                    Handle* view = host.create(VIEW, field.type);
+                    if (!view)
+                    {
+                        return false;
+                    }
+                    view.root = self.root ? self.root : self;
+                    view.root.references++;
+                    view.offset = self.offset + field.offset;
+                    return out.object(view);
+                }
+                return host.encode(field.type, data + field.offset, out);
+            }
+            if (Method* getter = type.method(key, GETTER))
+            {
+                return self.invoke(getter, {}, out);
+            }
+            if (type.method(key, METHOD))
+            {
+                out.kind = self.role == SINGLETON ? Tag.STATIC : Tag.METHOD;
+                return true;
+            }
+    }
+    return host.fail("unknown member %s.%s", type.name, key);
+}
+
+fn bool set(Handle* self, ZString key, Value* value, bool* dynamic) @export("gbridge_set")
+{
+    *dynamic = false;
+    if (self.role == ENTITY)
+    {
+        return self.set_entity(key, value, dynamic);
+    }
+    if (self.role == NAMESPACE || self.role == ENTITIES)
+    {
+        return self.host.fail("%s is read-only", key);
+    }
+    char* data = self.resolve();
+    if (!data)
+    {
+        return false;
+    }
+    if (Field* field = self.type.field(key))
+    {
+        if (!field.readonly)
+        {
+            return self.host.decode(value, field.type, data + field.offset);
+        }
+    }
+    else if (Method* setter = self.type.method(key, SETTER))
+    {
+        Value ignored;
+        bool ok = self.invoke(setter, value[:1], &ignored);
+        dispose(self.host, &ignored);
+        return ok;
+    }
+    return self.host.fail("%s.%s is read-only or unknown", self.type.name, key);
+}
+
+fn bool call(Host* host, Handle* self, ZString key, Value* args, usz count, Value* out) @export("gbridge_call")
+{
+    *out = {};
+    Value[] inputs = count ? args[:(sz)count] : (Value[]){};
+    if (!self)
+    {
+        return host.global(key, inputs, out);
+    }
+    if (self.host != host)
+    {
+        return host.fail("invalid receiver");
+    }
+    if (self.role == ENTITY || self.role == ENTITIES)
+    {
+        return self.call_entity(key, inputs, out);
+    }
+    if (self.role == NAMESPACE && component_operation(self.type, key))
+    {
+        return self.component(key, inputs, out);
+    }
+    MethodKind kind = self.role == NAMESPACE ? MethodKind.STATIC : MethodKind.METHOD;
+    Method* method = self.type.method(key, kind);
+    if (!method)
+    {
+        return host.fail("unknown method %s.%s", self.type.name, key);
+    }
+    if (method.constructor != NONE)
+    {
+        ConstructorKind role = count ? ConstructorKind.GENERAL : ConstructorKind.DEFAULT;
+        if (Method* selected = self.type.constructor(role))
+        {
+            method = selected;
+        }
+    }
+    return self.invoke(method, inputs, out);
+}
+
+fn ZString operator_name(Handle* self, uint op) @export("gbridge_operator")
+{
+    if (!self.type || self.type.kind != VALUE || self.role == NAMESPACE || !op)
+    {
+        return null;
+    }
+    foreach (method : self.type.methods)
+    {
+        if ((uint)method.operator_kind == op)
+        {
+            return method.name;
+        }
+    }
+    return null;
+}
+
+fn ZString error(Host* host) @export("gbridge_error") => (ZString)&host.diagnostic[0];
+
+fn void dispose(Host* host, Value* value) @export("gbridge_dispose")
+{
+    if (value.kind == STRING)
+    {
+        core::free(host.world.mem(), value.text);
+    }
+    release(value.handle);
+    *value = {};
+}
+
+fn void release(Handle* handle) @export("gbridge_release")
+{
+    if (!handle || --handle.references)
+    {
+        return;
+    }
+    if (handle.role == OWNED && handle.type.destroy)
+    {
+        handle.type.destroy(handle.storage());
+    }
+    release(handle.root);
+    core::free(handle.host.world.mem(), handle);
+}
+
+fn Handle* Host.create(&self, Role role, TypeDesc* type = null)
+{
+    usz extra = role == OWNED ? type.size + type.alignment - 1 : 0;
+    Handle* handle = core::calloc(self.world.mem(), 1, Handle::size + extra);
+    if (!handle)
+    {
+        self.fail("cannot allocate script handle");
+        return null;
+    }
+    *handle = { .host = self, .role = role, .type = type, .references = 1 };
+    if (Declaration* entry = self.registry.find(type))
+    {
+        handle.user = entry.user;
+    }
+    return handle;
+}
+
+fn void* Handle.storage(&self) => mem::aligned_pointer(self + 1, (sz)self.type.alignment);
+
+// Reacquire the root on every access. Pool growth and removal both invalidate
+// raw addresses, and a new attachment can occupy the same row.
+fn void* Handle.resolve(&self)
+{
+    Host* host = self.host;
+    TypeDesc* type = self.type;
+    void* data;
+    switch (self.role)
+    {
+        case ATTACHED:
+            data = self.ref.resolve();
+            if (!data)
+            {
+                host.fail("%s component no longer exists", type.name);
+                return null;
+            }
+        case SINGLETON:
+            Component id = host.world.find_context(type.name);
+            if (host.world.singleton_meta(id) != type || !(data = host.world.get_context(id)))
+            {
+                host.fail("%s singleton is unavailable", type.name);
+                return null;
+            }
+        case VIEW:
+            char* root = self.root.resolve();
+            return root ? root + self.offset : null;
+        case OWNED:
+            data = self.storage();
+        default:
+            host.fail("expected an instance");
+            return null;
+    }
+    if (type.alive && !type.alive(data))
+    {
+        host.fail("%s is no longer alive", type.name);
+        return null;
+    }
+    return data;
+}
+
+fn bool Value.object(&self, Handle* handle)
+{
+    *self = { .kind = OBJECT, .handle = handle };
+    return handle != null;
+}
+
+fn bool Host.fail(&self, String format, args...)
+{
+    char[] buffer = self.diagnostic[:self.diagnostic.len - 1];
+    char[] message = io::bprintf(buffer, format, ...args) ?? buffer;
+    self.diagnostic[message.len] = 0;
+    return false;
+}
