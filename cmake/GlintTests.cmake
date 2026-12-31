@@ -32,6 +32,7 @@ add_executable(glint_suites_test
     modules/script/value_methods_test.c3
     modules/script/luau_raw_test.c3
     modules/script/luau_test.c3
+    runtime/declarations_test.c3
     engine.c
     "${CMAKE_CURRENT_BINARY_DIR}/core.c"
     "${CMAKE_CURRENT_BINARY_DIR}/modules.c"
@@ -108,6 +109,11 @@ function(glint_test_suite name source)
     endforeach()
     string(APPEND code "    return ${prefix}main(argc, argv);\n}\n\n")
     set_property(GLOBAL APPEND_STRING PROPERTY GLINT_TEST_${SUITE_GROUP}_SOURCES "${code}")
+    glint_register_suite(${name})
+endfunction()
+
+# Both the generated wrappers and C3 suites provide a gtest_<name>_run entry point.
+function(glint_register_suite name)
     set_property(GLOBAL APPEND_STRING PROPERTY GLINT_TEST_DECLARATIONS
         "int gtest_${name}_run(int argc, char** argv);\n")
     set_property(GLOBAL APPEND_STRING PROPERTY GLINT_TEST_COMMANDS
