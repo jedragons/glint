@@ -1,6 +1,7 @@
 include(${PROJECT_SOURCE_DIR}/cmake/GlintTests.cmake)
 
 glint_add_test(luau modules/script/luau_test.c)
+glint_add_test(quickjs modules/script/quickjs_test.c)
 add_test(NAME glint_luau_exports
     COMMAND "${CMAKE_COMMAND}" -P "${CMAKE_CURRENT_SOURCE_DIR}/modules/script/luau_exports.cmake"
 )
