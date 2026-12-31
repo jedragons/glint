@@ -20,7 +20,8 @@ glint_add_test(watcher platform/watcher_test.c)
 glint_adapter_test(rendering platform/rendering_test.c)
 glint_adapter_test(audio platform/audio_test.c)
 
-glint_add_test(declarations runtime/declarations_test.c)
+glint_register_suite(declarations)
+add_test(NAME glint_declarations COMMAND glint_suites_test declarations)
 glint_add_test(modules runtime/modules_test.c)
 glint_shared_module_test(glint_shared_module runtime/shared_module.c runtime/shared_module_host.c)
 

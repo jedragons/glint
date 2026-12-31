@@ -11,6 +11,5 @@
 #include "./modules/types/lib.c"
 #include "./modules/vfs/lib.c"
 #include "./modules/window/lib.c"
-#include "./runtime/declarations.c"
 #include "./runtime/modules.c"
 #include "./vfs/lib.c"
