@@ -50,6 +50,7 @@ set(GLINT_C3_SOURCES
     "${PROJECT_SOURCE_DIR}/sources/glint/runtime/config.c3"
     "${PROJECT_SOURCE_DIR}/sources/glint/runtime/declarations.c3"
     "${PROJECT_SOURCE_DIR}/sources/glint/modules/catalog.c3"
+    "${PROJECT_SOURCE_DIR}/sources/glint/modules/script/definitions.c3"
     "${PROJECT_SOURCE_DIR}/sources/glint/runtime/modules.c3"
     "${PROJECT_SOURCE_DIR}/sources/glint/modules/assets/cache.c3"
     "${PROJECT_SOURCE_DIR}/sources/glint/modules/assets/module.c3"

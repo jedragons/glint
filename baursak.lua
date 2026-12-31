@@ -59,14 +59,29 @@ task("check:fix", {
 	depends = { "tidy:fix", "luau:check" },
 })
 
+--- Share one configured host build between the analyzer and the definition exporter
+task("build:host", {
+	run = function()
+		run("configure")
+		run("build")
+	end,
+})
+
 --- Run clang-tidy on engine C sources and headers
 task("tidy", {
 	args = { { name = "args", optional = true } },
 	tools = { "cmake", "ninja", "c3c", "run-clang-tidy" },
+	depends = { "build:host" },
 	run = function(args)
-		run("configure")
-		run("build")
-		local cmd = { "run-clang-tidy", "-quiet", "-p", "build/default", "sources/.*\\.c$", "sources/.*\\.h$" }
+		local cmd = {
+			"run-clang-tidy",
+			"-quiet",
+			"-checks=clang-analyzer-*,clang-diagnostic-*",
+			"-p",
+			"build/default",
+			"sources/.*\\.c$",
+			"sources/.*\\.h$",
+		}
 		if args.args and args.args ~= "" then
 			for arg in args.args:gmatch("%S+") do
 				table.insert(cmd, arg)
@@ -84,8 +99,30 @@ task("tidy:fix", {
 	end,
 })
 
+--- Generate a temporary definition file for checks without editing the source tree
+task("definitions:build", {
+	depends = { "build:host" },
+	run = function()
+		local bin = is_plat("windows") and "glint_definitions.exe" or "glint_definitions"
+		sh({
+			tostring(fs.path("build") / "default" / "sources" / bin),
+			"build/default/glint.d.luau",
+			"definitions/glint.d.luau",
+		})
+	end,
+})
+
+--- Refresh the generated section used by editors
+task("definitions", {
+	depends = { "definitions:build" },
+	run = function()
+		sh({ "cmake", "-E", "copy_if_different", "build/default/glint.d.luau", "definitions/glint.d.luau" })
+	end,
+})
+
 --- Type-check Luau examples with luau-lsp
 task("luau:check", {
+	depends = { "definitions:build" },
 	tools = { "luau-lsp" },
 	run = function()
 		sh({
@@ -93,7 +130,7 @@ task("luau:check", {
 			"analyze",
 			"--platform=standard",
 			"--flag:LuauSolverV2=true",
-			"--definitions=@glint=definitions/glint.d.luau",
+			"--definitions=@glint=build/default/glint.d.luau",
 			"examples",
 		})
 	end,

@@ -7,6 +7,13 @@ add_library(glint STATIC
 glint_compile_c3(glint)
 add_library(Glint::glint ALIAS glint)
 
+if(NOT CMAKE_CROSSCOMPILING)
+    add_executable(glint_definitions "${PROJECT_SOURCE_DIR}/tools/definitions.c3")
+    set_target_properties(glint_definitions PROPERTIES LINKER_LANGUAGE CXX)
+    glint_compile_c3(glint_definitions)
+    target_link_libraries(glint_definitions PRIVATE glint)
+endif()
+
 target_compile_features(glint PUBLIC c_std_11)
 
 target_include_directories(glint PUBLIC
