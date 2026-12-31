@@ -58,18 +58,23 @@ const gmod_ModuleConfigEntry* gmod_ModuleConfig_get(const gmod_ModuleConfig* con
     return NULL;
 }
 
-const gmod_ModuleConfig* gmod_Modules_config(const gmod_Modules* modules, const char* name) {
+const gmod_Module* gmod_Modules_find(const gmod_Modules* modules, const char* name) {
     if (modules == NULL || name == NULL) {
         return NULL;
     }
 
     for (size_t i = 0; i < modules->count; i++) {
         if (strcmp(modules->entries[i].module.name, name) == 0) {
-            return &modules->entries[i].module.config;
+            return &modules->entries[i].module;
         }
     }
 
     return NULL;
+}
+
+const gmod_ModuleConfig* gmod_Modules_config(const gmod_Modules* modules, const char* name) {
+    const gmod_Module* module = gmod_Modules_find(modules, name);
+    return module != NULL ? &module->config : NULL;
 }
 
 gmod_Modules* gmod_Modules_new(gecs_World* world) {

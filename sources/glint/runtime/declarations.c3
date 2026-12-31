@@ -1,5 +1,5 @@
 module glint::runtime;
-import glint::meta;
+import glint::meta, glint::ecs;
 import std::core::mem, std::core::mem::alloc;
 import std::io, std::sort;
 
@@ -11,6 +11,7 @@ struct ModuleBinding
 }
 
 alias ModuleBind = fn bool(Binder* binder, void* user);
+alias Prepare = fn bool(World* world);
 
 struct Declaration
 {
@@ -18,6 +19,8 @@ struct Declaration
     ZString name;
     TypeDesc* type;
     ZString global_name;
+    Prepare prepare;
+    void* user;
 }
 
 <*
@@ -41,6 +44,34 @@ struct Binder
     Registry* registry;
     Binder* next;
     ZString name;
+    void* user;
+}
+
+<*
+ Bind the entire selection before resolving cross-module references.
+ At startup use the imported descriptors, including host-provided context.
+*>
+fn bool Registry.collect(&self, ModuleBinding[] modules, Modules* imported = null)
+{
+    foreach (source : modules)
+    {
+        if (imported)
+        {
+            Module* active = find_module(imported, source.descriptor.name);
+            if (!active)
+            {
+                continue;
+            }
+            source.descriptor = *active;
+        }
+
+        if (!self.bind(&source))
+        {
+            return false;
+        }
+    }
+
+    return self.resolve();
 }
 
 <*
@@ -85,6 +116,7 @@ fn bool Registry.bind(&self, ModuleBinding* source)
     }
 
     sz first = self.count;
+    binder.user = source.descriptor.user;
     self.binding = true;
     bool ok = source.bind(binder, source.descriptor.user);
     self.binding = false;
@@ -107,8 +139,25 @@ fn bool Registry.bind(&self, ModuleBinding* source)
     return true;
 }
 
+<* Capture registration code now, run it only when installing into a live world. *>
+macro bool Binder.@declare(&self, $Type, ZString name = null, ZString global_name = null)
+{
+    TypeDesc* type = meta::describe($Type);
+    Prepare prepare = null;
+    $if meta::is_component($Type):
+        prepare = fn bool(World* world) => (bool)world.@register_component($Type);
+    $endif
+    $if meta::is_singleton($Type):
+        prepare = fn bool(World* world)
+        {
+            return @ok(world.@singleton($Type)) || @ok(world.@bind_singleton($Type));
+        };
+    $endif
+    return self.declare_type(name ? name : type.name, type, global_name, prepare);
+}
+
 <* A failed declaration aborts the entire bind even if the hook ignores the return value. *>
-fn bool Binder.declare_type(&self, ZString name, TypeDesc* type, ZString global_name = null)
+fn bool Binder.declare_type(&self, ZString name, TypeDesc* type, ZString global_name = null, Prepare prepare = null)
 {
     Registry* registry = self.registry;
     if (!registry || registry.error.len)
@@ -128,7 +177,7 @@ fn bool Binder.declare_type(&self, ZString name, TypeDesc* type, ZString global_
         return registry.fail("%s: invalid singleton global for %s", self.name, name);
     }
 
-    Declaration entry = { self.name, name, type, global_name };
+    Declaration entry = { self.name, name, type, global_name, prepare, self.user };
     if (!registry.append(entry))
     {
         return registry.fail("%s: out of memory declaring %s", self.name, name);
@@ -251,9 +300,18 @@ fn bool Declaration.has_name(&self, ZString name) @local => self.name == name ||
 fn bool Registry.references(&self, Declaration* entry) @local
 {
     TypeDesc* type = entry.type;
-    if ((type.fields.len && !type.fields.ptr) || (type.methods.len && !type.methods.ptr))
+    if ((type.fields.len && !type.fields.ptr) || (type.methods.len && !type.methods.ptr) ||
+        (type.constants.len && !type.constants.ptr))
     {
         return self.fail("%s.%s: missing members", entry.module_name, entry.name);
+    }
+
+    foreach (item : type.constants)
+    {
+        if (type.kind != VALUE || !named(item.name) || !item.data)
+        {
+            return self.fail("%s.%s: invalid constant", entry.module_name, entry.name);
+        }
     }
 
     foreach (&field : type.fields)
@@ -293,7 +351,8 @@ fn bool Registry.check_type(&self, Declaration* entry, ZString member, TypeDesc*
     {
         return self.fail("%s.%s: unnamed member", entry.module_name, entry.name);
     }
-    if (type && (type.kind <= Kind.FLOAT || self.find(type)))
+    if (type && (type.kind <= Kind.FLOAT || type.kind == CONTEXT || type.kind == STRING ||
+        type.kind == ZSTRING || self.find(type)))
     {
         return true;
     }
@@ -314,7 +373,7 @@ fn Binder* Registry.new_binder(&self, ZString name) @local
     Binder* binder = alloc::malloc_try(self.allocator, Binder::size + size) ?? null;
     if (binder)
     {
-        *binder = { self, null, (ZString)(binder + 1) };
+        *binder = { self, null, (ZString)(binder + 1), null };
         mem::copy(binder.name, name, size);
     }
 
@@ -376,7 +435,8 @@ fn void Registry.truncate(&self, sz count) @local
     }
 }
 
-fn bool Registry.fail(&self, String format, args...) @local
+<* Record the diagnostic from a declaration hook or a backend in registry-owned storage. *>
+fn bool Registry.fail(&self, String format, args...)
 {
     char[] buffer = self.diagnostic[..];
     self.error = (String)(io::bprintf(buffer, format, ...args) ?? buffer);

@@ -11,7 +11,7 @@ struct SingletonHandle @local luau::@Type("glint.Singleton")
 // retained across unload. A fluent result refers to the current receiver.
 struct Signature @local
 {
-    TypeDesc*[] parameters;
+    Parameter[] parameters;
     TypeDesc* result;
     bool fluent, fallible, nullable;
 }
@@ -72,11 +72,11 @@ fn int singleton_index(Lua* lua) @local
     // Capture the proxy and Luau's copy of the member name along with its signature.
     lua.duplicate(1);
     lua.duplicate(2);
-    Signature* signature = lua.create_userdata(Signature, (usz)method.parameters.len * TypeDesc*::size);
-    signature.parameters = ((TypeDesc**)(signature + 1))[:method.parameters.len];
+    Signature* signature = lua.create_userdata(Signature, (usz)method.parameters.len * Parameter::size);
+    signature.parameters = ((Parameter*)(signature + 1))[:method.parameters.len];
     foreach (i, param : method.parameters)
     {
-        signature.parameters[i] = param.type;
+        signature.parameters[i] = { .type = param.type, .optional = param.optional };
     }
 
     signature.fluent = method.returns_self;
@@ -141,7 +141,7 @@ fn bool Signature.matches(&self, Method* method)
     }
     foreach (i, param : method.parameters)
     {
-        if (self.parameters[i] != param.type)
+        if (self.parameters[i].type != param.type || self.parameters[i].optional != param.optional)
         {
             return false;
         }

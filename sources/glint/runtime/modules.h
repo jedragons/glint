@@ -125,6 +125,10 @@ bool gmod_Modules_free(galloc_Allocator* alloc, gmod_Modules* modules);
 /// dependencies remain available if a later import fails.
 bool gmod_Modules_import(galloc_Allocator* alloc, gmod_Modules* modules, gmod_Module module);
 
+/// Borrow the imported descriptor, including the host's user pointer, until
+/// the next import or manager destruction. Returns NULL for an absent module.
+const gmod_Module* gmod_Modules_find(const gmod_Modules* modules, const char* name);
+
 /// Look up a module's configuration; NULL if the module is absent.
 ///
 /// # Ownership
