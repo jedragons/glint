@@ -1,5 +1,5 @@
 module glint::modules::types;
-import glint::math, luau;
+import glint::math, glint::meta, glint::modules::script, luau;
 
 struct LuaService
 {
@@ -31,10 +31,12 @@ fn bool bind(Allocator* allocator, Lua* lua) @export("gtypes_bindings_bind")
     install_vec2_ops(allocator, lua, -1);
     lua.get_field(-1, "__vec2_methods");
     lua.set_field(-2, "__index");
-    lua.pop();
+    lua.set_registry_value_by_ptr(meta::describe(Vec2));
 
-    lua.set_global_table("Vec2", { { "new", luau::wrap(&vec_new) } });
-    lua.set_global_table("Rect", { { "new", luau::wrap(&rect_new) } });
+    script::push_statics(lua, meta::describe(Vec2));
+    lua.set_global(meta::type_name(Vec2));
+    script::push_statics(lua, meta::describe(Rect));
+    lua.set_global(meta::type_name(Rect));
     lua.create_table();
     lua.add_methods({ { "new", &color_new } });
     lua.create_table();
@@ -67,13 +69,6 @@ fn void install_vec2_ops(Allocator* allocator, Lua* lua, int index) @export("gty
 fn void push_vec2(Allocator* allocator, Lua* lua, float x, float y) @export("gtypes_bindings_push_vec2")
 {
     lua.pack((Vec2){ x, y });
-}
-
-fn Vec2 vec_new(Opt{float} x, Opt{float} y) @local => { x.or(0), y.or(0) };
-
-fn Rect rect_new(Opt{float} x, Opt{float} y, Opt{float} w, Opt{float} h) @local
-{
-    return { x.or(0), y.or(0), w.or(0), h.or(0) };
 }
 
 fn Opt{Vec2} normalize(Vec2 v) @local

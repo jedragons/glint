@@ -40,7 +40,7 @@ fn int find_component(Lua* lua) @local
     ComponentBinding* binding = lua.create_userdata(ComponentBinding);
     *binding = { world, id, type };
     int context = lua.top();
-    lua.create_table(4);
+    push_statics(lua, type, 4);
     lua.add_methods({
         { "set", &component_set },
         { "get", &component_get },
@@ -118,7 +118,7 @@ fn int component_index(Lua* lua) @local
     if (getter) return invoke(lua, handle, getter, 3);
     Method* method = type.method(name, METHOD);
     if (!method) lua.raisef("unknown member %s.%s", type.name, name);
-    // One unbound function per static method, shared by every live receiver.
+    // One unbound function per instance method, shared by every live receiver.
     lua.registry_value_by_ptr(method);
     if (lua.is_nil(-1))
     {
@@ -179,59 +179,5 @@ fn char* ComponentHandle.resolve(&self, Lua* lua)
 {
     char* data = self.ref.resolve();
     if (!data) lua.raisef("%s component no longer exists", self.type.name);
-    return data;
-}
-
-<* Decode arguments before resolving the live receiver for the native call. *>
-fn int invoke_method(Lua* lua, TypeDesc* type, Method* method, int first, Receiver receiver, int self_index = 1)
-    <Receiver> @private
-{
-    int count = (int)method.parameters.len;
-    if (lua.top() - first + 1 != count)
-    {
-        lua.raisef("%s.%s expects %d arguments", type.name, method.name, count);
-    }
-    // Keep ordinary scalar properties and single-argument methods allocation-free.
-    raw::luaL_checkstack(lua, count + 4, "reflected method arguments");
-    CallSlot single;
-    ulong arg_data, result_data;
-    CallSlot* args = count <= 1 ? &single : raw::lua_newuserdata(lua, (usz)count * CallSlot::size);
-    foreach (i, param : method.parameters)
-    {
-        void* data = scratch(lua, param.type, count == 1 ? &arg_data : null);
-        read_value(lua, first + (int)i, param.type, data);
-        args[i] = { param.type, data, param.type.size };
-    }
-    CallSlot result;
-    if (method.result && !method.returns_self)
-    {
-        result = { method.result, scratch(lua, method.result, &result_data), method.result.size };
-    }
-    CallStatus status = receiver.invoke(method, args, (usz)count, result.data ? &result : null);
-    if (status == STALE_RECEIVER) lua.raisef("%s receiver no longer exists", type.name);
-    if (status == CALL_FAILED) lua.raisef("native method %s.%s failed", type.name, method.name);
-    if (status != OK) lua.raisef("invalid native call to %s.%s", type.name, method.name);
-    if (method.returns_self)
-    {
-        lua.duplicate(self_index);
-        return 1;
-    }
-    if (!result.data) return 0;
-    push_value(lua, result.type, result.data);
-    return 1;
-}
-
-// Luau errors unwind past native cleanup. Keep larger or over-aligned temporaries
-// rooted in the current VM frame so both success and failure release them.
-fn void* scratch(Lua* lua, TypeDesc* type, ulong* local_data = null) @local
-{
-    if (local_data && type.size <= ulong::size && type.alignment <= ulong::alignment)
-    {
-        *local_data = 0;
-        return local_data;
-    }
-    void* bytes = raw::lua_newuserdata(lua, type.size + type.alignment - 1);
-    void* data = mem::aligned_pointer(bytes, (sz)type.alignment);
-    mem::clear(data, (sz)type.size);
     return data;
 }

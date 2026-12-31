@@ -1,5 +1,5 @@
 module glint::tests::components;
-import glint::ecs, glint::meta, luau;
+import glint::ecs, glint::meta, glint::modules::script, luau;
 
 struct Point meta::@Value("Point")
 {
@@ -25,16 +25,41 @@ struct Stats meta::@Component("game.Stats")
 
 struct Owned meta::@Component("Owned") { int count; }
 struct Other meta::@Component("Other") { int count; }
+struct Texture meta::@Resource("Texture") { int width; }
 
 fn bool test_components(World* world, Lua* lua) @export("gtest_script_components")
 {
     if (!world.@register_component(Stats) || !world.@register_component(Other) ||
         !world.@register_component(Owned, &release_owned)) return false;
+    script::push_statics(lua, meta::describe(Texture));
+    lua.set_global("Texture");
+    if (catch lua.exec(STATICS, "=statics")) return false;
     if (catch lua.exec(FIELDS, "=fields")) return false;
     if (catch lua.exec(METHODS, "=methods")) return false;
     if (catch lua.exec(LIFETIME, "=lifetime")) return false;
     return lua.top() == 0;
 }
+
+const String STATICS = `
+    local Stats = Component.find("game.Stats")
+    local offset = Stats.offset
+    local p = offset({x = 2, y = 3}, 4, 5)
+    assert(p.x == 6 and p.y == 8)
+    local ok, err = pcall(offset, p, 1)
+    assert(not ok and string.find(err, "game.Stats.offset expects 3 arguments", 1, true))
+    assert(not pcall(offset, p, false, 1))
+    local e = spawn()
+    local s = Stats.set(e)
+    assert(not pcall(function() return s.offset end))
+    Stats.remove(e)
+    assert(offset(p, 1, 2).y == 10)
+    assert(not pcall(offset, s, 1, 2))
+    assert(Texture.supports(64) and not Texture.supports(0))
+    assert(Texture.width == nil and Texture.get == nil)
+    assert(select("#", Texture.check(1)) == 0)
+    ok, err = pcall(Texture.check, 0)
+    assert(not ok and string.find(err, "native method Texture.check failed", 1, true))
+`;
 
 const String FIELDS = `
     local Stats = Component.find("game.Stats")
@@ -126,6 +151,17 @@ const String LIFETIME = `
     assert(not pcall(Stats.has, e))
     assert(not pcall(Stats.remove, e))
 `;
+
+macro Stats.statics(Stats* $unused = null) => meta::@statics(offset_point);
+fn Point offset_point(Point p, float x, float y) meta::@Name("offset") => { p.x + x, p.y + y };
+
+macro Texture.statics(Texture* $unused = null) => meta::@statics(supports, check);
+fn bool supports(int width) => width > 0;
+faultdef INVALID_WIDTH;
+fn void? check(int width)
+{
+    if (!supports(width)) return INVALID_WIDTH~;
+}
 
 fn int Stats.read(self) meta::@Get("total") => self.current;
 fn void Stats.write(&self, int n) meta::@Set("total") { self.current = n; }

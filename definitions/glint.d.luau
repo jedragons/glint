@@ -42,6 +42,8 @@ export type ComponentType = {
     get: (entity: Entity) -> ComponentRef,
     has: (entity: Entity) -> boolean,
     remove: (entity: Entity) -> (),
+    -- Additional static functions depend on the component registered by the game.
+    [string]: (...any) -> ...any,
 }
 
 declare Component: {
@@ -132,7 +134,11 @@ declare extern type Vec2 with
     function normalize(self): Vec2?
 end
 
-declare Vec2: { new: (x: number?, y: number?) -> Vec2 }
+declare Vec2: {
+    new: (x: number?, y: number?) -> Vec2,
+    zero: () -> Vec2,
+    dot: (a: Vec2, b: Vec2) -> number,
+}
 
 export type Rect = { x: number, y: number, w: number, h: number }
 declare Rect: { new: (x: number?, y: number?, w: number?, h: number?) -> Rect }

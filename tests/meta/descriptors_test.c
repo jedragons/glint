@@ -44,6 +44,31 @@ GUNIT_TEST(invoke_counter,
     gunit_assert("void method", reset->invoke(receiver, NULL, 0, NULL) == GMETA_OK && counter == 0);
 )
 
+GUNIT_TEST(invoke_statics,
+    const gmeta_TypeDesc* type = gmeta_TypeDesc_field(gtest_meta_example(), "position")->type;
+    const gmeta_Method* origin = gmeta_TypeDesc_method(type, "origin", GMETA_STATIC);
+    const gmeta_Method* dot = gmeta_TypeDesc_method(type, "dot", GMETA_STATIC);
+    gunit_assert("factory signature", origin && origin->parameter_count == 0 && origin->result == type);
+    gunit_assert("static only", dot && !dot->pointer_receiver && !dot->returns_self &&
+        !gmeta_TypeDesc_method(type, "dot", GMETA_METHOD));
+    gunit_assert("both arguments explicit", dot->parameter_count == 2 && dot->parameters[0].type == type &&
+        dot->parameters[1].type == type && strcmp(dot->parameters[0].name, "a") == 0);
+
+    gmeta__Point a = {1, 2};
+    gmeta__Point b = {4, 8};
+    float product = 0;
+    gmeta_CallSlot none = {0};
+    gmeta_CallSlot args[] = {{type, &a, sizeof(a)}, {type, &b, sizeof(b)}};
+    gmeta_CallSlot result = {dot->result, &product, sizeof(product)};
+    gunit_assert("reject receiver", dot->invoke(args[0], args, 2, &result) == GMETA_INVALID_RECEIVER);
+    gunit_assert("require both arguments", dot->invoke(none, args, 1, &result) == GMETA_INVALID_ARITY);
+    gmeta_CallSlot invalid[] = {result, args[1]};
+    gunit_assert("validate argument zero", dot->invoke(none, invalid, 2, &result) == GMETA_INVALID_ARGUMENT);
+    gunit_assert("dot product", dot->invoke(none, args, 2, &result) == GMETA_OK && product == 20);
+    gunit_assert("missing output", origin->invoke(none, NULL, 0, NULL) == GMETA_INVALID_RESULT);
+    gunit_assert("zero-argument factory", origin->invoke(none, NULL, 0, &args[0]) == GMETA_OK && a.x == 0 && a.y == 0);
+)
+
 GUNIT_TEST(invoke_by_value,
     const gmeta_TypeDesc* type = gmeta_TypeDesc_field(gtest_meta_example(), "position")->type;
     const gmeta_Method* plus = gmeta_TypeDesc_method(type, "plus", GMETA_METHOD);

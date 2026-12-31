@@ -7,6 +7,7 @@ enum MethodKind : uint
     METHOD,
     GETTER,
     SETTER,
+    STATIC,
 }
 
 <* Validate the reflected declaration, then register its native layout under the public name. *>
@@ -49,6 +50,33 @@ macro type_name($Type)
 
 <* Pass a name from $Type::methods. The result also exposes the function signature via .type. *>
 macro reflect_method($Type, $name) => $reflect($Type.$eval($name));
+
+<*
+ Associate free functions with a type in its declaring module, e.g.
+ macro Point.statics(Point* $unused = null) => meta::@statics(point_new, dot);
+
+ Capture both the declaration (names and tags) and the typed address (invocation).
+ The schema module need not import the module that defines the functions.
+*>
+macro @statics(#func, ...)
+{
+    var $entries = { { $reflect(#func), & #func } };
+    $if $vaarg.len:
+        $entries +++= @statics(...$vaarg);
+    $endif
+    return $entries;
+}
+
+macro statics_of($Type)
+{
+    $if $defined($Type.statics()):
+        return $Type.statics();
+    $else
+        return {};
+    $endif
+}
+
+macro first_argument($kind) => $kind == MethodKind.STATIC ? 0 : 1;
 
 macro method_name($method)
 {

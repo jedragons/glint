@@ -6,6 +6,14 @@ import std::core::mem, std::core::ascii, std::math;
 // in both directions, including on platforms with 64-bit native integers.
 const long MAX_EXACT_INTEGER @local = 9007199254740991;
 
+<* The userdata metatable on top exposes this value through lifetime-checked field reads. *>
+fn void register_value_view(Lua* lua, TypeDesc* type)
+{
+    lua.duplicate();
+    lua.push_light_userdata(type);
+    lua.raw_set(raw::LUA_REGISTRYINDEX);
+}
+
 <* Push one value. A nested @Value is a detached snapshot of its visible fields. *>
 fn void push_value(Lua* lua, TypeDesc* type, void* data) @private
 {
@@ -32,6 +40,9 @@ fn void push_value(Lua* lua, TypeDesc* type, void* data) @private
                 push_value(lua, field.type, (char*)data + field.offset);
                 raw::lua_rawsetfield(lua, -2, field.name);
             }
+            // A registered value metatable supplies operators and instance methods.
+            lua.registry_value_by_ptr(type);
+            lua.set_metatable();
         default: lua.raisef("%s requires a live handle", type.name);
     }
 }
@@ -65,6 +76,12 @@ fn void read_value(Lua* lua, int index, TypeDesc* type, void* data) @private
         case ENUM:
             store_integer(lua, type, data, read_enum(lua, index, type));
         case VALUE:
+            if (lua.is_userdata(index))
+            {
+                read_view(lua, lua.absolute(index), type, data);
+                return;
+            }
+            read_fields(lua, lua.absolute(index), type, data);
         case COMPONENT:
             read_fields(lua, lua.absolute(index), type, data);
         default: lua.raisef("%s requires a live handle", type.name);
@@ -79,6 +96,22 @@ fn ZString check_name(Lua* lua, int index) @private
     ZString name = (ZString)bytes.ptr;
     if (name.len() != bytes.len) lua.raise("name contains a zero byte");
     return name;
+}
+
+// Only registered native views may run accessors. Never retain their storage across reads.
+fn void read_view(Lua* lua, int index, TypeDesc* type, void* data) @local
+{
+    raw::luaL_checkstack(lua, 3, "value view");
+    if (!raw::lua_getmetatable(lua, index)) lua.raisef("expected a %s view", type.name);
+    lua.raw_get(raw::LUA_REGISTRYINDEX);
+    if (lua.pointer(-1) != type) lua.raisef("expected a %s view", type.name);
+    lua.pop();
+    foreach (field : type.fields)
+    {
+        lua.get_field(index, field.name);
+        read_value(lua, -1, field.type, (char*)data + field.offset);
+        lua.pop();
+    }
 }
 
 // Iterate actual keys only. A table's __index must never run during conversion.

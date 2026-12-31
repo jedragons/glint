@@ -1,5 +1,5 @@
 module glint::modules::dim2;
-import glint::core, glint::ecs, glint::math, glint::modules::script, glint::modules::types, luau, libc;
+import glint::core, glint::ecs, glint::math, glint::meta, glint::modules::script, glint::modules::types, luau, libc;
 
 <* Native owner shared by the module and each VM installation. *>
 struct Bindings @private
@@ -17,7 +17,7 @@ struct Handle @local
 struct TransformRef @local luau::@Type("glint.Transform2D")
 {
     Bindings* bindings;
-    Id entity;
+    ComponentRef attachment;
     Transform* storage;
 }
 
@@ -127,6 +127,7 @@ fn bool bind(Allocator* allocator, Dim2* dim, Lua* lua) @export("gdim2_bindings_
     lua.register_type(TransformRef);
     lua.register_type(VectorRef);
     lua.get_metatable(VectorRef::get_tag("luau"));
+    script::register_value_view(lua, meta::describe(Vec2));
     types::install_vec2_ops(allocator, lua, -1);
     lua.pop();
 
@@ -175,22 +176,18 @@ fn Dim2* module_for(Lua* lua) @local
     return handle.bindings.live(lua);
 }
 
-<* Only standalone transforms have inline storage. Always resolve live components after pool moves. *>
+<* Only standalone transforms have inline storage. An old view cannot follow a reattachment. *>
 fn Transform* TransformRef.resolve(&self, Lua* lua)
 {
-    Dim2* dim = self.bindings.live(lua);
+    self.bindings.live(lua);
     if (self.storage)
     {
         return self.storage;
     }
-    Entity entity = { dim.world, self.entity };
-    if (!entity.alive())
-    {
-        lua.raise("Entity is no longer valid");
-    }
-    Transform* transform = entity.get(dim.transform);
+    Transform* transform = self.attachment.resolve();
     if (!transform)
     {
+        if (!self.attachment.entity.alive()) lua.raise("Entity is no longer valid");
         lua.raise("Transform2D component no longer exists");
     }
     return transform;
@@ -303,15 +300,6 @@ fn int transform_new(Lua* lua) @local
     return 1;
 }
 
-fn TransformRef* push_transform(Lua* lua, Dim2* dim, Entity entity) @local
-{
-    TransformRef* ref = lua.create_userdata(TransformRef);
-    ref.bindings = dim.bindings;
-    ref.entity = entity.id;
-    lua.retain_owner(luau::upvalue());
-    return ref;
-}
-
 fn int transform_set(Lua* lua) @local
 {
     Dim2* dim = module_for(lua);
@@ -330,11 +318,13 @@ fn int transform_set(Lua* lua) @local
     {
         value = read_transform(lua, dim, 2);
     }
-    push_transform(lua, dim, entity);
+    // Allocate before changing the world, then capture the installed attachment.
+    TransformRef* output = push_transform(lua, dim);
     if (!entity.set(dim.transform, &value))
     {
         lua.raise("could not allocate Transform2D component");
     }
+    output.attachment = entity.ref(dim.transform);
     return 1;
 }
 
@@ -342,8 +332,18 @@ fn int transform_get(Lua* lua) @local
 {
     Dim2* dim = module_for(lua);
     Entity entity = script::check_live_entity(lua, dim.world);
-    push_transform(lua, dim, entity).resolve(lua);
+    TransformRef* ref = push_transform(lua, dim);
+    ref.attachment = entity.ref(dim.transform);
+    if (!ref.attachment.instance) lua.raise("Transform2D component no longer exists");
     return 1;
+}
+
+fn TransformRef* push_transform(Lua* lua, Dim2* dim) @local
+{
+    TransformRef* ref = lua.create_userdata(TransformRef);
+    ref.bindings = dim.bindings;
+    lua.retain_owner(luau::upvalue());
+    return ref;
 }
 
 fn bool has_component(Lua* lua, Dim2* dim, Component component) @local

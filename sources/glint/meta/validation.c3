@@ -73,6 +73,9 @@ macro check_methods($Type) @local
         var $path = $Type::name +++ "." +++ $key +++ ": ";
         var $init = $method.has_tag("glint_constructor");
         var $destroy = $method.has_tag("glint_destructor");
+        $if $method.has_tag("glint_zero_defaults"):
+            return $path +++ "@ZeroDefaults requires a static function";
+        $endif
         $if $init || $destroy:
             $if ($init && $constructor) || ($destroy && $destructor):
                 return $path +++ "duplicate singleton lifecycle hook";
@@ -99,6 +102,40 @@ macro check_methods($Type) @local
     $if is_singleton($Type) && !is_stateless($Type) && !$constructor:
         return $Type::name +++ " requires a @Constructor";
     $endif
+    return check_statics($Type);
+}
+
+macro check_statics($Type) @local
+{
+    var $entries = statics_of($Type);
+    $foreach $i, $entry : $entries:
+        var $method = $entry[0];
+        var $path = $Type::name +++ "." +++ $method.name +++ ": ";
+        var $name = field_name($method);
+        $switch:
+            $case is_singleton($Type):
+                return $path +++ "singletons require instance methods";
+            $case method_kind($method) != MethodKind.HIDDEN || $method.has_tag("glint_constructor") ||
+                  $method.has_tag("glint_destructor") || !is_visible($method) || is_readonly($method):
+                return $path +++ "static functions cannot have instance roles, @Ignore or @ReadOnly";
+            $case !valid_name($name):
+                return $path +++ "expected a non-empty public name without NUL bytes";
+            $case is_component($Type) && ($name == "set" || $name == "get" || $name == "has" || $name == "remove"):
+                return $path +++ "reserved component operation '" +++ $name +++ "'";
+            $case !$defined($method.type) ||| $method.type.kind != FUNC:
+                return $path +++ "expected a function";
+        $endswitch
+        // Type and instance members live on different tables.
+        $foreach $j, $other : $entries:
+            $if $j < $i &&& field_name($other[0]) == $name:
+                return $path +++ "duplicate static name '" +++ $name +++ "'";
+            $endif
+        $endforeach
+        var $problem = check_signature($Type, $Typefrom($method.type), MethodKind.STATIC);
+        $if $problem != "":
+            return $path +++ $problem;
+        $endif
+    $endforeach
     return "";
 }
 
@@ -150,33 +187,34 @@ macro check_method($Type, $method) @local
 
 macro check_signature($Type, $Fn, $kind) @local
 {
-    $if $Fn::params.len == 0 ||| ($Fn::params[0].type != $Type::typeid && $Fn::params[0].type != $Type*::typeid):
-        return "expected a self or &self receiver";
-    $else
+    var $Return = $Typefrom($Fn::returns);
+    $if $kind != MethodKind.STATIC:
+        $if !$Fn::params.len ||| ($Fn::params[0].type != $Type::typeid && $Fn::params[0].type != $Type*::typeid):
+            return "expected a self or &self receiver";
+        $endif
         var $pointer = $Fn::params[0].type == $Type*::typeid;
-        var $Return = $Typefrom($Fn::returns);
         $switch:
             $case $kind == MethodKind.GETTER && ($Fn::params.len != 1 || $Return == void):
                 return "@Get expects only a receiver and must return a value";
             $case $kind == MethodKind.SETTER && (!$pointer || $Fn::params.len != 2 || $Return != void):
                 return "@Set expects &self, one value and a void return";
-            $default:
-                $foreach $i, $param : $Fn::params:
-                    $if $i > 0:
-                        var $problem = check_data_type($Typefrom($param.type), false, "parameter '" +++ $param.name +++ "'");
-                        $if $problem != "":
-                            return $problem;
-                        $endif
-                    $endif
-                $endforeach
-                // The generated wrapper verifies that fluent methods return the receiver.
-                $if $Return == void || ($kind == MethodKind.METHOD && (fallible_void($Return) || ($pointer && $Return == $Type*))):
-                    return "";
-                $else
-                    return check_data_type($Return, false, "return");
-                $endif
         $endswitch
     $endif
+    $foreach $i, $param : $Fn::params:
+        $if $i >= first_argument($kind):
+            var $problem = check_data_type($Typefrom($param.type), false, "parameter '" +++ $param.name +++ "'");
+            $if $problem != "":
+                return $problem;
+            $endif
+        $endif
+    $endforeach
+    $switch:
+        $case $Return == void: return "";
+        $case ($kind == MethodKind.METHOD || $kind == MethodKind.STATIC) && fallible_void($Return): return "";
+        // Only a pointer receiver can return itself. The wrapper verifies its identity.
+        $case $kind == MethodKind.METHOD &&& $Fn::params[0].type == $Type*::typeid &&& $Return == $Type*: return "";
+        $default: return check_data_type($Return, false, "return");
+    $endswitch
 }
 
 macro check_method_name($Type, $method, $index) @local
