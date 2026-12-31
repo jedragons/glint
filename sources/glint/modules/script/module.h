@@ -9,6 +9,11 @@ extern "C" {
 
 #define GSCRIPT_MODULE_NAME "glint.script"
 
+/// Borrowed host VM. The host must keep it alive while modules use their bindings.
+typedef struct gscript_LuaService {
+    lua_State* lua;
+} gscript_LuaService;
+
 typedef struct gscript_Service {
     gscript_lua_Runtime* script;
     gscript_behavior_Behaviors* behaviors;

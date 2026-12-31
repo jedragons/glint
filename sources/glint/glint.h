@@ -16,6 +16,8 @@
 #include <glint/modules/dim2/bindings.h>
 #include <glint/modules/dim2/dim2.h>
 #include <glint/modules/dim2/module.h>
+#include <glint/modules/math/bindings.h>
+#include <glint/modules/math/module.h>
 #include <glint/modules/names/module.h>
 #include <glint/modules/names/names.h>
 #include <glint/modules/render/module.h>
@@ -29,8 +31,6 @@
 #include <glint/modules/time/bindings.h>
 #include <glint/modules/time/module.h>
 #include <glint/modules/time/time.h>
-#include <glint/modules/types/bindings.h>
-#include <glint/modules/types/module.h>
 #include <glint/modules/vfs/module.h>
 #include <glint/modules/window/bindings.h>
 #include <glint/modules/window/module.h>

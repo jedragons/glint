@@ -2,13 +2,13 @@
 #include <glint/modules/dim2/bindings.h>
 #include <glint/modules/dim2/dim2.h>
 #include <glint/modules/dim2/module.h>
+#include <glint/modules/math/bindings.h>
+#include <glint/modules/math/module.h>
 #include <glint/modules/script/bindings.h>
 #include <glint/modules/script/module.h>
 #include <glint/modules/script/script.h>
 #include <glint/modules/texture/texture_asset.h>
 #include <glint/modules/time/time.h>
-#include <glint/modules/types/bindings.h>
-#include <glint/modules/types/module.h>
 #include <glint/modules/window/bindings.h>
 #include <glint/modules/window/module.h>
 #include <glint/platform/rendering.h>
@@ -60,7 +60,7 @@ typedef struct gdim2__TestContext {
     glint_Config config;
     gtime_FrameTime clock;
     gwindow_Host window;
-    gtypes_LuaService lua_service;
+    gscript_LuaService lua_service;
 } gdim2__TestContext;
 
 static gdim2__TestContext* gdim2__test_active;
@@ -195,9 +195,9 @@ GUNIT_TEST(dim2_duplicate_dependency_imports,
     gunit_assert("create the 2D module", gdim2__test_create_module(&ctx));
 
     gmod_Module descriptor = gdim2_module();
-    gmod_Module types = gtypes_module();
+    gmod_Module math = gmath_module();
     gunit_assert("dim2 can be imported again", gmod_Modules_import(ctx.alloc, ctx.modules, descriptor));
-    gunit_assert("types can be imported again", gmod_Modules_import(ctx.alloc, ctx.modules, types));
+    gunit_assert("math can be imported again", gmod_Modules_import(ctx.alloc, ctx.modules, math));
     gunit_assert("load imported modules", gmod_Modules_load(ctx.alloc, ctx.modules));
     gdim2_Service* service = gecs_context_get(ctx.world, GECS_CONTEXT(ctx.world, gdim2_Service));
     gunit_assert("2D service published", service != NULL);
@@ -301,7 +301,7 @@ GUNIT_TEST(dim2_missing_host_services,
         ctx.lua_service.lua = gscript_lua_state(ctx.script);
         gunit_assert(
             "install the Lua service",
-            gecs_context_set(ctx.world, GECS_CONTEXT(ctx.world, gtypes_LuaService), &ctx.lua_service) != NULL
+            gecs_context_set(ctx.world, GECS_CONTEXT(ctx.world, gscript_LuaService), &ctx.lua_service) != NULL
         );
 
         gunit_assert("import with the host Lua service", gmod_Modules_import(ctx.alloc, ctx.modules, gdim2_module()));
@@ -737,7 +737,7 @@ static bool gdim2__test_create_bindings(gdim2__TestContext* ctx, bool shared) {
     }
     gscript_bindings_push_entity(lua, (gecs_Entity) {ctx->world, entity});
     lua_setglobal(lua, "entity");
-    if (!gunit_check("types bound", gtypes_bindings_bind(ctx->alloc, lua))) {
+    if (!gunit_check("math bound", gmath_bindings_bind(ctx->alloc, lua))) {
         return false;
     }
     if (!gunit_check("2D API bound", gdim2_bindings_bind(ctx->alloc, ctx->dim2, lua))) {
@@ -810,7 +810,7 @@ static bool gdim2__test_create_virtual(gdim2__TestContext* ctx) {
         return false;
     }
     lua_State* lua = gscript_lua_state(ctx->script);
-    if (!gunit_check("types bound", gtypes_bindings_bind(ctx->alloc, lua))) {
+    if (!gunit_check("math bound", gmath_bindings_bind(ctx->alloc, lua))) {
         return false;
     }
     return gunit_check("2D API bound", gdim2_bindings_bind(ctx->alloc, ctx->dim2, lua));

@@ -3,13 +3,12 @@
 #include "../modules/script/luau_test.h"
 
 #include <glint/modules/core/core_modules.h>
+#include <glint/modules/math/module.h>
 #include <glint/modules/names/names.h>
 #include <glint/modules/render/module.h>
 #include <glint/modules/script/module.h>
 #include <glint/modules/time/bindings.h>
 #include <glint/modules/time/module.h>
-#include <glint/modules/types/bindings.h>
-#include <glint/modules/types/module.h>
 #include <glint/modules/window/bindings.h>
 #include <glint/modules/window/module.h>
 #include <glint/runtime/config.h>
@@ -61,6 +60,7 @@ typedef struct gmod__TestContext {
     galloc_Allocator* alloc;
     gecs_World* world;
     gmod_Modules* modules;
+    gscript_lua_Runtime* host_vm;
     gmod__TestData data;
     gmod_Module a;
     gmod_Module b;
@@ -548,11 +548,31 @@ GUNIT_TEST(configuration_allocation_denial_preserves_import_contract,
     }
 )
 
-GUNIT_TEST(types_module_imports_binding_dependencies,
+GUNIT_TEST(math_module_imports_binding_dependencies,
     gmod__TestContext context = {0};
     gunit_defer(gmod__test_free, &context);
     gunit_assert("create test context", gmod__test_create(&context, false));
-    gunit_assert("load and verify Lua binding", gmod__test_binding(&context, gtypes_module(), "assert(Vec2 ~= nil)"));
+    gmod_Module module = gmath_module();
+    gunit_assert("math module name", strcmp(module.name, "glint.math") == 0);
+    gunit_assert(
+        "install math values alongside the standard math library",
+        gmod__test_binding(&context, module, "assert(Vec2 and Rect and Color and math.sqrt(9) == 3)")
+    );
+)
+
+GUNIT_TEST(math_module_reuses_the_host_vm_without_a_window,
+    gmod__TestContext context = {0};
+    gunit_defer(gmod__test_free, &context);
+    gunit_assert("create test context", gmod__test_create(&context, false));
+    context.host_vm = gscript_lua_new(context.alloc);
+    gunit_assert("create host VM", context.host_vm != NULL);
+    gscript_LuaService service = {.lua = gscript_lua_state(context.host_vm)};
+    gecs_Component id = GECS_CONTEXT(context.world, gscript_LuaService);
+    gunit_assert("publish host VM", gecs_context_set(context.world, id, &service) != NULL);
+    gunit_assert("load math", gmod__test_binding(&context, gmath_module(), "assert(Vec2.new(3, 4):length() == 5)"));
+    const gscript_LuaService* current = gecs_context_get(context.world, id);
+    gunit_assert("keep the host VM", current != NULL && current->lua == service.lua);
+    gunit_assert("skip window setup", gecs_context_find(context.world, "gwindow_Service") == 0);
 )
 
 GUNIT_TEST(time_module_imports_binding_dependencies,
@@ -568,7 +588,7 @@ GUNIT_TEST(core_module_installs_services,
     gunit_assert("create test context", gmod__test_create(&context, false));
     gunit_assert("load headless core modules", gmod__test_core(&context));
     gecs_World* world = context.world;
-    gtypes_LuaService* lua = gecs_context_get(world, GECS_CONTEXT(world, gtypes_LuaService));
+    gscript_LuaService* lua = gecs_context_get(world, GECS_CONTEXT(world, gscript_LuaService));
     grender_Service* render = gecs_context_get(world, GECS_CONTEXT(world, grender_Service));
     gunit_assert("Lua service installed", lua != NULL);
     gunit_assert("Lua service has a state", lua->lua != NULL);
@@ -584,7 +604,7 @@ GUNIT_TEST(core_module_installs_lua_bindings,
     gunit_defer(gmod__test_free, &context);
     gunit_assert("create test context", gmod__test_create(&context, false));
     gunit_assert("load headless core modules", gmod__test_core(&context));
-    gtypes_LuaService* lua = gecs_context_get(context.world, GECS_CONTEXT(context.world, gtypes_LuaService));
+    gscript_LuaService* lua = gecs_context_get(context.world, GECS_CONTEXT(context.world, gscript_LuaService));
     gunit_assert("Lua service available", lua != NULL);
     gunit_assert("Lua state available", lua->lua != NULL);
     gunit_assert(
@@ -607,7 +627,7 @@ GUNIT_TEST(core_unload_removes_owned_contexts,
     gunit_assert("create test context", gmod__test_create(&context, false));
     gunit_assert("load headless core modules", gmod__test_core(&context));
     gecs_World* world = context.world;
-    gecs_Component lua = GECS_CONTEXT(world, gtypes_LuaService);
+    gecs_Component lua = GECS_CONTEXT(world, gscript_LuaService);
     gecs_Component time = GECS_CONTEXT(world, gtime_Host);
     gecs_Component render = GECS_CONTEXT(world, grender_Service);
     gecs_Component script = GECS_CONTEXT(world, gscript_Service);
@@ -656,6 +676,10 @@ static void gmod__test_free(void* user) {
     if (context->world != NULL) {
         gecs_World_free(context->world);
         context->world = NULL;
+    }
+    if (context->host_vm != NULL) {
+        gscript_lua_destroy(context->alloc, context->host_vm);
+        context->host_vm = NULL;
     }
     if (context->alloc != NULL && context->alloc != galloc_malloc_allocator()) {
         gunit_check("test allocator has no leaks", gtest_allocator_free(context->alloc) == 0);
@@ -788,7 +812,7 @@ static bool gmod__test_binding(gmod__TestContext* context, gmod_Module module, c
         )) {
         return false;
     }
-    gtypes_LuaService* service = gecs_context_get(context->world, GECS_CONTEXT(context->world, gtypes_LuaService));
+    gscript_LuaService* service = gecs_context_get(context->world, GECS_CONTEXT(context->world, gscript_LuaService));
     if (!gunit_check("Lua service available", service != NULL && service->lua != NULL)) {
         return false;
     }

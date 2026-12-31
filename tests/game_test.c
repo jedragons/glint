@@ -2,13 +2,12 @@
 #include <glint/glint.h>
 #include <glint/modules/audio/module.h>
 #include <glint/modules/dim2/module.h>
+#include <glint/modules/math/module.h>
 #include <glint/modules/script/bindings.h>
 #include <glint/modules/script/module.h>
 #include <glint/modules/time/bindings.h>
 #include <glint/modules/time/module.h>
 #include <glint/modules/time/time.h>
-#include <glint/modules/types/bindings.h>
-#include <glint/modules/types/module.h>
 #include <glint/modules/vfs/module.h>
 #include <glint/unit/unit.h>
 
@@ -94,7 +93,7 @@ GUNIT_TEST(headless_audio_import,
 GUNIT_TEST(headless_dim2_import,
     ggame_test__Context context = {0};
     gunit_defer(ggame_test__context_free, &context);
-    const gmod_Module modules[] = {gdim2_module(), gdim2_module(), gtypes_module(), gtime_module()};
+    const gmod_Module modules[] = {gdim2_module(), gdim2_module(), gmath_module(), gtime_module()};
     const glint_Config config =
         {.asset_root = ggame_test__asset_root, .headless = true, .modules = modules, .module_count = 4};
     gunit_assert("create headless game", ggame_test__context_create(&context, &config));

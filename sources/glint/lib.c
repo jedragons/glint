@@ -8,7 +8,6 @@
 #include "./modules/render/lib.c"
 #include "./modules/texture/lib.c"
 #include "./modules/time/lib.c"
-#include "./modules/types/lib.c"
 #include "./modules/vfs/lib.c"
 #include "./modules/window/lib.c"
 #include "./runtime/modules.c"

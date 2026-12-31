@@ -1,5 +1,5 @@
 module glint::modules::dim2;
-import glint::core, glint::ecs, glint::math, glint::meta, glint::modules::script, glint::modules::types, luau, libc;
+import glint::core, glint::ecs, glint::math, glint::meta, glint::modules::math, glint::modules::script, luau, libc;
 
 <* Native owner shared by the module and each VM installation. *>
 struct Bindings @private
@@ -128,7 +128,7 @@ fn bool bind(Allocator* allocator, Dim2* dim, Lua* lua) @export("gdim2_bindings_
     lua.register_type(VectorRef);
     lua.get_metatable(VectorRef::get_tag("luau"));
     script::register_value_view(lua, meta::describe(Vec2));
-    types::install_vec2_ops(allocator, lua, -1);
+    glint::modules::math::install_vec2_ops(allocator, lua, -1);
     lua.pop();
 
     lua.register_type(AtlasValue, context);

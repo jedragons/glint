@@ -42,7 +42,7 @@ glint_add_test(script_lifecycle modules/script/script_test.c GROUP modules)
 glint_add_test(script modules/script/script_api_test.c GROUP modules)
 glint_add_test(time_bindings modules/time/bindings_test.c GROUP modules)
 glint_add_test(time modules/time/time_test.c GROUP modules)
-glint_add_test(types_bindings modules/types/bindings_test.c GROUP modules)
+glint_add_test(math_bindings modules/math/bindings_test.c GROUP modules)
 glint_add_test(window_bindings modules/window/bindings_test.c MOCK WINDOW)
 
 glint_add_test(game game_test.c ARGS ${PROJECT_SOURCE_DIR}/examples/basic)

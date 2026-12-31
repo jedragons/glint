@@ -2,11 +2,10 @@
 #include "./bindings.h"
 
 #include <glint/modules/assets/module.h>
+#include <glint/modules/math/module.h>
 #include <glint/modules/script/module.h>
 #include <glint/modules/texture/module.h>
 #include <glint/modules/time/time.h>
-#include <glint/modules/types/bindings.h>
-#include <glint/modules/types/module.h>
 #include <glint/modules/vfs/module.h>
 #include <glint/modules/window/module.h>
 #include <glint/runtime/config.h>
@@ -46,7 +45,7 @@ static bool gdim2__module_dim2_import(gmod_Modules* modules, gecs_World* world, 
         return false;
     }
 
-    return gmod_Modules_import(alloc, modules, gtypes_module());
+    return gmod_Modules_import(alloc, modules, gmath_module());
 }
 
 static bool gdim2__module_dim2_load(gecs_World* world, void* user, char* error, size_t error_size) {
@@ -83,8 +82,8 @@ static bool gdim2__module_dim2_load(gecs_World* world, void* user, char* error, 
         host = &configured;
     }
 
-    gecs_Component lua_type = GECS_CONTEXT(world, gtypes_LuaService);
-    gtypes_LuaService* lua_service = lua_type != 0 ? gecs_context_get(world, lua_type) : NULL;
+    gecs_Component lua_type = GECS_CONTEXT(world, gscript_LuaService);
+    gscript_LuaService* lua_service = lua_type != 0 ? gecs_context_get(world, lua_type) : NULL;
 
     bool contexts_registered = host_type != 0 && service_type != 0;
     bool host_ready = host != NULL && host->vfs != NULL && host->script != NULL;
