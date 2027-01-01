@@ -117,6 +117,13 @@ fn void TypeScriptWriter.declaration(&self, Declaration* entry)
     if (type.kind == COMPONENT)
     {
         out.appendfn("    set(entity: Entity, value: %s): %s;", entry.name, entry.name);
+        foreach (&method : type.methods)
+        {
+            if (method.constructor == NONE) continue;
+            out.append_string("    set(entity: Entity");
+            self.arguments(method, "entity");
+            out.appendfn("): %s;", entry.name);
+        }
         out.appendfn("    get(entity: Entity): %s;", entry.name);
         out.append_string("    has(entity: Entity): boolean;\n    remove(entity: Entity): void;\n");
     }
@@ -129,23 +136,29 @@ fn void TypeScriptWriter.declaration(&self, Declaration* entry)
 
 fn void TypeScriptWriter.signature(&self, Method* method)
 {
+    // Unquoted new(...) would describe `new Type(...)` instead of `Type.new(...)`.
+    self.key(method.name, "");
+    self.text.append_char('(');
+    self.arguments(method);
+    self.text.appendfn("): %s%s;", self.name(method.result), method.nullable ? " | null" : "");
+}
+
+fn void TypeScriptWriter.arguments(&self, Method* method, ZString first = null)
+{
     // Use positional names throughout if a renamed field would need a fallback.
     // Otherwise a generated arg0 could collide with a real parameter named arg0.
     bool named = true;
     foreach (param : method.parameters)
     {
-        if (param.type.kind != CONTEXT && !ts_binding(param.name))
+        if (param.type.kind != CONTEXT && (!ts_binding(param.name) || (first && param.name == first)))
         {
             named = false;
             break;
         }
     }
 
-    // Unquoted new(...) would describe `new Type(...)` instead of `Type.new(...)`.
     DString* out = self.text;
-    self.key(method.name, "");
-    out.append_char('(');
-    bool comma = false;
+    bool comma = first != null;
     foreach (i, param : method.parameters)
     {
         if (param.type.kind == CONTEXT)
@@ -168,7 +181,6 @@ fn void TypeScriptWriter.signature(&self, Method* method)
         out.appendf("%s: %s%s", optional ? "?" : "", self.name(param.type), optional ? " | null" : "");
         comma = true;
     }
-    out.appendfn("): %s%s;", self.name(method.result), method.nullable ? " | null" : "");
 }
 
 fn void TypeScriptWriter.key(&self, ZString name, String prefix)

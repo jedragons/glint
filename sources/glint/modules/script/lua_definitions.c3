@@ -107,7 +107,15 @@ fn void LuaWriter.declaration(&self, Declaration* entry)
     }
     if (type.kind == COMPONENT)
     {
-        out.appendfn("\n---@param entity Entity\n---@param value %s\n---@return %s\nfunction %s.set(entity, value) end",
+        out.append_char('\n');
+        foreach (&method : type.methods)
+        {
+            if (method.constructor == NONE) continue;
+            out.append_string("---@overload fun(entity: Entity");
+            self.parameters(method, true, true);
+            out.appendfn("): %s", entry.name);
+        }
+        out.appendfn("---@param entity Entity\n---@param value %s\n---@return %s\nfunction %s.set(entity, value) end",
             entry.name, entry.name, entry.name);
         out.appendfn("\n---@param entity Entity\n---@return %s\nfunction %s.get(entity) end", entry.name, entry.name);
         out.appendfn("\n---@param entity Entity\n---@return boolean\nfunction %s.has(entity) end", entry.name);

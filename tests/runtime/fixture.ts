@@ -8,6 +8,9 @@ function exerciseBindings(): void {
     const tint: Tint = Tint.new(1, 2).add(Tint.black);
     const normalized: Tint | null = Tint.new().normalize();
     const shape = Shape.set(entity, Shape.new(normalized ?? tint));
+    Shape.set(entity, tint);
+    // @ts-expect-error Shape has no default constructor.
+    Shape.set(entity);
     shape.tint.x = 2;
     const mode: FixtureMode = shape.mode;
     const ticks: number = shape.tick() + shape.tick(null) + shape.tick(0);

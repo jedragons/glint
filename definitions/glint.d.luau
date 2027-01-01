@@ -257,7 +257,8 @@ end
 
 declare Stopwatch: {
     new: () -> Stopwatch,
-    set: (entity: Entity, value: Stopwatch) -> Stopwatch,
+    set: ((entity: Entity, value: Stopwatch) -> Stopwatch)
+        & ((entity: Entity) -> Stopwatch),
     get: (entity: Entity) -> Stopwatch,
     has: (entity: Entity) -> boolean,
     remove: (entity: Entity) -> (),
@@ -283,7 +284,9 @@ end
 
 declare Timer: {
     new: (() -> Timer) & ((duration: number, mode: TimerMode) -> Timer),
-    set: (entity: Entity, value: Timer) -> Timer,
+    set: ((entity: Entity, value: Timer) -> Timer)
+        & ((entity: Entity) -> Timer)
+        & ((entity: Entity, duration: number, mode: TimerMode) -> Timer),
     get: (entity: Entity) -> Timer,
     has: (entity: Entity) -> boolean,
     remove: (entity: Entity) -> (),

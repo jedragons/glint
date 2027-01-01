@@ -31,6 +31,7 @@ fn void? test_lua(Registry* registry)
         "---@field tick fun(self: Shape, dt?: integer): integer",
         "---@field echo fun(self: Shape, text: string): string",
         "---@param value Shape\n---@return Shape\nfunction Shape.set(entity, value) end",
+        "---@overload fun(entity: Entity, tint: Tint): Shape",
         "---@return Shape\nfunction Shape.get(entity) end",
         "---@return boolean\nfunction Shape.has(entity) end",
         "function Shape.remove(entity) end",

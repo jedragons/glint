@@ -215,7 +215,15 @@ fn void Writer.declaration(&self, Declaration* entry)
     }
     if (type.kind == COMPONENT)
     {
-        out.appendfn("    set: (entity: Entity, value: %s) -> %s,", entry.name, entry.name);
+        out.appendf("    set: ((entity: Entity, value: %s) -> %s)", entry.name, entry.name);
+        foreach (&method : type.methods)
+        {
+            if (method.constructor == NONE) continue;
+            out.append_string("\n        & ((entity: Entity");
+            self.arguments(method, true);
+            out.appendf(") -> %s)", entry.name);
+        }
+        out.append_string(",\n");
         out.appendfn("    get: (entity: Entity) -> %s,", entry.name);
         out.append_string("    has: (entity: Entity) -> boolean,\n    remove: (entity: Entity) -> (),\n");
     }
@@ -290,7 +298,12 @@ fn void Writer.parameters(&self, Method* method, bool receiver, TypeDesc* explic
     {
         self.text.appendf(": %s", self.name(explicit_self));
     }
-    bool comma = receiver;
+    self.arguments(method, receiver);
+    self.text.append_char(')');
+}
+
+fn void Writer.arguments(&self, Method* method, bool comma)
+{
     foreach (i, param : method.parameters)
     {
         if (param.type.kind == CONTEXT)
@@ -312,7 +325,6 @@ fn void Writer.parameters(&self, Method* method, bool receiver, TypeDesc* explic
         self.text.appendf("%s%s", self.name(param.type), param.optional || method.zero_defaults ? "?" : "");
         comma = true;
     }
-    self.text.append_char(')');
 }
 
 fn void Writer.key(&self, ZString name, String access = "")

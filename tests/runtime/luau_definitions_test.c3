@@ -20,6 +20,7 @@ fn void? test_luau_definitions(Registry* registry)
         "declare extern type Dial with",
         "read dial: Dial,",
         "function adjust(self, amount: number): number",
+        "set: ((entity: Entity, value: Shape) -> Shape)\n        & ((entity: Entity, tint: Tint) -> Shape)",
         "read new: (() -> Tint) & ((x: number, y: number) -> Tint)",
         "export type Settings = {",
         `["end"]: boolean,`,
