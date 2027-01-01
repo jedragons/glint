@@ -6,11 +6,11 @@ local game: BehaviorScript = {}
 
 function game.setup(entity: Entity)
 	log_info("Hello from Luau!")
-	Timer.set(entity, Timer.new(2, "repeating"))
+	entity:set(Timer, 2, "repeating")
 end
 
 function game.update(entity: Entity)
-	local timer: Timer = Timer.get(entity)
+	local timer: Timer = entity:get(Timer)
 	timer:tick(gameWindow.dt)
 
 	if timer.just_finished then

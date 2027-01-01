@@ -85,13 +85,19 @@ fn void LuaWriter.declaration(&self, Declaration* entry)
     {
         self.member(entry, method);
     }
+    if (type.name == "glint.ecs.Entity")
+    {
+        self.entity_members();
+    }
     if (type.instance_only())
     {
         return;
     }
 
     // Keep the type table separate from the instance class, even when both use the same name.
-    out.appendfn("\n%s = {}", entry.name);
+    out.append_char('\n');
+    if (type.kind == COMPONENT) out.appendfn("---@class %sNamespace", entry.name);
+    out.appendfn("%s = {}", entry.name);
     foreach (item : type.constants)
     {
         out.appendfn("\n---Read-only.\n---@type %s", entry.name);
@@ -124,6 +130,53 @@ fn void LuaWriter.declaration(&self, Declaration* entry)
     if (entry.global_name)
     {
         out.appendfn("\n---@type %s\n%s = nil", entry.name, entry.global_name);
+    }
+}
+
+fn void LuaWriter.entity_members(&self)
+{
+    DString* out = self.text;
+    out.append_string("---@field [string] any\n");
+    foreach (op : (String[]){ "get", "try_get", "has", "remove", "set" })
+    {
+        bool first = true;
+        foreach (entry : self.registry.entries())
+        {
+            if (entry.type.kind != COMPONENT) continue;
+            if (first)
+            {
+                out.appendf("---@field %s ", op);
+            }
+            else
+            {
+                out.append_char('|');
+            }
+            first = false;
+            ZString name = entry.name;
+            out.appendf("(fun(self: Entity, component: %sNamespace", name);
+            if (op == "set") out.appendf(", value: %s", name);
+            out.append_char(')');
+            if (op == "remove")
+            {
+                out.append_char(')');
+                continue;
+            }
+            if (op == "has")
+            {
+                out.append_string(": boolean)");
+                continue;
+            }
+            out.appendf(": %s%s)", name, op == "try_get" ? "?" : "");
+            if (op != "set") continue;
+            foreach (&method : entry.type.methods)
+            {
+                if (method.constructor == NONE) continue;
+                out.appendf("|(fun(self: Entity, component: %sNamespace", name);
+                self.parameters(method, true, true);
+                out.appendf("): %s)", name);
+            }
+        }
+        if (!first) out.append_char('\n');
     }
 }
 

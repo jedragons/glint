@@ -42,10 +42,10 @@ fn bool publish(Vm* vm) @private
         return false;
     }
 
-    ZString[] names = { "spawn", "log_trace", "log_debug", "log_info", "log_warn", "log_error", "log_fatal" };
+    ZString[] names = { "log_trace", "log_debug", "log_info", "log_warn", "log_error", "log_fatal" };
     foreach (name : names)
     {
-        JsValue func = bind(vm.ctx, raw::undefined_value(), name, name.str_view().starts_with("log_"));
+        JsValue func = bind(vm.ctx, raw::undefined_value(), name, true);
         if (!define_global(vm.ctx, name, func))
         {
             return false;
@@ -93,7 +93,7 @@ fn bool publish_handle(void* ctx, ZString name, Handle* handle) @local
 // QuickJS links the export names before it asks the module to supply values.
 fn ModuleDef* load_native(Context* ctx, ZString path, void* opaque) @local
 {
-    ZString name = native_state(ctx).host.registry.import_name(path.str_view(), true);
+    ZString name = native_state(ctx).host.import_name(path.str_view(), true);
     if (!name)
     {
         raw::throw_type_error(ctx, "cannot resolve native module '%s'", path);

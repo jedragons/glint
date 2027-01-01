@@ -8,9 +8,9 @@ export default {
     },
     destroy(entity) {
         if (entity.name === "native") {
-            if (++entity.payload.destroys === 2) spawn().name = "detached";
+            if (++entity.payload.destroys === 2) ecs.spawn().name = "detached";
             return;
         }
-        spawn().name = "finished";
+        ecs.spawn().name = "finished";
     },
 };

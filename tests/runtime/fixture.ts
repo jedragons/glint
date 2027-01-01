@@ -1,11 +1,18 @@
 function exerciseBindings(): void {
-    const entity: Entity = spawn();
+    const entity: Entity = ecs.spawn();
     entity.name = "fixture";
-    Behavior.set(entity, "fixture.js");
+    const behavior: Behavior = entity.set(Behavior, "fixture.js");
+    const active: Behavior | null = entity.try_get(Behavior);
+    log_debug(behavior, active, entity.get(Behavior), entity.has(Behavior));
+    entity.remove(Behavior);
+    // @ts-expect-error Behavior requires a path or a detached value.
+    entity.set(Behavior);
+    // @ts-expect-error Behavior and Timer have distinct type tokens.
+    const wrong: Timer = entity.get(Behavior);
     const found: Entity | null = Entity.try_find(entity.name);
-    log_debug(Entity.find("fixture").valid(), found, spawn());
-    // @ts-expect-error spawn takes no arguments.
-    spawn(null);
+    log_debug(Entity.find("fixture").valid(), found, ecs.spawn());
+    // @ts-expect-error ecs.spawn takes no arguments.
+    ecs.spawn(null);
 
     const tint: Tint = Tint.new(1, 2).add(Tint.black);
     const normalized: Tint | null = Tint.new().normalize();

@@ -1,6 +1,6 @@
 module glint::tests::declarations;
 import glint::ecs, glint::runtime, glint::meta, glint::modules::script, luau, luau::raw;
-import glint::modules::time;
+import glint::modules::time, glint::modules::ecs;
 import std::io, std::io::file;
 
 fn void? reflection_fixture()
@@ -15,7 +15,7 @@ fn void? reflection_fixture()
     export_fixture(modules)!;
 
     Allocator allocator = mem;
-    World* world = ecs::new_world(&allocator);
+    World* world = glint::ecs::new_world(&allocator);
     defer world.free();
     Owner owner = { .alive = true };
     int delta = 4;
@@ -116,7 +116,7 @@ fn void? exercise_vm(Allocator* allocator, World* world, runtime::Modules* impor
     }
     if (!@ok(rt.lua.exec(`
         local T = Component.find("Shape")
-        local e = spawn()
+        local e = ecs.spawn()
         assert(T.set(e, Tint.black).tint.y == 1)
         assert(T.set(e, {tint = {x = 2}}).tint.x == 2)
         assert(e:set(T, {x = 4}).tint.x == 4)
@@ -136,7 +136,7 @@ fn void? exercise_vm(Allocator* allocator, World* world, runtime::Modules* impor
         return FAILED~;
     }
     // Existing handles and their finalizers must keep the original world.
-    World* other = ecs::new_world(allocator);
+    World* other = glint::ecs::new_world(allocator);
     if (!other) return FAILED~;
     defer other.free();
     if (script::bind_world(rt, other) || rt.lua.top() != 1) return FAILED~;
@@ -184,18 +184,20 @@ fn void? export_fixture(Module[] modules) @local
         io::eprintfn("export: %s %s\n%s", forward.error, reverse.error, a.str_view());
         return FAILED~;
     }
+    test_typescript(&forward, &reverse)!;
+    test_lua(&forward)!;
+    test_luau_definitions(&forward)!;
+    // Include the real ECS declarations so the editor checks component overloads
+    // from the fixture's own registry, including types absent from the game catalog.
+    Module gameplay = glint::modules::ecs::descriptor();
     b.clear();
-    b.append_string("declare extern type Entity with end\ndeclare function spawn(): Entity\n");
-    b.append_string(a.str_view());
+    if (!forward.bind(&gameplay) || !script::definitions(&forward, &b)) return FAILED~;
     a.clear();
     if (!script::definitions(&forward, &a, b.str_view()) || a.str_view() != b.str_view())
     {
         return FAILED~;
     }
     file::save("fixture.d.luau", (char[])b.str_view())!;
-    test_typescript(&forward, &reverse)!;
-    test_lua(&forward)!;
-    test_luau_definitions(&forward)!;
 }
 
 fn void bind_assets(Binder* binder, void* user) @local
@@ -258,7 +260,7 @@ const String SCRIPT @local = `
     tint.x = 9
     assert(Tint.black.x == 0 and Tint.black.y == 1)
     assert(not pcall(function() Tint.black = tint end))
-    local entity = spawn()
+    local entity = ecs.spawn()
     local timerType = Component.find("glint.time.Timer")
     assert(not entity:has(timerType) and entity:try_get(timerType) == nil)
     assert(entity:set(timerType, 2, "once").duration == 2 and Timer.has(entity))
@@ -280,7 +282,7 @@ const String SCRIPT @local = `
     assert(not pcall(entity.remove, entity, T, 1) and not pcall(entity.set, entity, T, false))
     assert(panel.enabled and select("#", entity:remove(T)) == 0 and not T.has(entity))
     assert(not pcall(entity.set, entity, T, panel) and not entity:has(T))
-    local dead = spawn()
+    local dead = ecs.spawn()
     local try_get, has = dead.try_get, dead.has
     dead:destroy()
     assert(not pcall(try_get, dead, T) and not pcall(has, dead, T))

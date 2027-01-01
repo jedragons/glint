@@ -3,7 +3,7 @@ import glint::modules::script::bridge, lua::raw;
 
 fn int globals(State* l) @private
 {
-    ZString[] names = { "spawn", "log_trace", "log_debug", "log_info", "log_warn", "log_error", "log_fatal" };
+    ZString[] names = { "log_trace", "log_debug", "log_info", "log_warn", "log_error", "log_fatal" };
     raw::lua_rawgeti(l, raw::LUA_REGISTRYINDEX, raw::LUA_RIDX_GLOBALS);
     raw::lua_createtable(l, 0, 0);
     raw::lua_setfield(l, raw::LUA_REGISTRYINDEX, IMPORTS);
@@ -14,7 +14,7 @@ fn int globals(State* l) @private
     {
         raw::lua_pushstring(l, name);
         raw::lua_pushvalue(l, -1);
-        raw::lua_pushcclosure(l, name == "spawn" ? &spawn : &log_message, 1);
+        raw::lua_pushcclosure(l, &log_message, 1);
         raw::lua_rawset(l, -3);
     }
     return 0;
@@ -59,7 +59,7 @@ fn int require_native(State* l) @local
     {
         return raw::luaL_error(l, "module name contains a zero byte");
     }
-    ZString name = context(l).host.registry.import_name(path.str_view(), true);
+    ZString name = context(l).host.import_name(path.str_view(), true);
     if (!name)
     {
         return raw::luaL_error(l, "cannot resolve native module '%s'", path);
@@ -67,11 +67,6 @@ fn int require_native(State* l) @local
     raw::lua_getfield(l, raw::LUA_REGISTRYINDEX, IMPORTS);
     raw::lua_getfield(l, -1, name);
     return 1;
-}
-
-fn int spawn(State* l) @local
-{
-    return dispatch(l, null, name(l), 1);
 }
 
 fn int log_message(State* l) @local

@@ -1,7 +1,7 @@
 --!strict
 local tint: Tint = Tint.new(1, 2) + Tint.black
 local normalized: Tint? = Tint.new():normalize()
-local shape: Shape = Shape.set(spawn(), normalized or tint)
+local shape: Shape = Shape.set(ecs.spawn(), normalized or tint)
 local mode: FixtureMode = shape.mode
 local ticks: number = shape:tick() + shape:tick(0)
 local atlas: Atlas = Atlas.load("image")
@@ -36,7 +36,9 @@ panel.options = Settings['a"b\\c']
 assert(enabled and panel:scale() == 1 and scaled.scale == 0 and defaults.mode == utility["default-mode"])
 assert(panel["display-brightness"] == utility.answer())
 
-local entity = spawn()
-local attached: Panel = Panel.set(entity, Panel.new())
-assert(Panel.has(entity) and attached.options.scale == Panel.get(entity):scale())
-Panel.remove(entity)
+local entity = ecs.spawn()
+local attached: Panel = entity:set(Panel, Panel.new())
+assert(entity:has(Panel) and attached.options.scale == entity:get(Panel):scale())
+entity:remove(Panel)
+local missing: Panel? = entity:try_get(Panel)
+assert(missing == nil)

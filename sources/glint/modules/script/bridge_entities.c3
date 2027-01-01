@@ -1,5 +1,5 @@
 module glint::modules::script::bridge;
-import glint::core, glint::ecs, glint::modules::names, glint::meta, glint::platform::log;
+import glint::core, glint::ecs, glint::meta, glint::platform::log;
 import std::core::mem, std::core::mem::alloc;
 
 enum Operation : int (ZString key)
@@ -28,36 +28,20 @@ fn Handle* entity(Host* host, Entity target) @export("gbridge_entity")
         host.fail("invalid entity");
         return null;
     }
-    Handle* result = host.create(ENTITY);
+    Handle* result = host.create(OWNED, meta::describe(Entity));
     if (result)
     {
-        result.entity = target;
+        *(Entity*)result.storage() = target;
     }
     return result;
 }
 
-fn Id id(Handle* handle) @export("gbridge_id") => handle.role == ENTITY ? handle.entity.id : 0;
+fn bool Handle.is_entity(&self) => self.role == OWNED && self.type == meta::describe(Entity);
+
+fn Id id(Handle* handle) @export("gbridge_id") => handle.is_entity() ? ((Entity*)handle.storage()).id : 0;
 
 fn bool Host.global(&self, ZString key, Value[] args, Value* out)
 {
-    if (key == "spawn")
-    {
-        if (args.len)
-        {
-            return self.fail("spawn expects no arguments");
-        }
-        Entity target = self.world.spawn();
-        if (!target.id)
-        {
-            return self.fail("cannot spawn entity");
-        }
-        if (!out.object(entity(self, target)))
-        {
-            target.destroy();
-            return false;
-        }
-        return true;
-    }
     if (args.len == 1 && args[0].kind == STRING)
     {
         ZString[] keys = { "log_trace", "log_debug", "log_info", "log_warn", "log_error", "log_fatal" };
@@ -74,86 +58,16 @@ fn bool Host.global(&self, ZString key, Value[] args, Value* out)
     return self.fail("invalid global call: %s", key);
 }
 
-fn bool Handle.get_entity(&self, ZString key, Value* out)
-{
-    if (self.role == ENTITIES)
-    {
-        out.kind = STATIC;
-        return key == "find" || key == "try_find" || self.host.fail("unknown Entity member %s", key);
-    }
-    if (key != "valid" && !self.entity.alive())
-    {
-        return self.host.fail("invalid entity");
-    }
-    if (key == "name")
-    {
-        ZString name = names::get(self.entity);
-        out.kind = NIL;
-        return !name || self.host.string_result(name.str_view(), out);
-    }
-    out.kind = entity_method(key) ? Tag.METHOD : Tag.DYNAMIC;
-    return true;
-}
-
-fn bool Handle.set_entity(&self, ZString key, Value* value, bool* dynamic)
-{
-    if (!self.entity.alive() || entity_method(key))
-    {
-        return self.host.fail("invalid entity or read-only member %s", key);
-    }
-    if (key != "name")
-    {
-        *dynamic = true;
-        return true;
-    }
-    if (value.kind != NIL && !value.is_name())
-    {
-        return self.host.fail("expected an entity name");
-    }
-    return names::set(self.entity, value.kind == NIL ? null : value.text) || self.host.fail("cannot set entity name");
-}
-
-fn bool Handle.call_entity(&self, ZString key, Value[] args, Value* out)
+fn bool Handle.entity_component(&self, Operation op, Value[] args, Value* out) @private
 {
     Host* host = self.host;
-    if (self.role == ENTITIES)
+    Entity* target = self.resolve();
+    if (!target) return false;
+    if (!args.len || args[0].kind != OBJECT || !args[0].handle || args[0].handle.host != host)
     {
-        if ((key != "find" && key != "try_find") || args.len != 1 || !args[0].is_name())
-        {
-            return host.fail("expected one entity name");
-        }
-        Entity found = names::find(host.world, args[0].text);
-        if (!found.id)
-        {
-            out.kind = NIL;
-            return key == "try_find" || host.fail("entity '%s' does not exist", args[0].text);
-        }
-        return out.object(entity(host, found));
+        return host.fail("%s expects a component type", op.key);
     }
-    if (key == "valid" && !args.len)
-    {
-        *out = { .kind = BOOL, .number = self.entity.alive() ? 1.0 : 0.0 };
-        return true;
-    }
-    if (!self.entity.alive())
-    {
-        return host.fail("invalid entity");
-    }
-    if (key == "destroy" && !args.len)
-    {
-        self.entity.destroy();
-        return true;
-    }
-    Operation op = entity_operation(key);
-    if (op != NONE)
-    {
-        if (!args.len || args[0].kind != OBJECT || !args[0].handle || args[0].handle.host != host)
-        {
-            return host.fail("%s expects a component type", key);
-        }
-        return host.apply_component(op, args[0].handle.component_type(), self.entity, args[1..], out);
-    }
-    return host.fail("invalid entity call: %s", key);
+    return host.apply_component(op, args[0].handle.component_type(), *target, args[1..], out);
 }
 
 fn bool Value.is_name(&self) => self.kind == STRING && self.text && (usz)self.text.len() == self.length;
@@ -196,11 +110,11 @@ fn bool Handle.component(&self, Operation op, Value[] args, Value* out)
 {
     Host* host = self.host;
     if (!args.len || args[0].kind != OBJECT || !args[0].handle ||
-        args[0].handle.role != ENTITY || args[0].handle.host != host)
+        !args[0].handle.is_entity() || args[0].handle.host != host)
     {
         return host.fail("%s.%s expects a live entity", self.type.name, op.key);
     }
-    return host.apply_component(op, self.component_type(), args[0].handle.entity, args[1..], out);
+    return host.apply_component(op, self.component_type(), *(Entity*)args[0].handle.storage(), args[1..], out);
 }
 
 fn bool Host.apply_component(&self, Operation op, ComponentType component, Entity target, Value[] args, Value* out)
@@ -263,12 +177,7 @@ fn bool Value.is_instance(&self, TypeDesc* type)
     return self.kind == OBJECT && self.handle && self.handle.type == type && self.handle.role != NAMESPACE;
 }
 
-fn bool entity_method(ZString key) @local
-{
-    return key == "valid" || key == "destroy" || entity_operation(key) != NONE;
-}
-
-fn Operation entity_operation(ZString key) @local
+fn Operation entity_operation(ZString key)
 {
     foreach (op : Operation::values)
     {

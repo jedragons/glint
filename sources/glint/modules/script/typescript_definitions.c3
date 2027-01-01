@@ -73,6 +73,12 @@ fn void TypeScriptWriter.declaration(&self, Declaration* entry)
     }
 
     out.appendfn("\ninterface %s {", entry.name);
+    if (type.kind == COMPONENT)
+    {
+        // Empty or structurally identical components must select distinct Entity overloads.
+        out.append_string("    readonly __glintComponent: unique symbol;\n");
+    }
+    if (type.name == "glint.ecs.Entity") self.entity_members();
     foreach (field : type.fields)
     {
         self.key(field.name, field.readonly ? "readonly " : "");
@@ -131,6 +137,60 @@ fn void TypeScriptWriter.declaration(&self, Declaration* entry)
     if (entry.global_name)
     {
         out.appendfn("declare const %s: %s;", entry.global_name, entry.name);
+    }
+
+    self.native_module(entry.module_name.str_view().strip_prefix("glint."), entry.name, true);
+    if (entry.global_name && type.name.str_view().starts_with("glint."))
+    {
+        self.native_module(type.name.str_view()[6..], entry.global_name, false);
+    }
+}
+
+fn void TypeScriptWriter.native_module(&self, String path, ZString name, bool namespace)
+{
+    // Only generate literal module paths. In particular, '*' would declare a wildcard module.
+    foreach (c : path)
+    {
+        if (!ascii::is_alnum(c) && c != '_' && c != '-' && c != '.') return;
+    }
+    DString* out = self.text;
+    out.append_string("\ndeclare module \"@glint/");
+    foreach (c : path)
+    {
+        out.append_char(c == '.' ? '/' : c);
+    }
+    if (namespace) out.appendf("/%s", name);
+    out.append_string("\" {\n");
+
+    // Ambient modules can only re-export local bindings. Share both the global value
+    // and its instance type so an imported Timer works in expressions and annotations.
+    String local_name = name == "binding" ? "binding_" : "binding";
+    out.appendfn("    const %s: typeof %s;", local_name, name);
+    if (namespace) out.appendfn("    type %s = %s;", local_name, name);
+    out.appendfn("    export { %s as default, %s as %s };", local_name, local_name, name);
+    out.append_string("}\n");
+}
+
+fn void TypeScriptWriter.entity_members(&self)
+{
+    DString* out = self.text;
+    out.append_string("    [key: string]: unknown;\n");
+    foreach (entry : self.registry.entries())
+    {
+        if (entry.type.kind != COMPONENT) continue;
+        ZString name = entry.name;
+        out.appendfn("    get(component: typeof %s): %s;", name, name);
+        out.appendfn("    try_get(component: typeof %s): %s | null;", name, name);
+        out.appendfn("    has(component: typeof %s): boolean;", name);
+        out.appendfn("    remove(component: typeof %s): void;", name);
+        out.appendfn("    set(component: typeof %s, value: %s): %s;", name, name, name);
+        foreach (&method : entry.type.methods)
+        {
+            if (method.constructor == NONE) continue;
+            out.appendf("    set(component: typeof %s", name);
+            self.arguments(method, "component");
+            out.appendfn("): %s;", name);
+        }
     }
 }
 

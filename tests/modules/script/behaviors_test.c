@@ -416,7 +416,7 @@ GUNIT_TEST(shutdown_rejects_new_behavior_attachments,
             "glint-shutdown-parent.lua",
             "return {\n"
             "    destroy = function()\n"
-            "        local child = spawn()\n"
+            "        local child = ecs.spawn()\n"
             "        assert(type(Behavior.set) == 'function')\n"
             "        local ok = pcall(Behavior.set, child, '/glint-shutdown-child.lua')\n"
             "        assert(not ok and child:valid() and not Behavior.has(child))\n"
@@ -1115,7 +1115,7 @@ static bool gscript_behavior__test_parent(gscript_behavior__TestContext* context
             "    update = function(parent)\n"
             "        parent.count = parent.count + 1\n"
             "        if not child then\n"
-            "            child = spawn()\n"
+            "            child = ecs.spawn()\n"
             "            Behavior.set(child, '/glint-behavior-child-test.lua')\n"
             "        end\n"
             "    end,\n"

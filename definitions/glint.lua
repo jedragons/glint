@@ -1,27 +1,9 @@
 ---@meta
 
--- Handles to one live entity share script fields. Reusing its slot starts with fresh fields.
----@class Entity
----@field name string?
----@field valid fun(self: Entity): boolean
----@field destroy fun(self: Entity) Runs the destroy hook once.
----@field [string] any
-
 ---@class BehaviorScript
 ---@field setup? fun(entity: Entity)
 ---@field update? fun(entity: Entity)
 ---@field destroy? fun(entity: Entity)
-
-Entity = {}
-
----Raises an error when no entity has this name.
----@param name string
----@return Entity
-function Entity.find(name) end
-
----@param name string
----@return Entity?
-function Entity.try_find(name) end
 
 ---@class ComponentType
 ---@field get fun(entity: Entity): userdata
@@ -35,9 +17,6 @@ Component = {}
 ---@param name string
 ---@return ComponentType
 function Component.find(name) end
-
----@return Entity
-function spawn() end
 
 -- Logging converts arguments to strings and separates them with spaces.
 ---@param ... any
@@ -62,6 +41,7 @@ function log_fatal(...) end
 
 ---@class Behavior
 
+---@class BehaviorNamespace
 Behavior = {}
 
 ---@param path string
@@ -225,6 +205,35 @@ function Color.hsv(hue, saturation, value) end
 ---@field disable fun(self: Cursor)
 ---@field enable fun(self: Cursor)
 
+---@class Ecs
+---@field spawn fun(): Entity
+
+Ecs = {}
+
+---@type Ecs
+ecs = nil
+
+---@class Entity
+---@field valid fun(self: Entity): boolean
+---@field destroy fun(self: Entity)
+---@field name string?
+---@field [string] any
+---@field get (fun(self: Entity, component: BehaviorNamespace): Behavior)|(fun(self: Entity, component: StopwatchNamespace): Stopwatch)|(fun(self: Entity, component: TimerNamespace): Timer)
+---@field try_get (fun(self: Entity, component: BehaviorNamespace): Behavior?)|(fun(self: Entity, component: StopwatchNamespace): Stopwatch?)|(fun(self: Entity, component: TimerNamespace): Timer?)
+---@field has (fun(self: Entity, component: BehaviorNamespace): boolean)|(fun(self: Entity, component: StopwatchNamespace): boolean)|(fun(self: Entity, component: TimerNamespace): boolean)
+---@field remove (fun(self: Entity, component: BehaviorNamespace))|(fun(self: Entity, component: StopwatchNamespace))|(fun(self: Entity, component: TimerNamespace))
+---@field set (fun(self: Entity, component: BehaviorNamespace, value: Behavior): Behavior)|(fun(self: Entity, component: BehaviorNamespace, path: string): Behavior)|(fun(self: Entity, component: StopwatchNamespace, value: Stopwatch): Stopwatch)|(fun(self: Entity, component: StopwatchNamespace): Stopwatch)|(fun(self: Entity, component: TimerNamespace, value: Timer): Timer)|(fun(self: Entity, component: TimerNamespace): Timer)|(fun(self: Entity, component: TimerNamespace, duration: number, mode: TimerMode): Timer)
+
+Entity = {}
+
+---@param name string
+---@return Entity
+function Entity.find(name) end
+
+---@param name string
+---@return Entity?
+function Entity.try_find(name) end
+
 ---@class Gamepad
 ---@field available fun(self: Gamepad, index: integer): boolean
 ---@field name fun(self: Gamepad, index: integer): string
@@ -319,6 +328,7 @@ function Rect.new(x, y, w, h) end
 ---@field unpause fun(self: Stopwatch): Stopwatch
 ---@field is_paused fun(self: Stopwatch): boolean
 
+---@class StopwatchNamespace
 Stopwatch = {}
 
 ---@return Stopwatch
@@ -358,6 +368,7 @@ function Stopwatch.remove(entity) end
 ---@field is_paused boolean Read-only.
 ---@field elapsed number
 
+---@class TimerNamespace
 Timer = {}
 
 ---@overload fun(): Timer

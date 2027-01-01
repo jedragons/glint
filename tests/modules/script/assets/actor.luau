@@ -1,4 +1,6 @@
 local score = require("@glint/game/play/Score")
+assert(require("@glint/ecs") == ecs and require("@glint/ecs/Entity") == Entity)
+assert(require("@glint/ecs/Component") == Component and require("@glint/script/Behavior") == Behavior)
 assert(score == Score and score.new(42).points == 42)
 assert(require("@glint/time/Timer") == Timer and require("@glint/math/Vec2") == Vec2)
 
@@ -27,10 +29,10 @@ return {
         Timer.set(entity, Timer.new(0.1, "repeating"))
         Stopwatch.set(entity, Stopwatch.new())
         local child = Behavior.new("/child.luau")
-        entity.child = spawn()
+        entity.child = ecs.spawn()
         assert(not Behavior.has(entity.child))
         entity.child:set(Behavior, "/child.luau")
-        local target = spawn()
+        local target = ecs.spawn()
         target.name = "native"
         local payload = { setups = 0, destroys = 0 }
         target.payload = payload

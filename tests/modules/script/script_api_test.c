@@ -109,8 +109,8 @@ GUNIT_TEST(bound_entity_names_and_lifetime,
     gunit_defer(gscript_api__test_free, &context);
     gunit_assert("create runtime with a bound world", gscript_api__test_create(&context, true));
     const char* source =
-        "assert(not pcall(spawn, nil) and not pcall(spawn, 'hero.luau'))\n"
-        "local hero = spawn()\n"
+        "assert(not pcall(ecs.spawn, nil) and not pcall(ecs.spawn, 'hero.luau'))\n"
+        "local hero = ecs.spawn()\n"
         "assert(hero:valid())\n"
         "hero.name = 'hero'\n"
         "assert(Entity.find('hero').name == 'hero')\n"

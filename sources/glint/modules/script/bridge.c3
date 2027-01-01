@@ -1,5 +1,6 @@
 module glint::modules::script::bridge;
 import glint::core, glint::ecs, glint::meta, glint::runtime;
+import glint::modules::ecs;
 import std::core::mem, std::io;
 
 // Keep the adapter ABI in sync with bridge.h. A host borrows its world and
@@ -30,7 +31,7 @@ struct Value
 
 enum Role
 {
-    ENTITIES, COMPONENTS, ENTITY, NAMESPACE, SINGLETON, ATTACHED, OWNED, VIEW, BORROWED, SUBOBJECT,
+    COMPONENTS, NAMESPACE, SINGLETON, ATTACHED, OWNED, VIEW, BORROWED, SUBOBJECT,
 }
 
 struct Handle
@@ -40,7 +41,6 @@ struct Handle
     TypeDesc* type;
     void* user;
     usz references;
-    Entity entity;
     union
     {
         ComponentRef ref;
@@ -59,7 +59,7 @@ struct Handle
 fn bool Host.prepare(&self, Modules* imported, Module[] modules = {})
 {
     Registry next = { .allocator = *self.mem() };
-    if (!next.collect(modules, imported) || !next.prepare(self.world))
+    if (!next.collect(modules, imported) || !prepare_world(&next, self.world))
     {
         self.fail("%s", next.error);
         next.free();
@@ -73,13 +73,37 @@ fn bool Host.prepare(&self, Modules* imported, Module[] modules = {})
     return true;
 }
 
+// Standalone hosts also receive the same entity API as the game's core module.
+fn bool prepare_world(Registry* registry, World* world) @local
+{
+    if (world && !registry.find(meta::describe(Entity)))
+    {
+        Module gameplay = glint::modules::ecs::descriptor();
+        if (!registry.bind(&gameplay) || !registry.resolve()) return false;
+    }
+    foreach (entry : registry.entries())
+    {
+        if (entry.name == "Component" || entry.global_name == "Component")
+        {
+            return registry.fail("Component is reserved for ECS type lookup");
+        }
+    }
+    return registry.prepare(world);
+}
+
+// Component.find returns a VM namespace, so the bridge publishes it directly.
+fn ZString Host.import_name(&self, String path, bool singletons = false)
+{
+    if (path.len > 7 && path[:7].compare_to_ignore_case("@glint/") == 0 &&
+        path[7..] == "ecs/Component" && self.registry.find(meta::describe(Entity)))
+    {
+        return "Component";
+    }
+    return self.registry.import_name(path, singletons);
+}
+
 fn bool publish(Host* host, void* vm, Publish install) @export("gbridge_publish")
 {
-    Handle* entities = host.create(ENTITIES);
-    if (!entities || !install(vm, "Entity", entities))
-    {
-        return false;
-    }
     Handle* components = host.create(COMPONENTS);
     if (!components || !install(vm, "Component", components))
     {
@@ -118,9 +142,6 @@ fn bool get(Handle* self, ZString key, Value* out) @export("gbridge_get")
         case COMPONENTS:
             out.kind = STATIC;
             return key == "find" || host.fail("unknown Component member %s", key);
-        case ENTITIES:
-        case ENTITY:
-            return self.get_entity(key, out);
         case NAMESPACE:
             foreach (item : type.constants)
             {
@@ -143,11 +164,7 @@ fn bool get(Handle* self, ZString key, Value* out) @export("gbridge_get")
 fn bool set(Handle* self, ZString key, Value* value, bool* dynamic) @export("gbridge_set")
 {
     *dynamic = false;
-    if (self.role == ENTITY)
-    {
-        return self.set_entity(key, value, dynamic);
-    }
-    if (self.role == NAMESPACE || self.role == ENTITIES || self.role == COMPONENTS)
+    if (self.role == NAMESPACE || self.role == COMPONENTS)
     {
         return self.host.fail("%s is read-only", key);
     }
@@ -166,6 +183,13 @@ fn bool set(Handle* self, ZString key, Value* value, bool* dynamic) @export("gbr
         dispose(self.host, &ignored);
         return ok;
     }
+    else if (self.is_entity() && entity_operation(key) == NONE &&
+        !self.type.method(key, METHOD) && !self.type.method(key, GETTER))
+    {
+        if (!self.resolve()) return false;
+        *dynamic = true;
+        return true;
+    }
     return self.host.fail("%s.%s is read-only or unknown", self.type.name, key);
 }
 
@@ -181,10 +205,6 @@ fn bool call(Host* host, Handle* self, ZString key, Value* args, usz count, Valu
     {
         return host.fail("invalid receiver");
     }
-    if (self.role == ENTITY || self.role == ENTITIES)
-    {
-        return self.call_entity(key, inputs, out);
-    }
     if (self.role == COMPONENTS)
     {
         return host.find_component(key, inputs, out);
@@ -193,6 +213,11 @@ fn bool call(Host* host, Handle* self, ZString key, Value* args, usz count, Valu
     {
         Operation op = component_operation(self.type, key);
         if (op != NONE) return self.component(op, inputs, out);
+    }
+    if (self.is_entity())
+    {
+        Operation op = entity_operation(key);
+        if (op != NONE) return self.entity_component(op, inputs, out);
     }
     Method* method = self.select_method(key, count);
     if (!method)
@@ -245,6 +270,11 @@ fn bool Handle.read_member(&self, Member member, Value* out)
     }
     if (!self.type.method(member.key, METHOD))
     {
+        if (self.is_entity())
+        {
+            out.kind = entity_operation(member.key) != NONE ? Tag.METHOD : Tag.DYNAMIC;
+            return true;
+        }
         return self.host.fail("unknown member %s.%s", self.type.name, member.key);
     }
     out.kind = self.role == SINGLETON ? Tag.STATIC : Tag.METHOD;

@@ -24,7 +24,7 @@ fn bool install_modules(Runtime* rt, runtime::Modules* imported, Module[] module
 
 fn bool require_type(Runtime* rt, Lua* lua, String path) @private
 {
-    ZString name = rt.host.registry.import_name(path);
+    ZString name = rt.host.import_name(path);
     if (!name)
     {
         return false;
@@ -59,6 +59,8 @@ fn int install_declarations(Lua* lua) @local
 
     // Keep the published namespaces even when a script reassigns a global.
     lua.create_table();
+    lua.registry_value_by_ptr(&component_namespace);
+    lua.set_field(-2, "Component");
     foreach (&entry : registry.entries())
     {
         TypeDesc* type = entry.type;

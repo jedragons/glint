@@ -4,6 +4,7 @@ import std::io;
 
 struct Globals @local
 {
+    Handle* ecs;
     Handle* tint;
     Handle* shape;
     Handle* utility;
@@ -20,10 +21,12 @@ fn void? exercise_bridge(World* world, runtime::Modules* imported)
     defer host.registry.free();
     exercise_handle(&host)!;
     Globals globals;
+    defer bridge::release(globals.ecs);
     defer bridge::release(globals.tint);
     defer bridge::release(globals.shape);
     defer bridge::release(globals.utility);
-    if (!bridge::publish(&host, &globals, &capture) || !globals.tint || !globals.shape || !globals.utility)
+    if (!bridge::publish(&host, &globals, &capture) || !globals.ecs || !globals.tint ||
+        !globals.shape || !globals.utility)
     {
         return FAILED~;
     }
@@ -39,7 +42,7 @@ fn void? exercise_bridge(World* world, runtime::Modules* imported)
         !bridge::get(globals.tint, "black", &value) ||
         !bridge::call(&host, globals.shape, "new", &value, 1, &shape) ||
         !bridge::call(&host, shape.handle, "tick", null, 0, &result) || result.number != 4 ||
-        !bridge::call(&host, null, "spawn", null, 0, &target))
+        !bridge::call(&host, globals.ecs, "spawn", null, 0, &target))
     {
         io::eprintfn("native calls: %s", bridge::error(&host));
         return FAILED~;
@@ -52,15 +55,16 @@ fn void? exercise_bridge(World* world, runtime::Modules* imported)
     bridge::Host other = { .world = world };
     Handle foreign_type = other.borrow(NAMESPACE, globals.shape.type);
     Value foreign = { .kind = OBJECT, .handle = &foreign_type };
-    Handle foreign_entity = other.borrow(ENTITY, null);
-    foreign_entity.entity = target.handle.entity;
-    Value other_target = { .kind = OBJECT, .handle = &foreign_entity };
+    Handle* foreign_entity = bridge::entity(&other, *(Entity*)target.handle.storage());
+    if (!foreign_entity) return FAILED~;
+    defer bridge::release(foreign_entity);
+    Value other_target = { .kind = OBJECT, .handle = foreign_entity };
     Value[2] foreign_args = { foreign, shape };
     if (bridge::call(&host, target.handle, "try_get", &foreign, 1, &result) ||
         bridge::call(&host, target.handle, "has", &foreign, 1, &result) ||
         bridge::call(&host, target.handle, "set", &foreign_args[0], 2, &result) ||
         bridge::call(&host, globals.shape, "has", &other_target, 1, &result) ||
-        bridge::call(&other, &foreign_entity, "set", &foreign_args[0], 2, &result))
+        bridge::call(&other, foreign_entity, "set", &foreign_args[0], 2, &result))
     {
         io::eprintfn("unexpected cross-host component access");
         return FAILED~;
@@ -161,7 +165,11 @@ fn void? exercise_handle(bridge::Host* host) @local
 fn bool capture(void* vm, ZString name, Handle* handle) @local
 {
     Globals* globals = vm;
-    if (name == "Tint")
+    if (name == "ecs")
+    {
+        globals.ecs = handle;
+    }
+    else if (name == "Tint")
     {
         globals.tint = handle;
     }
