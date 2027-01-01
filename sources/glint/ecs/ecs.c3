@@ -427,6 +427,12 @@ fn bool World.observe_destroy(&self, EntityPredestroyFn callback, void* user) @e
     return true;
 }
 
+<* Borrow a registered observer's user data. The registration survives world clears. *>
+fn void* World.destroy_observer_data(&self, EntityPredestroyFn callback)
+{
+    return self.predestroy == callback ? self.predestroy_user : null;
+}
+
 <*
  Remove the observer only if both its callback and user pointer match.
 

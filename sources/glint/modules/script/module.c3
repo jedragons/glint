@@ -16,12 +16,18 @@ fn runtime::Module script_module() @export("gscript_module")
         .abi_version = runtime::ABI_VERSION,
         .struct_size = runtime::Module::size,
         .name = "glint.script",
+        .bind = &bind,
         .import_deps = &import_assets,
         .load = &load_service,
         .start = &start_service,
         .update = &update_service,
         .unload = &unload_service,
     };
+}
+
+fn void bind(Binder* binder, void* user) @local
+{
+    binder.@declare(Behavior);
 }
 
 fn bool import_assets(runtime::Modules* modules, World* world, void* user) @local

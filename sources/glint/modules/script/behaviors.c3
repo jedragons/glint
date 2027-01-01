@@ -1,10 +1,21 @@
 module glint::modules::script;
 import glint::core, glint::ecs, glint::meta, glint::modules::assets, glint::platform::log, glint::vfs, luau;
+import std::core::mem;
 
-<* Manager-owned ECS component. Script fields belong to the entity in its VM. *>
-struct Behavior meta::@Component("gscript_behavior_Behavior")
+faultdef INVALID_BEHAVIOR_PATH, BEHAVIOR_ALLOCATION_FAILED, BEHAVIOR_ATTACH_FAILED;
+
+<* Detached copies share a path independent of the VM and cache. Only attached values borrow an asset. *>
+struct Behavior meta::@Component("glint.script.Behavior")
 {
     ScriptAsset* asset meta::@Ignore;
+    BehaviorPath* path meta::@Ignore;
+}
+
+struct BehaviorPath @local
+{
+    Allocator* allocator;
+    usz refs;
+    // Followed by the null-terminated virtual path.
 }
 
 struct Snapshot @private
@@ -17,7 +28,6 @@ struct Entry @private
 {
     Snapshot key;
     ScriptAsset* asset;
-    bool destroying;
 }
 
 struct Behaviors
@@ -28,6 +38,7 @@ struct Behaviors
     Vfs* vfs;
     Cache* cache;
     Component component;
+    BehaviorPath* request; // Native attach caller waiting for a diagnostic on the runtime stack.
     Entry* items;
     usz count;
     usz capacity;
@@ -38,6 +49,58 @@ struct Behaviors
     bool changed;
     bool reloading;
     Backend backend;
+}
+
+fn void? Behavior.init(&self, ZString path) meta::@Constructor
+{
+    return copy_path(self, core::malloc_allocator(), path);
+}
+
+fn void Behavior.retain(&self) meta::@Retain
+{
+    self.asset = null;
+    if (self.path) self.path.refs++;
+}
+
+fn void Behavior.destroy(&self) meta::@Destructor
+{
+    if (self.path && --self.path.refs == 0) core::free(self.path.allocator, self.path);
+    *self = {};
+}
+
+<*
+ Load and reserve before committing. For replacements, the old component's
+ detach hook runs destroy before publishing the new update entry and setup.
+*>
+fn void? Behavior.attach(&self, Entity entity) meta::@OnAttach
+{
+    Behaviors* b = entity.world.destroy_observer_data(&on_native_destroy);
+    if (!b || !self.path || b.shutting_down || b.reloading) return BEHAVIOR_ATTACH_FAILED~;
+    ZString path = (ZString)(self.path + 1);
+    int top = b.rt.lua.top();
+    self.asset = load_behavior(b, path);
+    if (!self.asset)
+    {
+        // The native attach API returns the loader diagnostic on its caller's stack.
+        if (b.request != self.path) report_error(b.rt.lua, path, top, "behavior load failed");
+        return BEHAVIOR_ATTACH_FAILED~;
+    }
+    if (find_entry(b, entity.id) < b.count) return;
+    if (!reserve_entry(b)) return BEHAVIOR_ALLOCATION_FAILED~;
+    install_entry(b, entity, self.asset);
+}
+
+fn void Behavior.detach(&self, Entity entity) meta::@OnDetach
+{
+    Behaviors* b = entity.world.destroy_observer_data(&on_native_destroy);
+    if (!b) return;
+    call_behavior(b, self.asset, "destroy", entity);
+    // Other entities can have moved while running the callback.
+    usz index = find_entry(b, entity.id);
+    if (index == b.count) return;
+    remove_entry(b, index);
+    Behavior* next = entity.get(b.component);
+    if (next && next != self) install_entry(b, entity, next.asset);
 }
 
 <* Borrow a cached asset's virtual path until the cache unloads it. *>
@@ -72,7 +135,6 @@ fn Behaviors* new_behavior(Runtime* rt, World* world, Vfs* vfs, Cache* cache) @e
         return null;
     }
     rt.behaviors = b;
-    set_entity_destroy(rt, &on_destroy, b);
     set_entity_attach(rt, &on_attach, b);
     return b;
 }
@@ -88,28 +150,16 @@ fn bool behavior_attach(Behaviors* b, Entity entity, ZString path) @export("gscr
     if (!path || entity.world != b.world || !entity.alive()) return fail(lua, "invalid behavior path or entity");
     if (b.shutting_down) return fail(lua, "cannot attach a behavior during shutdown");
     if (b.reloading) return fail(lua, "cannot attach a behavior during module reload");
-    usz index = find_entry(b, entity.id);
-    if (index < b.count && b.items[index].destroying)
-    {
-        return fail(lua, "cannot attach a behavior during its destroy callback");
-    }
-
-    ScriptAsset* asset = load_behavior(b, path);
-    if (!asset) return false;
-
-    detach_behavior(b, entity);
-    if (!entity.alive() || !reserve_entry(b)) return fail(lua, "entity was destroyed or behavior allocation failed");
-
-    Behavior component = { .asset = asset };
-    if (!entity.set(b.component, &component))
-    {
-        return fail(lua, "behavior component allocation failed");
-    }
-
-    b.items[b.count++] = { .key = { entity.id, ++b.version }, .asset = asset };
-    asset.attachments++;
-    call_behavior(b, asset, "setup", entity);
-    return true;
+    Behavior component;
+    if (catch copy_path(&component, b.allocator, path)) return fail(lua, "cannot copy behavior path");
+    int top = lua.top();
+    BehaviorPath* parent = b.request;
+    b.request = component.path;
+    defer b.request = parent;
+    if (entity.set(b.component, &component)) return true;
+    component.destroy();
+    if (lua.top() == top) return fail(lua, "cannot attach behavior");
+    return false;
 }
 
 <* Poll watched assets and dispatch one update to each surviving attachment in the snapshot. *>
@@ -148,7 +198,7 @@ fn bool update(Allocator* allocator, Behaviors* b, bool poll) @private
             remove_entry(b, index);
             continue;
         }
-        if (!b.items[index].destroying) call_behavior(b, b.items[index].asset, "update", entity);
+        call_behavior(b, b.items[index].asset, "update", entity);
     }
     return true;
 }
@@ -171,14 +221,10 @@ fn bool behavior_destroy(Allocator* allocator, Behaviors* b) @export("gscript_be
     while (b.count)
     {
         Entity entity = { b.world, b.items[b.count - 1].key.id };
-        if (entity.alive())
+        if (!entity.remove(b.component))
         {
-            detach_behavior(b, entity);
-        }
-        usz index = find_entry(b, entity.id);
-        if (index < b.count)
-        {
-            remove_entry(b, index);
+            b.shutting_down = false;
+            return false;
         }
     }
     if (!assets::unregister(allocator, b.cache, "lua"))
@@ -188,7 +234,6 @@ fn bool behavior_destroy(Allocator* allocator, Behaviors* b) @export("gscript_be
     }
     b.rt.behaviors = null;
     set_entity_attach(b.rt, null, null);
-    set_entity_destroy(b.rt, null, null);
     b.world.unobserve_destroy(&on_native_destroy, b);
     b.backend.close();
     core::free(allocator, b.items);
@@ -196,7 +241,28 @@ fn bool behavior_destroy(Allocator* allocator, Behaviors* b) @export("gscript_be
     return true;
 }
 
-<* Return count for a missing ID. Callbacks can move entries, so never retain a row across a call. *>
+fn void? copy_path(Behavior* self, Allocator* allocator, ZString path) @local
+{
+    if (!path || !path[0]) return INVALID_BEHAVIOR_PATH~;
+    usz size = (usz)path.len() + 1;
+    BehaviorPath* copy = core::alloc(allocator, BehaviorPath::size + size);
+    if (!copy) return BEHAVIOR_ALLOCATION_FAILED~;
+    *copy = { allocator, 1 };
+    mem::copy(copy + 1, path, (sz)size);
+    *self = { .path = copy };
+}
+
+fn void install_entry(Behaviors* b, Entity entity, ScriptAsset* asset) @local
+{
+    b.items[b.count++] = { .key = { entity.id, ++b.version }, .asset = asset };
+    asset.attachments++;
+    call_behavior(b, asset, "setup", entity);
+}
+
+<*
+ Return count for a missing ID. Callbacks can move entries, so never retain a row across a call.
+ @require self != null
+*>
 fn usz find_entry(Behaviors* self, Id id) @local
 {
     for (usz i = 0; i < self.count; i++)
@@ -220,14 +286,13 @@ fn bool reserve_entry(Behaviors* self) @local
 
 <*
  Swap the final entry into the removed slot.
+ @require self != null
  @require index < self.count : "Only live behavior rows can be removed."
 *>
 fn void remove_entry(Behaviors* self, usz index) @local
 {
-    Entity entity = { self.world, self.items[index].key.id };
     self.items[index].asset.attachments--;
     self.items[index] = self.items[--self.count];
-    entity.remove(self.component);
 }
 
 fn void call_behavior(Behaviors* self, ScriptAsset* asset, ZString callback, Entity entity) @local
@@ -251,31 +316,11 @@ fn void report_error(Lua* lua, ZString path, int top, ZString fallback) @private
     lua.set_top(top);
 }
 
-fn void detach_behavior(Behaviors* self, Entity entity) @local
-{
-    usz index = find_entry(self, entity.id);
-    if (index == self.count || self.items[index].destroying) return;
-    ulong version = self.items[index].key.version;
-    self.items[index].destroying = true;
-    call_behavior(self, self.items[index].asset, "destroy", entity);
-    index = find_entry(self, entity.id);
-    if (index < self.count && self.items[index].key.version == version) remove_entry(self, index);
-}
-
-fn bool on_destroy(Entity entity, void* user) @local
-{
-    Behaviors* b = user;
-    if (b.world != entity.world) return false;
-    detach_behavior(b, entity);
-    return true;
-}
-
 fn void on_native_destroy(Entity entity, void* user) @local
 {
     Behaviors* b = user;
-    // A replacement's destroy hook can itself destroy the entity. Detachment
-    // guards against reentry, but the dying generation still needs cleanup.
-    detach_behavior(b, entity);
+    // Run detach while all other components and the entity's script fields are live.
+    entity.remove(b.component);
     forget_entity(b.rt, entity);
 }
 

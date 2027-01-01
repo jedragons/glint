@@ -2,7 +2,7 @@ local tickMessage = require("@game/tickMessage")
 local gameWindow = require("@glint/window")
 local Timer = require("@glint/time/Timer")
 
-local game: Behavior = {}
+local game: BehaviorScript = {}
 
 function game.setup(entity: Entity)
 	log_info("Hello from Luau!")
