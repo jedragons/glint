@@ -33,7 +33,7 @@ struct Value
 
 enum Role
 {
-    ENTITIES, ENTITY, NAMESPACE, SINGLETON, ATTACHED, OWNED, VIEW, BORROWED, SUBOBJECT,
+    ENTITIES, COMPONENTS, ENTITY, NAMESPACE, SINGLETON, ATTACHED, OWNED, VIEW, BORROWED, SUBOBJECT,
 }
 
 struct Handle
@@ -83,6 +83,11 @@ fn bool publish(Host* host, void* vm, Publish install) @export("gbridge_publish"
     {
         return false;
     }
+    Handle* components = host.create(COMPONENTS);
+    if (!components || !install(vm, "Component", components))
+    {
+        return false;
+    }
     foreach (&entry : host.registry.entries())
     {
         if (entry.type.kind == ENUM || entry.type.instance_only())
@@ -113,6 +118,9 @@ fn bool get(Handle* self, ZString key, Value* out) @export("gbridge_get")
     TypeDesc* type = self.type;
     switch (self.role)
     {
+        case COMPONENTS:
+            out.kind = STATIC;
+            return key == "find" || host.fail("unknown Component member %s", key);
         case ENTITIES:
         case ENTITY:
             return self.get_entity(key, out);
@@ -142,7 +150,7 @@ fn bool set(Handle* self, ZString key, Value* value, bool* dynamic) @export("gbr
     {
         return self.set_entity(key, value, dynamic);
     }
-    if (self.role == NAMESPACE || self.role == ENTITIES)
+    if (self.role == NAMESPACE || self.role == ENTITIES || self.role == COMPONENTS)
     {
         return self.host.fail("%s is read-only", key);
     }
@@ -179,6 +187,10 @@ fn bool call(Host* host, Handle* self, ZString key, Value* args, usz count, Valu
     if (self.role == ENTITY || self.role == ENTITIES)
     {
         return self.call_entity(key, inputs, out);
+    }
+    if (self.role == COMPONENTS)
+    {
+        return host.find_component(key, inputs, out);
     }
     if (self.role == NAMESPACE && self.type.kind == COMPONENT)
     {

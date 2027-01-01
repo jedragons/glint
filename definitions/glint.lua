@@ -24,6 +24,19 @@ function Entity.find(name) end
 ---@return Entity?
 function Entity.try_find(name) end
 
+---@class ComponentType
+---@field get fun(entity: Entity): userdata
+---@field set fun(entity: Entity, ...: any): userdata
+---@field has fun(entity: Entity): boolean
+---@field remove fun(entity: Entity)
+
+Component = {}
+
+---Raises an error unless the qualified ECS name identifies a registered component namespace.
+---@param name string
+---@return ComponentType
+function Component.find(name) end
+
 ---Failed behavior attachment destroys the new entity and raises an error.
 ---@param scriptPath? string
 ---@return Entity

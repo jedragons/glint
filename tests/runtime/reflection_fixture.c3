@@ -1,5 +1,6 @@
 module glint::tests::declarations;
 import glint::ecs, glint::runtime, glint::meta, glint::modules::script, luau, luau::raw;
+import glint::modules::time;
 import std::io, std::io::file;
 
 fn void? reflection_fixture()
@@ -27,6 +28,10 @@ fn void? reflection_fixture()
         {
             return FAILED~;
         }
+    }
+    if (!runtime::import_module(&allocator, imported, time::descriptor()) || !world.@register_component(OtherTransform))
+    {
+        return FAILED~;
     }
     exercise_bridge(world, imported)!;
     if (world.component_meta(world.find_component("fixture.assets.Sprite")) != meta::describe(Sprite) ||
@@ -249,6 +254,14 @@ const String SCRIPT @local = `
     assert(Tint.black.x == 0 and Tint.black.y == 1)
     assert(not pcall(function() Tint.black = tint end))
     local entity = spawn()
+    local timerType = Component.find("glint.time.Timer")
+    assert(not entity:has(timerType) and entity:try_get(timerType) == nil)
+    assert(entity:set(timerType, 2, "once").duration == 2 and Timer.has(entity))
+    assert(entity:get(Component.find("glint.time.Timer")).duration == 2)
+    entity:remove(timerType)
+    assert(not timerType.has(entity))
+    assert(not pcall(Component.find, "Timer") and not pcall(Component.find, "glint.time.Timer\0more"))
+    assert(not pcall(Component.find, "") and not pcall(Component.find, 123) and not pcall(Component.find))
     local T = Panel
     assert(not entity:has(T) and entity:try_get(T) == nil and not pcall(entity.get, entity, T))
     assert(not pcall(entity.try_get, entity, Tint) and not pcall(entity.has, entity, "Panel"))

@@ -29,7 +29,7 @@ typedef struct gbridge_Value {
     gbridge_Handle* handle;
 } gbridge_Value;
 
-/// Register one owned handle per public type, singleton and Entity namespace.
+/// Register one owned handle per public type, singleton and Entity/Component namespace.
 /// The VM consumes the handle even if the callback fails.
 typedef bool (*gbridge_Publish)(void* vm, const char* name, gbridge_Handle* handle);
 bool gbridge_publish(gbridge_Host* host, void* vm, gbridge_Publish publish);
