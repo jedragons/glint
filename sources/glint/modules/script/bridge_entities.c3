@@ -42,19 +42,14 @@ fn bool Host.global(&self, ZString key, Value[] args, Value* out)
 {
     if (key == "spawn")
     {
-        if (args.len > 1 || (args.len && args[0].kind != NIL && !args[0].is_name()))
+        if (args.len)
         {
-            return self.fail("spawn expects an optional script path");
+            return self.fail("spawn expects no arguments");
         }
         Entity target = self.world.spawn();
         if (!target.id)
         {
             return self.fail("cannot spawn entity");
-        }
-        if (args.len && args[0].kind == STRING && !self.attach_script(target, args[0].text))
-        {
-            target.destroy();
-            return false;
         }
         if (!out.object(entity(self, target)))
         {
@@ -149,10 +144,6 @@ fn bool Handle.call_entity(&self, ZString key, Value[] args, Value* out)
         self.entity.destroy();
         return true;
     }
-    if (key == "attach_module" && args.len == 1 && args[0].is_name())
-    {
-        return host.attach_script(self.entity, args[0].text);
-    }
     Operation op = entity_operation(key);
     if (op != NONE)
     {
@@ -163,11 +154,6 @@ fn bool Handle.call_entity(&self, ZString key, Value[] args, Value* out)
         return host.apply_component(op, args[0].handle.component_type(), self.entity, args[1..], out);
     }
     return host.fail("invalid entity call: %s", key);
-}
-
-fn bool Host.attach_script(&self, Entity target, ZString path)
-{
-    return (self.attach && self.attach(target, path, self.user)) || self.fail("cannot attach %s", path);
 }
 
 fn bool Value.is_name(&self) => self.kind == STRING && self.text && (usz)self.text.len() == self.length;
@@ -279,7 +265,7 @@ fn bool Value.is_instance(&self, TypeDesc* type)
 
 fn bool entity_method(ZString key) @local
 {
-    return key == "valid" || key == "destroy" || key == "attach_module" || entity_operation(key) != NONE;
+    return key == "valid" || key == "destroy" || entity_operation(key) != NONE;
 }
 
 fn Operation entity_operation(ZString key) @local

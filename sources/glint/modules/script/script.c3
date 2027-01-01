@@ -1,7 +1,6 @@
 module glint::modules::script;
 import glint::core, glint::ecs, glint::modules::script::bridge, luau, libc;
 
-alias AttachFn = fn bool(Entity entity, ZString path, void* user);
 alias DestroyCallback = fn bool(Entity entity, void* user);
 
 <* Owns the VM behind the opaque gscript_lua_Runtime handle. The allocator handle must outlive the VM. *>
@@ -11,8 +10,6 @@ struct Runtime
     Lua* lua;
     bridge::Host host;
     Behaviors* behaviors;
-    AttachFn attach_callback;
-    void* attach_user;
     DestroyCallback destroy_callback;
     void* destroy_user;
     DestroyFrame* destroying;
@@ -81,14 +78,6 @@ fn bool call_module(Runtime* rt, RegistryKey ref, ZString callback, Entity entit
 fn void release_module(Allocator* allocator, Runtime* rt, RegistryKey ref) @export("gscript_lua_release_module")
 {
     if (rt) rt.lua.remove_registry_value(ref);
-}
-
-<* A null callback disconnects the behavior manager. *>
-fn void set_entity_attach(Runtime* rt, AttachFn callback, void* user) @export("gscript_lua_set_entity_attach")
-{
-    if (!rt) return;
-    rt.attach_callback = callback;
-    rt.attach_user = user;
 }
 
 <* A destroy callback can veto destruction by returning false and leaving an error on the stack. *>

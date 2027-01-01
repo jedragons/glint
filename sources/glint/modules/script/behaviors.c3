@@ -135,7 +135,6 @@ fn Behaviors* new_behavior(Runtime* rt, World* world, Vfs* vfs, Cache* cache) @e
         return null;
     }
     rt.behaviors = b;
-    set_entity_attach(rt, &on_attach, b);
     return b;
 }
 
@@ -233,7 +232,6 @@ fn bool behavior_destroy(Allocator* allocator, Behaviors* b) @export("gscript_be
         return false;
     }
     b.rt.behaviors = null;
-    set_entity_attach(b.rt, null, null);
     b.world.unobserve_destroy(&on_native_destroy, b);
     b.backend.close();
     core::free(allocator, b.items);
@@ -322,9 +320,4 @@ fn void on_native_destroy(Entity entity, void* user) @local
     // Run detach while all other components and the entity's script fields are live.
     entity.remove(b.component);
     forget_entity(b.rt, entity);
-}
-
-fn bool on_attach(Entity entity, ZString path, void* user) @local
-{
-    return behavior_attach(user, entity, path);
 }

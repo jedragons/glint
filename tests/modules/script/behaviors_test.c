@@ -1,4 +1,5 @@
 #include "../../core/test_allocator.h"
+#include "luau_test.h"
 
 #include <glint/core/alloc.h>
 #include <glint/ecs/ecs.h>
@@ -399,23 +400,28 @@ GUNIT_TEST(require_reports_errors_and_allows_retry,
         "local ok, err = pcall(savedRequire, './glint-cycle'); assert(not ok and string.find(err, 'script service'))"));
 )
 
-GUNIT_TEST(shutdown_rejects_new_behavior_spawns,
+GUNIT_TEST(shutdown_rejects_new_behavior_attachments,
     gscript_behavior__TestContext context = {0};
     gunit_defer(gscript_behavior__test_free, &context);
     gunit_assert("create behavior manager", gscript_behavior__test_create(&context, false));
     gunit_assert(
-        "write the spawn target",
+        "write the child behavior",
         gscript_behavior__test_file(&context, 0, "glint-shutdown-child.lua", "return {}")
     );
     gunit_assert(
-        "write a destroy callback that attempts to spawn",
+        "write a destroy callback that attempts to attach another behavior",
         gscript_behavior__test_file(
             &context,
             1,
             "glint-shutdown-parent.lua",
             "return {\n"
             "    destroy = function()\n"
-            "        shutdown_blocked = not pcall(function() spawn('/glint-shutdown-child.lua') end)\n"
+            "        local child = spawn()\n"
+            "        assert(type(Behavior.set) == 'function')\n"
+            "        local ok = pcall(Behavior.set, child, '/glint-shutdown-child.lua')\n"
+            "        assert(not ok and child:valid() and not Behavior.has(child))\n"
+            "        child:destroy()\n"
+            "        shutdown_blocked = not child:valid()\n"
             "    end\n"
             "}\n"
         )
@@ -429,7 +435,7 @@ GUNIT_TEST(shutdown_rejects_new_behavior_spawns,
     gasset_Cache_destroy(context.alloc, context.cache);
     context.cache = NULL;
     gunit_assert(
-        "destroy hook could not spawn during shutdown",
+        "shutdown rejected the attachment and left the child alive without a behavior",
         gscript_behavior__test_run(&context, "assert(shutdown_blocked)")
     );
 )
@@ -1017,6 +1023,9 @@ static bool gscript_behavior__test_create(gscript_behavior__TestContext* context
         if (!gunit_check("create behavior manager", context->behaviors != NULL)) {
             return false;
         }
+        if (!gunit_check("install script bindings", gtest_luau_install_module(context->script, gscript_module()))) {
+            return false;
+        }
     }
     context->lua = gscript_lua_state(context->script);
     return gunit_check("mount fixture directory", gvfs_mount(context->alloc, context->vfs, "/", "."));
@@ -1105,7 +1114,10 @@ static bool gscript_behavior__test_parent(gscript_behavior__TestContext* context
             "    setup = function(parent) parent.count = 1 end,\n"
             "    update = function(parent)\n"
             "        parent.count = parent.count + 1\n"
-            "        if not child then child = spawn('/glint-behavior-child-test.lua') end\n"
+            "        if not child then\n"
+            "            child = spawn()\n"
+            "            Behavior.set(child, '/glint-behavior-child-test.lua')\n"
+            "        end\n"
             "    end,\n"
             "    destroy = function(parent) parent_destroyed = (parent_destroyed or 0) + 1 end\n"
             "}\n"
@@ -1146,7 +1158,7 @@ static bool gscript_behavior__test_replacement(gscript_behavior__TestContext* co
         )) {
         return false;
     }
-    if (!gscript_behavior__test_run(context, "parent:attach_module('/glint-behavior-replacement-test.lua')")) {
+    if (!gscript_behavior__test_run(context, "Behavior.set(parent, '/glint-behavior-replacement-test.lua')")) {
         return false;
     }
     return true;
@@ -1161,7 +1173,7 @@ static bool gscript_behavior__test_mutation(gscript_behavior__TestContext* conte
             "    update = function(entity)\n"
             "        if not changed then\n"
             "            changed = true\n"
-            "            b:attach_module('/glint-mutate-c.lua')\n"
+            "            Behavior.set(b, '/glint-mutate-c.lua')\n"
             "        end\n"
             "    end\n"
             "}\n"

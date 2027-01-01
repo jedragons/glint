@@ -5,8 +5,6 @@ interface Entity {
     [key: string]: unknown;
     valid(): boolean;
     destroy(): void;
-    /** Replaces the behavior and runs setup, preserving entity fields. */
-    attach_module(path: string): void;
 }
 
 declare const Entity: {
@@ -26,7 +24,7 @@ declare const Component: {
     find(name: string): ComponentType;
 };
 
-declare function spawn(scriptPath?: string | null): Entity;
+declare function spawn(): Entity;
 
 declare function log_trace(...args: unknown[]): void;
 declare function log_debug(...args: unknown[]): void;

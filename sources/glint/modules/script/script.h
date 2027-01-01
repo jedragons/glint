@@ -13,9 +13,6 @@ extern "C" {
 typedef struct lua_State lua_State;
 typedef struct gscript_lua_Runtime gscript_lua_Runtime;
 
-// Return false and leave a Lua error on the stack to reject an attachment.
-typedef bool (*gscript_lua_AttachFn)(gecs_Entity entity, const char* path, void* user);
-
 // Return false and leave a Lua error on the stack to abort entity:destroy().
 typedef bool (*gscript_lua_DestroyFn)(gecs_Entity entity, void* user);
 
@@ -46,8 +43,6 @@ void gscript_lua_take_error(gscript_lua_Runtime* script, char* error, size_t err
 /// Run before Lua destroys an entity. Recursive calls on the same entity are suppressed.
 /// NULL removes the callback.
 void gscript_lua_set_entity_destroy(gscript_lua_Runtime* script, gscript_lua_DestroyFn callback, void* user);
-
-void gscript_lua_set_entity_attach(gscript_lua_Runtime* script, gscript_lua_AttachFn callback, void* user);
 
 /// Load a chunk returning a behavior table; callbacks receive Entity userdata.
 ///

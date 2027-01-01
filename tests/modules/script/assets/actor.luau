@@ -29,7 +29,7 @@ return {
         local child = Behavior.new("/child.luau")
         entity.child = spawn()
         assert(not Behavior.has(entity.child))
-        Behavior.set(entity.child, child)
+        entity.child:set(Behavior, "/child.luau")
         local target = spawn()
         target.name = "native"
         local payload = { setups = 0, destroys = 0 }

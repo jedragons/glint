@@ -47,6 +47,9 @@ fn bool exercise_vm(Allocator* memory) @local
         rejects(() => actor["state\0extra"], "cannot contain NUL");
         rejects(() => actor["state\0extra"] = 2, "cannot contain NUL");
         rejects(() => spawn({}), "unsupported argument 1 to spawn");
+        rejects(() => spawn(null), "spawn expects no arguments");
+        rejects(() => spawn(undefined), "spawn expects no arguments");
+        rejects(() => spawn("actor.js"), "spawn expects no arguments");
         rejects(() => log_fatal("handle:", actor, 42, true), "handle: [object Glint] 42 true");
         rejects(() => log_debug("first", { toString() { throw TypeError("conversion"); } }), "conversion");
         actor.destroy();
