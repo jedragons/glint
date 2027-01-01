@@ -94,6 +94,12 @@ fn void? exercise_vm(Allocator* allocator, World* world, runtime::Modules* impor
     Runtime* rt = script::new_runtime(allocator);
     defer script::destroy_runtime(allocator, rt);
     if (!script::bind_world(rt, world) || !script::install_modules(rt, imported) ||
+        !@ok(rt.lua.exec(`
+            assert(require('@glint/fixture/Panel') == Panel)
+            assert(require('@glint/assets/Sprite') == Sprite)
+            assert(require('@glint/assets/Atlas') == Atlas)
+            assert(not pcall(require, '@glint/fixture/Display'))
+        `, "=native imports")) ||
         !@ok(rt.lua.exec(SCRIPT, "=fixture")))
     {
         io::eprintfn("reflection: %s", rt.lua.error_message("initialization failed"));

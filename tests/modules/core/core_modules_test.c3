@@ -42,8 +42,14 @@ fn void? headless(Allocator* mem) @local
         local w = require('@glint/window')
         assert(w == window and w.dt == 0.25 and type(Window) == 'table')
         assert(not pcall(function() w.dt = 2 end))
-        local v = Vec2.new(2, 3)
-        assert(v.x == 2 and v.y == 3 and Timer ~= nil)
+        assert(require('@glint/window/Window') == Window)
+        local vector = require('@glint/math/Vec2')
+        local timer = require('@glint/time/Timer')
+        assert(vector == Vec2 and timer == Timer)
+        assert(require('@GLINT/math/Vec2') == vector and vector.new(3, 4):length() == 5)
+        assert(timer.new() ~= nil and require('@glint/time/Stopwatch') == Stopwatch)
+        assert(not pcall(require, '@glint/time/TimerMode'))
+        assert(not pcall(require, '@glint/input/Mouse'))
     `, "=core")), "core globals and read-only window")!;
     check(@ok(scripts.rt.lua.exec(`
         local mouse = require('@glint/input').mouse
@@ -85,7 +91,16 @@ fn void? host_vm(Allocator* mem) @local
     defer script::destroy_runtime(mem, rt);
     check(runtime::import_module(mem, modules, math::descriptor()) && runtime::load(mem, modules), "load math")!;
     check(script::install_modules(rt, modules), "install math in host VM")!;
-    check(@ok(rt.lua.exec("assert(Vec2.new(3, 4):length() == 5)", "=math")), "use math in host VM")!;
+    check(@ok(rt.lua.exec(`
+        local vector = Vec2
+        Vec2 = nil
+        assert(require('@glint/math/Vec2') == vector and vector.new(3, 4):length() == 5)
+        for _, name in {'@glint/time/Timer', '@glint/time/Vec2', '@glint/math/vec2',
+                        '@glint/math//Vec2', '@glint/math/../math/Vec2'} do
+            local ok, err = pcall(require, name)
+            assert(not ok and string.find(err, name, 1, true))
+        end
+    `, "=math")), "import only published namespaces in a standalone VM")!;
     check(!world.find_context("glint.window") && !world.find_context("gscript_Service"),
         "math needs neither a window nor a managed VM")!;
 }

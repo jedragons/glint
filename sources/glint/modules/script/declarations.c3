@@ -1,6 +1,8 @@
 module glint::modules::script;
 import glint::runtime, glint::ecs, glint::meta, glint::modules::script::bridge, luau;
 
+char imports_key @local;
+
 <*
  Install a complete selection before running game code. The runtime keeps
  the current registry. Native descriptors and borrowed module users must
@@ -18,6 +20,19 @@ fn bool install_modules(Runtime* rt, runtime::Modules* imported, Module[] module
     }
 
     return !rt.host.registry.count || @ok(rt.lua.exec_raw(&install_declarations, rt));
+}
+
+fn bool require_type(Runtime* rt, Lua* lua, String path) @private
+{
+    Declaration* entry = rt.host.registry.find_import(path);
+    if (!entry)
+    {
+        return false;
+    }
+
+    lua.registry_value_by_ptr(&imports_key);
+    lua.get_field(-1, entry.name);
+    return true;
 }
 
 fn int install_declarations(Lua* lua) @local
@@ -42,6 +57,8 @@ fn int install_declarations(Lua* lua) @local
         }
     }
 
+    // Keep the published namespaces even when a script reassigns a global.
+    lua.create_table();
     foreach (&entry : registry.entries())
     {
         TypeDesc* type = entry.type;
@@ -63,8 +80,11 @@ fn int install_declarations(Lua* lua) @local
             default:
                 push_statics(lua, type);
         }
+        lua.duplicate();
+        lua.set_field(-3, entry.name);
         lua.set_global(entry.name);
     }
+    lua.set_registry_value_by_ptr(&imports_key);
 
     return 0;
 }

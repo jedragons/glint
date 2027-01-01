@@ -283,6 +283,49 @@ fn Declaration* Registry.find(&self, TypeDesc* type)
     return null;
 }
 
+<*
+ Resolve @glint/module/PublicName against the installed selection only.
+ Dotted module names form directories; the glint. prefix is implicit.
+ Enums and borrowed objects have no public runtime namespace.
+*>
+fn Declaration* Registry.find_import(&self, String path)
+{
+    if (path.len <= 7 || path[:7].compare_to_ignore_case("@glint/") != 0 ||
+        path.contains_char('.') || path.contains_char('\\') || path.contains_char(':'))
+    {
+        return null;
+    }
+
+    sz slash = path.rindex_of_char('/') ?? 0;
+    if (slash <= 7 || slash == path.len - 1 || path.contains("//"))
+    {
+        return null;
+    }
+    String name = path[slash + 1..];
+    String owner = path[7..slash - 1];
+    foreach (&entry : self.entries())
+    {
+        if (entry.name.str_view() != name || entry.type.kind == ENUM || entry.type.kind == OBJECT)
+        {
+            continue;
+        }
+        String module_name = entry.module_name.str_view().strip_prefix("glint.");
+        if (module_name.len != owner.len)
+        {
+            return null;
+        }
+        foreach (i, c : module_name)
+        {
+            if (owner[i] != (c == '.' ? '/' : c))
+            {
+                return null;
+            }
+        }
+        return entry;
+    }
+    return null;
+}
+
 fn void Registry.free(&self)
 {
     if (self.binding)
