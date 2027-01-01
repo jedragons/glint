@@ -31,6 +31,24 @@ const String INITIAL @local = `
         throw Error("expected exception");
     }
     const actor = spawn();
+    const T = Panel;
+    check(!actor.has(T) && actor.try_get(T) === null);
+    rejects(() => actor.get(T));
+    rejects(() => actor.has(Tint));
+    rejects(() => actor.try_get("Panel"));
+    rejects(() => actor.has({get: T.get}));
+    const panel = actor.set(T);
+    check(panel.enabled === null && actor.has(T));
+    rejects(() => actor.has(panel));
+    check(actor.set(T, Settings.new(1, true, "once")).enabled && panel.enabled);
+    const detached = T.new(Settings.new(2, false, "once"));
+    actor.set(T, detached).enabled = true;
+    check(!detached.enabled && actor.get(T).enabled && actor.try_get(T).options.scale === 2);
+    rejects(() => actor.remove(T, 1));
+    rejects(() => actor.set(T, false));
+    check(panel.enabled && actor.remove(T) === undefined && !T.has(actor));
+    rejects(() => actor.set(T, panel));
+    rejects(() => actor.set(Shape));
     check(utility.answer() === 42);
     check(typeof Dial === "undefined");
     const dial = mixer.dial;
@@ -52,8 +70,8 @@ const String INITIAL @local = `
     check(Shape.get(actor).tint.x === 7 && Tint.black.add(view).x === 7);
     rejects(() => view.x = 1.5);
     const tick = shape.tick;
-    Shape.remove(actor);
-    Shape.set(actor, Shape.new(Tint.black));
+    actor.remove(Shape);
+    actor.set(Shape, Tint.black);
     rejects(() => view.x);
     rejects(tick);
     const atlas = Atlas.load("asset");
@@ -61,7 +79,10 @@ const String INITIAL @local = `
     const sprite = saved("frame");
     check(Sprite.set(actor, sprite).id === 7);
     Sprite.remove(actor);
+    const tryGet = actor.try_get, has = actor.has;
     actor.destroy();
+    rejects(() => tryGet(T));
+    rejects(() => has(T));
     rejects(() => actor.name);
 `;
 

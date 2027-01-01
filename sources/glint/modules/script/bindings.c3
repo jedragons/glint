@@ -145,6 +145,16 @@ fn Runtime* runtime(Lua* lua) @private
 
 fn bool EntityHandle.valid(&self) luau::@Method => self.entity.alive();
 
+fn int EntityHandle.get(&self, Lua* lua) luau::@Raw => entity_component(lua, self.entity, GET);
+
+fn int EntityHandle.try_get(&self, Lua* lua) luau::@Raw => entity_component(lua, self.entity, TRY_GET);
+
+fn int EntityHandle.has(&self, Lua* lua) luau::@Raw => entity_component(lua, self.entity, HAS);
+
+fn int EntityHandle.set(&self, Lua* lua) luau::@Raw => entity_component(lua, self.entity, SET);
+
+fn int EntityHandle.remove(&self, Lua* lua) luau::@Raw => entity_component(lua, self.entity, REMOVE);
+
 fn void EntityHandle.attach_module(&self, Lua* lua, ZString path) luau::@Method
 {
     if (!self.entity.alive())

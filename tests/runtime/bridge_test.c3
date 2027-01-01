@@ -46,6 +46,24 @@ fn void? exercise_bridge(World* world, runtime::Modules* imported)
     Value[2] args = { target, shape };
     Value number = { .kind = NUMBER, .number = 7 };
     bool dynamic;
+    // Sharing the same world and descriptor must not make namespaces or
+    // instances transferable between script hosts.
+    bridge::Host other = { .world = world };
+    Handle foreign_type = other.borrow(NAMESPACE, globals.shape.type);
+    Value foreign = { .kind = OBJECT, .handle = &foreign_type };
+    Handle foreign_entity = other.borrow(ENTITY, null);
+    foreign_entity.entity = target.handle.entity;
+    Value other_target = { .kind = OBJECT, .handle = &foreign_entity };
+    Value[2] foreign_args = { foreign, shape };
+    if (bridge::call(&host, target.handle, "try_get", &foreign, 1, &result) ||
+        bridge::call(&host, target.handle, "has", &foreign, 1, &result) ||
+        bridge::call(&host, target.handle, "set", &foreign_args[0], 2, &result) ||
+        bridge::call(&host, globals.shape, "has", &other_target, 1, &result) ||
+        bridge::call(&other, &foreign_entity, "set", &foreign_args[0], 2, &result))
+    {
+        io::eprintfn("unexpected cross-host component access");
+        return FAILED~;
+    }
     if (!bridge::call(&host, globals.shape, "set", &args[0], 2, &attached) ||
         !bridge::get(attached.handle, "tint", &view) || !bridge::set(view.handle, "x", &number, &dynamic) ||
         !bridge::get(view.handle, "x", &result) || result.number != 7)

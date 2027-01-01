@@ -2,6 +2,25 @@ module glint::modules::script::bridge;
 import glint::core, glint::ecs, glint::modules::names, glint::meta, glint::platform::log;
 import std::core::mem, std::core::mem::alloc;
 
+enum Operation : int (ZString key)
+{
+    NONE { "" },
+    GET { "get" },
+    TRY_GET { "try_get" },
+    SET { "set" },
+    HAS { "has" },
+    REMOVE { "remove" },
+}
+
+// A namespace identifies a descriptor in one host. Never infer a component
+// from a script-visible name or from an instance of the same type.
+struct ComponentType
+{
+    Host* host;
+    TypeDesc* type;
+    Component id;
+}
+
 fn Handle* entity(Host* host, Entity target) @export("gbridge_entity")
 {
     if (target.world != host.world || !target.alive())
@@ -134,6 +153,15 @@ fn bool Handle.call_entity(&self, ZString key, Value[] args, Value* out)
     {
         return host.attach_script(self.entity, args[0].text);
     }
+    Operation op = entity_operation(key);
+    if (op != NONE)
+    {
+        if (!args.len || args[0].kind != OBJECT || !args[0].handle || args[0].handle.host != host)
+        {
+            return host.fail("%s expects a component type", key);
+        }
+        return host.apply_component(op, args[0].handle.component_type(), self.entity, args[1..], out);
+    }
     return host.fail("invalid entity call: %s", key);
 }
 
@@ -142,27 +170,7 @@ fn bool Host.attach_script(&self, Entity target, ZString path)
     return (self.attach && self.attach(target, path, self.user)) || self.fail("cannot attach %s", path);
 }
 
-fn bool entity_method(ZString key) @local => key == "valid" || key == "destroy" || key == "attach_module";
-
 fn bool Value.is_name(&self) => self.kind == STRING && self.text && (usz)self.text.len() == self.length;
-
-enum Operation : int (ZString key)
-{
-    NONE { "" },
-    GET { "get" },
-    SET { "set" },
-    HAS { "has" },
-    REMOVE { "remove" },
-}
-
-// A namespace identifies a descriptor in one host. Never infer a component
-// from a script-visible name or from an instance of the same type.
-struct ComponentType
-{
-    Host* host;
-    TypeDesc* type;
-    Component id;
-}
 
 fn ComponentType Handle.component_type(&self)
 {
@@ -175,12 +183,11 @@ fn ComponentType Handle.component_type(&self)
 
 fn Operation component_operation(TypeDesc* type, ZString key) @private
 {
-    if (type.kind != COMPONENT) return NONE;
-    foreach (op : Operation::values)
+    if (type.kind != COMPONENT || key == Operation.TRY_GET.key)
     {
-        if (op.key == key) return op;
+        return NONE;
     }
-    return NONE;
+    return entity_operation(key);
 }
 
 fn bool Handle.component(&self, Operation op, Value[] args, Value* out)
@@ -225,18 +232,24 @@ fn bool Host.apply_component(&self, Operation op, ComponentType component, Entit
     {
         return false;
     }
+    ComponentRef ref = target.ref(index);
+    if (!ref.instance)
+    {
+        if (op == TRY_GET)
+        {
+            out.kind = NIL;
+            return true;
+        }
+        return self.fail("entity has no %s component", type.name);
+    }
     Handle* handle = self.create(ATTACHED, type);
     if (!handle)
     {
         return false;
     }
-    handle.ref = target.ref(index);
-    if (!handle.ref.instance || !handle.resolve())
+    handle.ref = ref;
+    if (!handle.resolve())
     {
-        if (!handle.ref.instance)
-        {
-            self.fail("entity has no %s component", type.name);
-        }
         release(handle);
         return false;
     }
@@ -246,6 +259,23 @@ fn bool Host.apply_component(&self, Operation op, ComponentType component, Entit
 fn bool Value.is_instance(&self, TypeDesc* type)
 {
     return self.kind == OBJECT && self.handle && self.handle.type == type && self.handle.role != NAMESPACE;
+}
+
+fn bool entity_method(ZString key) @local
+{
+    return key == "valid" || key == "destroy" || key == "attach_module" || entity_operation(key) != NONE;
+}
+
+fn Operation entity_operation(ZString key) @local
+{
+    foreach (op : Operation::values)
+    {
+        if (op.key == key)
+        {
+            return op;
+        }
+    }
+    return NONE;
 }
 
 fn bool Host.replace(&self, Entity target, Component index, TypeDesc* type, Value[] args) @local

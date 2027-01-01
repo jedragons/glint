@@ -104,6 +104,9 @@ fn void? clocks(Runtime* rt, World* world, Entity entity) @local
     execute(rt, `
         assert(not pcall(function() Timer.set(foreign, detached) end))
         assert(not pcall(function() Stopwatch.get(foreign) end))
+        assert(not pcall(function() foreign:try_get(Timer) end))
+        assert(not pcall(function() foreign:has(Timer) end))
+        assert(not pcall(function() foreign:set(Timer, 2, "once") end))
         foreign = nil
         assert(Timer.get(e):tick().elapsed == 1.875 and attached:tick().elapsed == 1.125)
     `)!;
@@ -148,6 +151,9 @@ fn void? execute(Runtime* rt, String source) @local
 
 const String COMPONENTS @local = `
     local T = Component.find("glint.time.Timer")
+    assert(e:has(T) and not pcall(e.has, e, table.clone(Timer)))
+    assert(e:set(Timer, 3, "once").duration == 3 and e:get(T).duration == 3)
+    assert(not pcall(e.set, e, Timer, 2, "bad") and e:try_get(Timer).duration == 3)
     assert(Timer.set(e).duration == 0)
     local timer = Timer.set(e, 2, "repeating")
     assert(not pcall(Timer.set, e, 3, "invalid") and timer.duration == 2)

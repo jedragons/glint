@@ -221,6 +221,24 @@ const String SCRIPT @local = `
     assert(Tint.black.x == 0 and Tint.black.y == 1)
     assert(not pcall(function() Tint.black = tint end))
     local entity = spawn()
+    local T = Panel
+    assert(not entity:has(T) and entity:try_get(T) == nil and not pcall(entity.get, entity, T))
+    assert(not pcall(entity.try_get, entity, Tint) and not pcall(entity.has, entity, "Panel"))
+    assert(not pcall(entity.get, entity) and not pcall(entity.has, entity, {get = T.get}))
+    local panel = entity:set(T)
+    assert(panel.enabled == nil and entity:has(T) and not pcall(entity.has, entity, panel))
+    assert(entity:set(T, Settings.new(1, true, "once")).enabled and panel.enabled)
+    local detached_panel = T.new(Settings.new(2, false, "once"))
+    entity:set(T, detached_panel).enabled = true
+    assert(not detached_panel.enabled and entity:get(T).enabled and entity:try_get(T).options.scale == 2)
+    assert(not pcall(entity.remove, entity, T, 1) and not pcall(entity.set, entity, T, false))
+    assert(panel.enabled and select("#", entity:remove(T)) == 0 and not T.has(entity))
+    assert(not pcall(entity.set, entity, T, panel) and not entity:has(T))
+    local dead = spawn()
+    local try_get, has = dead.try_get, dead.has
+    dead:destroy()
+    assert(not pcall(try_get, dead, T) and not pcall(has, dead, T))
+    assert(not pcall(entity.set, entity, Shape))
     assert(not pcall(Shape.set, entity) and not pcall(Shape.set, entity, {bad = 1}))
     assert(Shape.set(entity, Tint.black).tint.y == 1)
     timer = Shape.new(Tint.black)
@@ -242,8 +260,8 @@ const String SCRIPT @local = `
     kept = detached
     assert((detached + Tint.black).y == 9)
     local add = view.add
-    Shape.remove(entity)
-    Shape.set(entity, Shape.new(Tint.black))
+    entity:remove(Shape)
+    entity:set(Shape, Tint.black)
     local ok, message = pcall(function() return view.x end)
     assert(not ok and string.find(message, "Shape component no longer exists", 1, true))
     assert(not pcall(function() view.x = 1 end))
@@ -255,12 +273,13 @@ const String SCRIPT @local = `
     sprite = atlas:sprite("frame")
     local copy = Sprite.set(entity, sprite)
     assert(copy.id == 7 and Sprite.get(entity).id == 7)
-    Sprite.set(entity, copy)
+    entity:set(Sprite, copy)
     Sprite.remove(entity)
     assert(not pcall(function() return copy.id end))
     assert(not pcall(Sprite.set, entity, {}))
     assert(not pcall(Sprite.set, entity, atlas))
     saved = atlas.sprite
+    saved_shape_type = Shape
     assert(Atlas.inspect(atlas) == "image")
 `;
 
@@ -270,6 +289,7 @@ const String REBOUND @local = `
     assert(attached:tick() == 4)
     assert(Shape.new(Tint.black):tick() == 9)
     assert(Shape.get(target):tick() == 9)
+    assert(target:get(saved_shape_type):tick() == 9)
     local ok, message = pcall(saved, atlas, "frame")
     assert(not ok and string.find(message, "Atlas is no longer alive", 1, true))
     assert(not pcall(Atlas.inspect, atlas))
