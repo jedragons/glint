@@ -117,7 +117,8 @@ end
 
 declare Behavior: {
     new: (path: string) -> Behavior,
-    set: (entity: Entity, value: Behavior) -> Behavior,
+    set: ((entity: Entity, value: Behavior) -> Behavior)
+        & ((entity: Entity, path: string) -> Behavior),
     get: (entity: Entity) -> Behavior,
     has: (entity: Entity) -> boolean,
     remove: (entity: Entity) -> (),

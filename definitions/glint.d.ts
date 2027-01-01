@@ -42,6 +42,7 @@ interface Behavior {
 declare const Behavior: {
     "new"(path: string): Behavior;
     set(entity: Entity, value: Behavior): Behavior;
+    set(entity: Entity, path: string): Behavior;
     get(entity: Entity): Behavior;
     has(entity: Entity): boolean;
     remove(entity: Entity): void;

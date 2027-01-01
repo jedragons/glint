@@ -71,6 +71,7 @@ Behavior = {}
 ---@return Behavior
 function Behavior.new(path) end
 
+---@overload fun(entity: Entity, path: string): Behavior
 ---@param entity Entity
 ---@param value Behavior
 ---@return Behavior
