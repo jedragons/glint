@@ -1,9 +1,36 @@
+assert(Score.new(42).points == 42)
+
 return {
     setup = function(entity)
+        local mouse = input.mouse
+        assert(input.key:down("a") and mouse:down("right"))
+        local pad, touch, cursor = input.gamepad, input.touch, input.cursor
+        assert(pad:available(0) and pad:name(0) == "Test pad")
+        assert(pad:down(0, "right_face_down") and pad.last_button == "right_face_down")
+        assert(pad:axis_movement(0, "right_trigger") == 0.75)
+        assert(not pcall(function() pad:name(-1) end))
+        assert(touch.count == 2 and touch:id(1) == 93 and touch:position(1).y == 17.5)
+        assert(touch.gesture == "pinch_out" and touch:detected("pinch_out"))
+        assert(not pcall(function() touch:position(2) end))
+        assert(not cursor.on_screen and not pcall(function() cursor:set_shape("arrow") end))
+        mouse:set_offset(-3, 4)
+        mouse:set_scale(0.5, -2)
+        mouse:set_position(10, -42)
+        mouse.x = mouse.x + 1
+        mouse.y = mouse.y + 2
+        assert(input.mouse:position().x == 11 and mouse.y == -40)
+        assert(not pcall(function() mouse.delta_x = 1 end))
+        assert(not pcall(function() mouse.delta_y = 1 end))
         entity.name = "actor"
+        Timer.set(entity, Timer.new(0.1, "repeating"))
+        Stopwatch.set(entity, Stopwatch.new())
         entity.child = spawn("/child.lua")
     end,
     update = function(entity)
+        local timer = Timer.get(entity):tick()
+        assert(window.dt == timer.duration)
+        assert(timer.just_finished and timer.times_finished_this_tick == 1)
+        assert(Stopwatch.get(entity):tick().elapsed == timer.duration)
         entity.child:destroy()
         entity.name = "updated"
     end,

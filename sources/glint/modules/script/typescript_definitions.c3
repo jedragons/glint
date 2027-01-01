@@ -96,6 +96,10 @@ fn void TypeScriptWriter.declaration(&self, Declaration* entry)
         }
     }
     out.append_string("}\n");
+    if (type.kind == OBJECT)
+    {
+        return;
+    }
 
     out.appendfn("\ndeclare const %s: {", entry.name);
     foreach (item : type.constants)

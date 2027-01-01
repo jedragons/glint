@@ -3,9 +3,10 @@ import glint::runtime, glint::meta, glint::modules::script;
 
 import std::io;
 
-fn bool bind_luau_types(Binder* binder)
+fn void bind_luau_types(Binder* binder)
 {
-    return binder.@declare(Settings, "Settings") && binder.@declare(Display, "Panel");
+    binder.@declare(Settings, "Settings");
+    binder.@declare(Display, "Panel");
 }
 
 fn void? test_luau_definitions(Registry* registry)
@@ -16,6 +17,9 @@ fn void? test_luau_definitions(Registry* registry)
     expect(script::definitions(registry, &text), registry.error)!;
     String output = text.str_view();
     String[] signatures = {
+        "declare extern type Dial with",
+        "read dial: Dial,",
+        "function adjust(self, amount: number): number",
         "read new: (() -> Tint) & ((x: number, y: number) -> Tint)",
         "export type Settings = {",
         `["end"]: boolean,`,
@@ -36,6 +40,7 @@ fn void? test_luau_definitions(Registry* registry)
     {
         expect(output.contains(signature), signature)!;
     }
+    expect(!output.contains("declare Dial:"), "borrowed objects have no global namespace")!;
     expect(!output.contains("CallContext") && !output.contains("NativeOptions") &&
         !output.contains("internal") && !output.contains("release"), "omit native details and lifecycle hooks")!;
     test_prefix(output)!;

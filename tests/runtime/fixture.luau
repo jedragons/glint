@@ -9,6 +9,10 @@ local sprite: Sprite = atlas:sprite("frame")
 assert(sprite.id == 7 and Atlas.inspect(atlas) == "image")
 assert(mode == "once" and ticks < utility.answer())
 
+local dial: Dial = mixer.dial
+dial.level = 3
+assert(dial:adjust(1) == 4)
+
 local mixed: Tint = (tint - tint:sub(tint)) * tint / tint
 local divided: Tint = mixed["divide-by"](mixed, tint)
 local description: string = utility.describe(mode, shape:echo("test"))

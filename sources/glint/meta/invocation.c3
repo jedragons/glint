@@ -18,8 +18,9 @@ struct OptionalArg <Type> @tag("glint_optional", true)
 <*
  Borrowed storage for one native value. Strings and handle arguments are
  borrowed for the call. Copy strings before storing them. Returned strings
- must remain readable until the backend copies them. A successful handle
- result transfers one owned reference to the caller.
+ must remain readable until the backend copies them. Component and resource
+ results transfer one owned reference. An @Object getter writes a borrowed
+ pointer to pointer-sized storage. Resolve it again before each use.
 *>
 struct CallSlot
 {
@@ -77,17 +78,29 @@ macro InvokeFn wrap_method($Type, $method, $func, $kind)
             return INVALID_ARGUMENT;
         }
 
-        $if $Value == void || $Value == $Type*:
-            if (result)
-            {
-                return INVALID_RESULT;
-            }
-        $else
-            if (!result || !matches_slot(*result, meta::describe($Value)))
-            {
-                return INVALID_RESULT;
-            }
-        $endif
+        $switch:
+            $case meta::fallible_void($Return):
+                if (result && (result.type || result.data || result.size))
+                {
+                    return INVALID_RESULT;
+                }
+            $case $Value == void || $Value == $Type*:
+                if (result)
+                {
+                    return INVALID_RESULT;
+                }
+            $case meta::is_object_pointer($Return):
+                if (!result || result.type != meta::describe($Typefrom($Return::inner)) || !result.data ||
+                    result.size < void*::size || (uptr)result.data % void*::alignment != 0)
+                {
+                    return INVALID_RESULT;
+                }
+            $default:
+                if (!result || !matches_slot(*result, meta::describe($Value)))
+                {
+                    return INVALID_RESULT;
+                }
+        $endswitch
 
         $if $Fn::param_struct == void:
             return @finish_call($Type, $method, $Return, receiver, result, $func());
@@ -211,8 +224,16 @@ macro CallStatus @finish_call($Type, $method, $Return, receiver, result, #call) 
         $case $Return == void:
             #call;
         $case meta::fallible_void($Return):
-            if (catch #call)
+            if (result)
             {
+                result.fault_name = null;
+            }
+            if (catch err = #call)
+            {
+                if (result)
+                {
+                    result.fault_name = (ZString)err.description.ptr;
+                }
                 return CALL_FAILED;
             }
         $case $Return::kind == OPTIONAL:
@@ -235,6 +256,13 @@ macro CallStatus @finish_call($Type, $method, $Return, receiver, result, #call) 
             {
                 return INVALID_SELF;
             }
+        $case meta::is_object_pointer($Return):
+            $Return object = #call;
+            if (!object || (uptr)object % result.type.alignment != 0)
+            {
+                return STALE_RECEIVER;
+            }
+            *(void**)result.data = object;
         $default:
             *($Return*)result.data = #call;
     $endswitch

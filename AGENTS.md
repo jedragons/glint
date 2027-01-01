@@ -1,14 +1,18 @@
 Follow [STYLEGUIDE.md](STYLEGUIDE.md) when writing C and C3 code.
 Keep handwritten Luau declarations at the top of `definitions/glint.d.luau`.
-When migrating a type, remove its handwritten declaration and register the
-module's `bind` hook in `sources/glint/modules/catalog.c3`. Run `bk definitions`
+When migrating a type, remove its handwritten declaration and declare it in the
+owning `Module` descriptor's `bind` hook. Game startup binds imported modules.
+Use fully qualified component tags such as `meta::@Component("game.Health")`.
+`binder.@declare(Health)` exposes `Health` to scripts and keeps `game.Health` in the ECS.
+List new built-ins in `sources/glint/modules/catalog.c3` for offline export. Run `bk definitions`
 to refresh the generated section for editors and `bk luau:check` to check examples.
 
 ## Working with C3
 
-Keep the public declaration in the C header. A companion `.c3` file can implement
-individual functions alongside the remaining definitions in `.c`. Use `extern fn`
-to call C and `@export("c_symbol_name")` to implement the symbol named in the header.
+When changing a system implemented in C, migrate it to C3. There is no requirement
+to preserve its C API. Migrate affected C callers and tests to C3 as well.
+At remaining C boundaries, use `extern fn` to call C and `@export("c_symbol_name")`
+to implement the symbol named in the header.
 Pass matching structs by value when the header does. Preserve field order, field types,
 and the caller's allocator and ownership rules. See [vfs.c3](sources/glint/vfs/vfs.c3)
 and its [C header](sources/glint/vfs/vfs.h).

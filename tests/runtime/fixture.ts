@@ -14,6 +14,13 @@ function exerciseBindings(): void {
     const answer: number = utility.answer();
     log_info(mode === "once", mode === "repeating", ticks, answer, Shape.get(entity).echo("test"));
 
+    const dial: Dial = mixer.dial;
+    dial.level = dial.adjust(1);
+    // @ts-expect-error The mixer owns its dial.
+    mixer.dial = dial;
+    // @ts-expect-error A borrowed object has no global type table.
+    Dial.new();
+
     const atlas: Atlas = Atlas.load("image");
     const sprite: Sprite = atlas.sprite("frame");
     Sprite.set(entity, sprite);

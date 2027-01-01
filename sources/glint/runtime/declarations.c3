@@ -3,14 +3,6 @@ import glint::meta, glint::ecs;
 import std::core::mem, std::core::mem::alloc;
 import std::io, std::sort;
 
-<* Pair a runtime descriptor with an optional offline hook without extending the module ABI. *>
-struct ModuleBinding
-{
-    Module descriptor;
-    ModuleBind bind;
-}
-
-alias ModuleBind = fn bool(Binder* binder, void* user);
 alias Prepare = fn bool(World* world);
 
 struct Declaration
@@ -48,24 +40,29 @@ struct Binder
 }
 
 <*
- Bind the entire selection before resolving cross-module references.
- At startup use the imported descriptors, including host-provided context.
+ Collect imported game modules and any explicit descriptors before resolving
+ references. Offline callers can supply descriptors without a module manager.
 *>
-fn bool Registry.collect(&self, ModuleBinding[] modules, Modules* imported = null)
+fn bool Registry.collect(&self, Module[] modules, Modules* imported = null)
 {
-    foreach (source : modules)
+    if (imported)
     {
-        if (imported)
+        for (usz i = 0; ; i++)
         {
-            Module* active = find_module(imported, source.descriptor.name);
-            if (!active)
+            Module* source = module_at(imported, i);
+            if (!source)
             {
-                continue;
+                break;
             }
-            source.descriptor = *active;
+            if (!self.bind(source))
+            {
+                return false;
+            }
         }
-
-        if (!self.bind(&source))
+    }
+    foreach (&source : modules)
+    {
+        if (!self.bind(source))
         {
             return false;
         }
@@ -112,7 +109,7 @@ fn bool Registry.prepare(&self, World* world)
  Collect one module's declarations without importing dependencies or running lifecycle hooks.
  A failed hook rolls back its own declarations and can be retried.
 *>
-fn bool Registry.bind(&self, ModuleBinding* source)
+fn bool Registry.bind(&self, Module* source)
 {
     if (self.binding)
     {
@@ -120,12 +117,12 @@ fn bool Registry.bind(&self, ModuleBinding* source)
     }
 
     self.error = "";
-    if (!source || source.descriptor.abi_version != ABI_VERSION || source.descriptor.struct_size < Module::size)
+    if (!source || source.abi_version != ABI_VERSION || source.struct_size < Module::size)
     {
         return self.fail("Invalid module descriptor or incompatible ABI");
     }
 
-    ZString name = source.descriptor.name;
+    ZString name = source.name;
     if (!named(name))
     {
         return self.fail("Missing module name");
@@ -143,25 +140,20 @@ fn bool Registry.bind(&self, ModuleBinding* source)
         }
     }
 
-    Binder* binder = self.new_binder(name);
+    Binder* binder = new_binder(self, name);
     if (!binder)
     {
         return self.fail("%s: out of memory", name);
     }
 
     sz first = self.count;
-    binder.user = source.descriptor.user;
+    binder.user = source.user;
     self.binding = true;
-    bool ok = source.bind(binder, source.descriptor.user);
+    source.bind(binder, source.user);
     self.binding = false;
-    if (!ok || self.error.len)
+    if (self.error.len)
     {
-        if (!self.error.len)
-        {
-            self.fail("%s: bind hook failed", binder.name);
-        }
-
-        self.truncate(first);
+        truncate(self, first);
         alloc::free(self.allocator, binder);
         return false;
     }
@@ -173,7 +165,10 @@ fn bool Registry.bind(&self, ModuleBinding* source)
     return true;
 }
 
-<* Capture registration code now, run it only when installing into a live world. *>
+<*
+ Expose the last segment of the reflected name unless the module supplies an alias.
+ Registration runs when installing into a live world and uses the full reflected name.
+*>
 macro bool Binder.@declare(&self, $Type, ZString name = null, ZString global_name = null)
 {
     TypeDesc* type = meta::describe($Type);
@@ -187,10 +182,10 @@ macro bool Binder.@declare(&self, $Type, ZString name = null, ZString global_nam
             return @ok(world.@singleton($Type)) || @ok(world.@bind_singleton($Type));
         };
     $endif
-    return self.declare_type(name ? name : type.name, type, global_name, prepare);
+    return self.declare_type(name ? name : script_name(type.name), type, global_name, prepare);
 }
 
-<* A failed declaration aborts the entire bind even if the hook ignores the return value. *>
+<* The first failure cancels this module's declarations. Hooks may return early on false. *>
 fn bool Binder.declare_type(&self, ZString name, TypeDesc* type, ZString global_name = null, Prepare prepare = null)
 {
     Registry* registry = self.registry;
@@ -202,7 +197,7 @@ fn bool Binder.declare_type(&self, ZString name, TypeDesc* type, ZString global_
     {
         return registry.fail("%s: missing public name or type descriptor", self.name);
     }
-    if (type.kind < Kind.ENUM || type.kind > Kind.SINGLETON)
+    if (type.kind < Kind.ENUM || (type.kind > Kind.SINGLETON && type.kind != Kind.OBJECT))
     {
         return registry.fail("%s: invalid type for %s", self.name, name);
     }
@@ -212,12 +207,30 @@ fn bool Binder.declare_type(&self, ZString name, TypeDesc* type, ZString global_
     }
 
     Declaration entry = { self.name, name, type, global_name, prepare, self.user };
-    if (!registry.append(entry))
+    if (!append(registry, entry))
     {
         return registry.fail("%s: out of memory declaring %s", self.name, name);
     }
 
     return true;
+}
+
+<* Report a module-specific error without replacing an earlier diagnostic. *>
+fn void Binder.fail(&self, String format, args...)
+{
+    if (!self.registry || self.registry.error.len)
+    {
+        return;
+    }
+
+    char[self.registry.diagnostic.len] buffer;
+    String message = (String)(io::bprintf(buffer[..], format, ...args) ?? buffer[..]);
+    self.registry.fail("%s: %s", self.name, message.len ? message : "bind hook failed");
+}
+
+fn void binder_fail(Binder* binder, ZString message) @export("gmod_Binder_fail")
+{
+    binder.fail("%s", message ? message.str_view() : "");
 }
 
 <* Check all public names before resolving references. Bind missing providers and retry as needed. *>
@@ -237,7 +250,7 @@ fn bool Registry.resolve(&self)
 
     foreach (i, &entry : entries)
     {
-        if (!self.unique(entry, entries[:i]))
+        if (!check_unique(self, entry, entries[:i]))
         {
             return false;
         }
@@ -245,7 +258,7 @@ fn bool Registry.resolve(&self)
 
     foreach (&entry : entries)
     {
-        if (!self.references(entry))
+        if (!check_references(self, entry))
         {
             return false;
         }
@@ -277,7 +290,7 @@ fn void Registry.free(&self)
         return;
     }
 
-    self.truncate(0);
+    truncate(self, 0);
     alloc::free(self.allocator, self.storage.ptr);
     while (self.modules)
     {
@@ -295,7 +308,7 @@ fn int compare(Declaration* left, Declaration* right) @local
     return order ? order : left.module_name.str_view().compare_to(right.module_name.str_view());
 }
 
-fn bool Registry.unique(&self, Declaration* entry, Declaration[] previous) @local
+fn bool check_unique(Registry* self, Declaration* entry, Declaration[] previous) @local
 {
     if (entry.name == entry.global_name)
     {
@@ -305,11 +318,11 @@ fn bool Registry.unique(&self, Declaration* entry, Declaration[] previous) @loca
     foreach (&other : previous)
     {
         ZString duplicate;
-        if (other.has_name(entry.name))
+        if (has_name(other, entry.name))
         {
             duplicate = entry.name;
         }
-        else if (entry.global_name && other.has_name(entry.global_name))
+        else if (entry.global_name && has_name(other, entry.global_name))
         {
             duplicate = entry.global_name;
         }
@@ -329,9 +342,9 @@ fn bool Registry.unique(&self, Declaration* entry, Declaration[] previous) @loca
     return true;
 }
 
-fn bool Declaration.has_name(&self, ZString name) @local => self.name == name || self.global_name == name;
+fn bool has_name(Declaration* entry, ZString name) @local => entry.name == name || entry.global_name == name;
 
-fn bool Registry.references(&self, Declaration* entry) @local
+fn bool check_references(Registry* self, Declaration* entry) @local
 {
     TypeDesc* type = entry.type;
     if ((type.fields.len && !type.fields.ptr) || (type.methods.len && !type.methods.ptr) ||
@@ -350,7 +363,7 @@ fn bool Registry.references(&self, Declaration* entry) @local
 
     foreach (&field : type.fields)
     {
-        if (!self.check_type(entry, field.name, field.type))
+        if (!check_type(self, entry, field.name, field.type))
         {
             return false;
         }
@@ -365,12 +378,12 @@ fn bool Registry.references(&self, Declaration* entry) @local
 
         foreach (&param : method.parameters)
         {
-            if (!self.check_type(entry, method.name, param.type, param.name))
+            if (!check_type(self, entry, method.name, param.type, param.name))
             {
                 return false;
             }
         }
-        if (method.result && !self.check_type(entry, method.name, method.result))
+        if (method.result && !check_type(self, entry, method.name, method.result))
         {
             return false;
         }
@@ -379,7 +392,7 @@ fn bool Registry.references(&self, Declaration* entry) @local
     return true;
 }
 
-fn bool Registry.check_type(&self, Declaration* entry, ZString member, TypeDesc* type, ZString param = null) @local
+fn bool check_type(Registry* self, Declaration* entry, ZString member, TypeDesc* type, ZString param = null) @local
 {
     if (!named(member))
     {
@@ -396,7 +409,7 @@ fn bool Registry.check_type(&self, Declaration* entry, ZString member, TypeDesc*
         entry.module_name, entry.name, member, param ? "." : "", param ? param.str_view() : "", name);
 }
 
-fn Binder* Registry.new_binder(&self, ZString name) @local
+fn Binder* new_binder(Registry* self, ZString name) @local
 {
     sz size = name.len() + 1;
     if (size > sz::max - Binder::size)
@@ -414,7 +427,7 @@ fn Binder* Registry.new_binder(&self, ZString name) @local
     return binder;
 }
 
-fn bool Registry.append(&self, Declaration entry) @local
+fn bool append(Registry* self, Declaration entry) @local
 {
     if (self.count == self.storage.len)
     {
@@ -460,7 +473,7 @@ fn bool Registry.append(&self, Declaration entry) @local
     return true;
 }
 
-fn void Registry.truncate(&self, sz count) @local
+fn void truncate(Registry* self, sz count) @local
 {
     while (self.count > count)
     {
@@ -475,6 +488,17 @@ fn bool Registry.fail(&self, String format, args...)
     char[] buffer = self.diagnostic[..];
     self.error = (String)(io::bprintf(buffer, format, ...args) ?? buffer);
     return false;
+}
+
+fn ZString script_name(ZString name) @local
+{
+    String full = name.str_view();
+    if (try dot = full.rindex_of_char('.'))
+    {
+        return (ZString)(full.ptr + dot + 1);
+    }
+
+    return name;
 }
 
 fn bool named(ZString name) @local => name && name[0] != 0;

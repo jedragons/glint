@@ -12,13 +12,13 @@ struct Backend @private
     lua::Vm* native;
 }
 
-fn bool start_backend(Behaviors* b, ModuleBinding[] modules, runtime::Modules* source, ZString path) @private
+fn bool start_backend(Behaviors* b, runtime::Modules* source, ZString path) @private
 {
     String name = path ? path.str_view() : "";
     bool javascript = name.ends_with(".js") || name.ends_with(".mjs");
     if (!javascript && !name.ends_with(".lua"))
     {
-        return install_modules(b.rt, modules, source);
+        return install_modules(b.rt, source);
     }
     if (b.scripts || b.backend.js || b.backend.native)
     {
@@ -27,7 +27,7 @@ fn bool start_backend(Behaviors* b, ModuleBinding[] modules, runtime::Modules* s
 
     Backend* backend = &b.backend;
     backend.host = { .world = b.world, .attach = &attach_script, .user = b };
-    if (!backend.host.prepare(modules, source))
+    if (!backend.host.prepare(source))
     {
         return fail(b.rt.lua, bridge::error(&backend.host));
     }

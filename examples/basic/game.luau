@@ -5,7 +5,7 @@ local game: Behavior = {}
 
 function game.setup(entity: Entity)
 	log_info("Hello from Luau!")
-	Timer.set(entity, 2, "repeating")
+	Timer.set(entity, Timer.new(2, "repeating"))
 end
 
 function game.update(entity: Entity)

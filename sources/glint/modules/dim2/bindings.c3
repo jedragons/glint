@@ -1,5 +1,5 @@
 module glint::modules::dim2;
-import glint::core, glint::ecs, glint::math, glint::meta, glint::modules::math, glint::modules::script, luau, libc;
+import glint::core, glint::ecs, glint::math, glint::meta, glint::modules::script, luau, libc;
 
 <* Native owner shared by the module and each VM installation. *>
 struct Bindings @private
@@ -128,7 +128,6 @@ fn bool bind(Allocator* allocator, Dim2* dim, Lua* lua) @export("gdim2_bindings_
     lua.register_type(VectorRef);
     lua.get_metatable(VectorRef::get_tag("luau"));
     script::register_value_view(lua, meta::describe(Vec2));
-    glint::modules::math::install_vec2_ops(allocator, lua, -1);
     lua.pop();
 
     lua.register_type(AtlasValue, context);
@@ -217,20 +216,26 @@ fn Vec2 read_vector(Lua* lua, Dim2* dim, int index) @local
         {
             lua.raise("Vec2 belongs to a different 2D module");
         }
-        return *ref.parent.resolve(lua).vector(ref.field);
+        return *ref.resolve(lua);
     }
     lua.check_table(index);
-    return lua.unpack(Vec2, index);
+    index = lua.absolute(index);
+    lua.get_field(index, "x");
+    lua.get_field(index, "y");
+    Vec2 value = { lua.check_float(-2), lua.check_float(-1) };
+    lua.pop(2);
+    return value;
 }
+
+fn float VectorRef.get_x(&self, Lua* lua) luau::@Get("x") => self.resolve(lua).x;
+fn float VectorRef.get_y(&self, Lua* lua) luau::@Get("y") => self.resolve(lua).y;
+fn void VectorRef.set_x(&self, Lua* lua) luau::@Set("x") => self.resolve(lua).x = lua.check_float(3);
+fn void VectorRef.set_y(&self, Lua* lua) luau::@Set("y") => self.resolve(lua).y = lua.check_float(3);
 
 fn int VectorRef.luau_index(&self, Lua* lua)
 {
     self.resolve(lua);
-    lua.get_metatable(VectorRef::get_tag("luau"));
-    lua.get_field(-1, "__vec2_methods");
-    lua.duplicate(2);
-    lua.raw_get(-2);
-    return 1;
+    return script::value_method(lua, meta::describe(Vec2));
 }
 
 fn Field? vector_field(String key) @local

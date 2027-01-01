@@ -8,7 +8,6 @@
 #include <glint/modules/script/module.h>
 #include <glint/modules/script/script.h>
 #include <glint/modules/vfs/module.h>
-#include <glint/modules/window/bindings.h>
 #include <glint/unit/unit.h>
 #include <glint/vfs/vfs.h>
 
@@ -322,22 +321,6 @@ GUNIT_TEST(require_resolves_from_the_caller,
     gunit_assert("edit dynamic import", gscript_behavior__test_write_file(context.files[1], "return 42"));
     gunit_assert("reload dynamic import", gscript_behavior_update(context.alloc, context.behaviors));
     gunit_assert("new export", gscript_behavior__test_run(&context, "assert(a.value == 42)"));
-)
-
-GUNIT_TEST(require_native_before_script,
-    gscript_behavior__TestContext context = {0};
-    gunit_defer(gscript_behavior__test_free, &context);
-    gunit_assert("create manager", gscript_behavior__test_create(&context, false));
-    gunit_assert("mount engine scripts", gvfs_mount(context.alloc, context.vfs, "/glint", "."));
-    gunit_assert("write fallback", gscript_behavior__test_file(&context, 0, "window.luau", "return 42"));
-    gunit_assert("unregistered name uses VFS", gscript_behavior__test_run(&context, "assert(require('@glint/window') == 42)"));
-    gunit_assert("install native window", gwindow_bindings_install_world(context.world, context.lua));
-    gunit_assert("native beats cached script", gscript_behavior__test_run(&context,
-        "local w = require('@glint/window'); assert(w == window and require('@game/glint/window') == 42)"));
-    gecs_Component id = gecs_context_find(context.world, GWINDOW_MODULE_NAME);
-    gunit_assert("remove window", gecs_context_remove(context.world, id));
-    gunit_assert("unloaded name stays reserved", gscript_behavior__test_run(&context,
-        "assert(not pcall(require, '@glint/window') and not pcall(function() return window.width end))"));
 )
 
 GUNIT_TEST(require_aliases_share_cache_and_reload,

@@ -9,10 +9,10 @@ struct Globals @local
     Handle* utility;
 }
 
-fn void? exercise_bridge(World* world, runtime::Modules* imported, ModuleBinding[] modules)
+fn void? exercise_bridge(World* world, runtime::Modules* imported)
 {
     bridge::Host host = { .world = world };
-    if (!host.prepare(modules, imported))
+    if (!host.prepare(imported))
     {
         io::eprintfn("prepare: %s", bridge::error(&host));
         return FAILED~;

@@ -75,6 +75,16 @@ fn void check_singletons()
     $assert meta::validation_error(NotSingleton) != "";
 }
 
+fn void check_objects()
+{
+    meta::validate(Device);
+    $assert meta::validation_error(ObjectConstructor) == "ObjectConstructor: constructors require @Value or @Component";
+    $assert meta::validation_error(TemporaryOwner) == "TemporaryOwner.child: unsupported return type Device*";
+    $assert meta::validation_error(ObjectMethod) == "ObjectMethod.child: unsupported return type Device*";
+    $assert meta::validation_error(ValuePointer) == "ValuePointer.child: unsupported return type Marker*";
+    $assert meta::validation_error(ObjectCopy) == "ObjectCopy.child: unsupported return type Device";
+}
+
 fn void check_methods()
 {
     meta::validate(Counter);
@@ -117,6 +127,25 @@ fn void check_results()
         "VoidGetter.read: @Get expects only a receiver and must return a value";
     $assert meta::validation_error(FalliblePointer) == "FalliblePointer.read: unsupported return type void*";
 }
+
+struct Device meta::@Object("fixture.Device") { char reserved; }
+struct ObjectConstructor meta::@Object("fixture.Device") meta::@DefaultConstructor { char reserved; }
+
+struct TemporaryOwner meta::@Singleton("fixture.owner") { Device device; }
+fn void TemporaryOwner.init(&self, World*) meta::@Constructor {}
+fn Device* TemporaryOwner.child(self) meta::@Get("device") => null;
+
+struct ObjectMethod meta::@Singleton("fixture.owner") { Device device; }
+fn void ObjectMethod.init(&self, World*) meta::@Constructor {}
+fn Device* ObjectMethod.child(&self) meta::@Method => &self.device;
+
+struct ValuePointer meta::@Singleton("fixture.owner") { Marker marker; }
+fn void ValuePointer.init(&self, World*) meta::@Constructor {}
+fn Marker* ValuePointer.child(&self) meta::@Get("marker") => &self.marker;
+
+struct ObjectCopy meta::@Singleton("fixture.owner") { Device device; }
+fn void ObjectCopy.init(&self, World*) meta::@Constructor {}
+fn Device ObjectCopy.child(&self) meta::@Get("device") => self.device;
 
 struct Service meta::@Singleton("glint.service") { void* data; }
 fn void? Service.init(&self, World* world) meta::@Constructor {}

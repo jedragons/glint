@@ -30,14 +30,14 @@ fn void? standalone_binding() @local
     check(registry.resolve(), "empty registry")!;
 
     Probe probe;
-    ModuleBinding provider = binding("types", &bind_types, &probe);
-    ModuleBinding shapes = binding("shapes", &bind_shapes, &probe);
-    shapes.descriptor.import_deps = &on_import;
-    shapes.descriptor.load = &on_run;
-    shapes.descriptor.start = &on_run;
-    shapes.descriptor.update = &on_run;
-    shapes.descriptor.render = &on_run;
-    shapes.descriptor.unload = &on_unload;
+    Module provider = binding("types", &bind_types, &probe);
+    Module shapes = binding("shapes", &bind_shapes, &probe);
+    shapes.import_deps = &on_import;
+    shapes.load = &on_run;
+    shapes.start = &on_run;
+    shapes.update = &on_run;
+    shapes.render = &on_run;
+    shapes.unload = &on_unload;
 
     check(registry.bind(&shapes), "collect shapes without dependencies")!;
     check(registry.count == 2 && !registry.find(meta::describe(Vector)), "only local types")!;
@@ -78,7 +78,7 @@ fn void? method_references() @local
     Method[1] methods = { { .name = "load", .kind = STATIC, .parameters = params[..], .result = &image } };
     TypeDesc loader = { .name = "Loader", .kind = VALUE, .methods = methods[..] };
     Declaration entry = { .name = "Loader", .type = &loader };
-    ModuleBinding assets = binding("assets", &bind_entry, &entry);
+    Module assets = binding("assets", &bind_entry, &entry);
     Registry registry = { .allocator = mem };
     defer registry.free();
 
@@ -87,18 +87,27 @@ fn void? method_references() @local
         registry.error.contains("NativeMode"), "missing parameter type")!;
 
     entry = { .name = "Mode", .type = &mode };
-    ModuleBinding modes = binding("modes", &bind_entry, &entry);
+    Module modes = binding("modes", &bind_entry, &entry);
     check(registry.bind(&modes), "provide enum")!;
     check(!registry.resolve() && registry.error.contains("assets.Loader.load") &&
         registry.error.contains("NativeImage"), "missing result type")!;
 
     entry = { .name = "Image", .type = &image };
-    ModuleBinding images = binding("images", &bind_entry, &entry);
+    Module images = binding("images", &bind_entry, &entry);
     check(registry.bind(&images) && registry.resolve(), "resolve signature")!;
 }
 
 fn void? duplicate_declarations() @local
 {
+    Registry names = { .allocator = mem };
+    defer names.free();
+    Module first = binding("first", &bind_shapes);
+    Module second = binding("second", &bind_other_transform);
+    check(names.bind(&first) && names.bind(&second), "collect qualified names")!;
+    check(!names.resolve() && names.error.contains("duplicate declaration 'Transform'") &&
+        names.error.contains("first.Transform") && names.error.contains("second.Transform"),
+        "report colliding short names from both modules")!;
+
     TypeDesc service = { .name = "fixture.service", .kind = SINGLETON };
     Declaration[] conflicts = {
         { .name = "Window", .type = &service },
@@ -111,8 +120,8 @@ fn void? duplicate_declarations() @local
     {
         Registry registry = { .allocator = mem };
         defer registry.free();
-        ModuleBinding shapes = binding("shapes", &bind_shapes);
-        ModuleBinding other = binding("other", &bind_entry, entry);
+        Module shapes = binding("shapes", &bind_shapes);
+        Module other = binding("other", &bind_entry, entry);
         check(registry.bind(&shapes) && registry.bind(&other), "collection precedes duplicate checks")!;
         check(!registry.resolve() && registry.error.contains("shapes.Window") &&
             registry.error.contains("other.") && registry.error.contains("duplicate"),
@@ -125,26 +134,29 @@ fn void? bind_errors() @local
     Registry registry = { .allocator = mem };
     defer registry.free();
     Probe probe;
-    ModuleBinding provider = binding("types", null, &probe);
-    provider.descriptor.import_deps = &on_import;
+    Module provider = binding("types", null, &probe);
+    provider.import_deps = &on_import;
     check(registry.bind(&provider) && !probe.runtime_calls, "absent hook is a no-op")!;
 
     provider.bind = &bind_types;
-    provider.descriptor.abi_version -= 1;
+    provider.abi_version -= 1;
     check(!registry.bind(&provider), "reject old ABI")!;
-    provider.descriptor.abi_version = runtime::ABI_VERSION;
-    provider.descriptor.struct_size -= 1;
+    provider.abi_version = runtime::ABI_VERSION;
+    provider.struct_size -= 1;
     check(!registry.bind(&provider) && !probe.binds, "reject truncated descriptor")!;
-    provider.descriptor.struct_size = runtime::Module::size;
+    provider.struct_size = runtime::Module::size;
     check(registry.bind(&provider), "valid descriptor")!;
 
     char[6] name = "extra";
-    ModuleBinding extra = binding((ZString)&name, &bind_partial);
-    check(!registry.bind(&extra) && registry.count == 1 && registry.error.contains("extra"),
-        "failed hook rolls back only its additions")!;
-    extra.descriptor.user = &probe;
+    Module extra = binding((ZString)&name, &bind_partial);
+    check(!registry.bind(&extra) && registry.count == 1 && registry.error == "extra: missing asset 42",
+        "preserve the first custom error and roll back only this hook")!;
+    extra.user = &probe;
     check(!registry.bind(&extra) && registry.count == 1 && registry.error.contains("global"),
-        "ignored declaration error still aborts bind")!;
+        "a later custom error cannot hide a declaration failure")!;
+    extra.bind = &bind_custom_error;
+    check(!registry.bind(&extra) && registry.count == 1 && registry.error == "extra: 50% complete",
+        "a C error message is copied verbatim and fails the hook on its own")!;
     extra.bind = &bind_shapes;
     check(registry.bind(&extra), "retry hook")!;
     name[0] = 'X';
@@ -155,7 +167,7 @@ fn void? nested_bind() @local
 {
     Registry registry = { .allocator = mem };
     defer registry.free();
-    ModuleBinding outer = binding("outer", &try_nested_operations, &registry);
+    Module outer = binding("outer", &try_nested_operations, &registry);
     check(registry.bind(&outer) && registry.resolve() && registry.count == 1,
         "a hook cannot bind, resolve or free the active registry")!;
 }
@@ -164,7 +176,7 @@ fn void? allocation_failures() @local
 {
     // More than one storage block so the failure sweep includes resizing an existing allocation.
     TypeDesc[16] types;
-    ModuleBinding batch = binding("batch", &bind_batch, &types);
+    Module batch = binding("batch", &bind_batch, &types);
     usz attempts;
     for (usz failure = 0; failure <= attempts; failure += 1)
     {
@@ -188,79 +200,86 @@ fn void? allocation_failures() @local
     }
 }
 
-fn ModuleBinding binding(ZString name, ModuleBind hook, void* user = null) @local
+fn Module binding(ZString name, ModuleBind hook, void* user = null) @local
 {
     return {
-        .descriptor = {
-            .abi_version = runtime::ABI_VERSION,
-            .struct_size = runtime::Module::size,
-            .name = name,
-            .user = user,
-        },
+        .abi_version = runtime::ABI_VERSION,
+        .struct_size = runtime::Module::size,
+        .name = name,
+        .user = user,
         .bind = hook,
     };
 }
 
-fn bool bind_shapes(Binder* binder, void* user) @local
+fn void bind_shapes(Binder* binder, void* user) @local
 {
-    return binder.declare_type("Window", meta::describe(Window), "window") &&
-        binder.declare_type("Transform", meta::describe(Transform));
+    binder.declare_type("Window", meta::describe(Window), "window");
+    binder.@declare(Transform);
 }
 
-fn bool bind_entry(Binder* binder, void* user) @local
+fn void bind_other_transform(Binder* binder, void* user) @local
+{
+    binder.@declare(OtherTransform);
+}
+
+fn void bind_entry(Binder* binder, void* user) @local
 {
     Declaration* entry = user;
-    return binder.declare_type(entry.name, entry.type, entry.global_name);
+    binder.declare_type(entry.name, entry.type, entry.global_name);
 }
 
-fn bool bind_types(Binder* binder, void* user) @local
+fn void bind_types(Binder* binder, void* user) @local
 {
     Probe* probe = user;
     probe.binds += 1;
     char[5] name = "Vec2";
-    bool ok = binder.declare_type((ZString)&name, meta::describe(Vector));
+    binder.declare_type((ZString)&name, meta::describe(Vector));
     name[0] = 'X';
-    return ok;
 }
 
-fn bool bind_partial(Binder* binder, void* user) @local
+fn void bind_partial(Binder* binder, void* user) @local
 {
-    if (!binder.declare_type("Partial", meta::describe(Vector)) || !user)
+    binder.declare_type("Partial", meta::describe(Vector));
+    if (!user)
     {
-        return false;
+        binder.fail("missing asset %d", 42);
     }
 
     binder.declare_type("Invalid", meta::describe(Vector), "instance");
-    return true;
+    binder.fail("later error");
 }
 
-fn bool try_nested_operations(Binder* binder, void* user) @local
+fn void bind_custom_error(Binder* binder, void* user) @local
+{
+    binder.@declare(Transform);
+    char[13] message = "50% complete";
+    runtime::binder_fail(binder, (ZString)&message);
+    message[0] = '0';
+}
+
+fn void try_nested_operations(Binder* binder, void* user) @local
 {
     Registry* registry = user;
-    ModuleBinding nested = binding("nested", null);
+    Module nested = binding("nested", null);
     if (registry.bind(&nested) || registry.resolve())
     {
-        return false;
+        binder.fail("nested registry operation succeeded");
+        return;
     }
 
     registry.free();
-    return binder.declare_type("Vec2", meta::describe(Vector));
+    binder.declare_type("Vec2", meta::describe(Vector));
 }
 
-fn bool bind_batch(Binder* binder, void* user) @local
+fn void bind_batch(Binder* binder, void* user) @local
 {
     TypeDesc[16]* types = user;
     foreach (i, &type : *types)
     {
         *type = { .name = "BatchItem", .kind = VALUE };
         char[2] name = { (char)('P' - i), 0 };
-        if (!binder.declare_type((ZString)&name, type))
-        {
-            return false;
-        }
+        binder.declare_type((ZString)&name, type);
     }
-
-    return true;
 }
 
 struct Probe
@@ -287,7 +306,12 @@ fn void on_unload(World* world, void* user) @local
     probe.runtime_calls += 1;
 }
 
-struct Transform meta::@Component("fixture_transform")
+struct OtherTransform meta::@Component("other.Transform")
+{
+    int x;
+}
+
+struct Transform meta::@Component("fixture.Transform")
 {
     Vector position;
 }

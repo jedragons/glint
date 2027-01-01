@@ -1,14 +1,15 @@
 #include "../script/luau_test.h"
 
 #include <glint/core/alloc.h>
-#include <glint/modules/math/bindings.h>
+#include <glint/modules/math/module.h>
+#include <glint/modules/script/script.h>
 #include <glint/unit/unit.h>
 
 #include <lua.h>
-#include <lualib.h>
 
 typedef struct gmath__TestContext {
     galloc_Allocator* alloc;
+    gscript_lua_Runtime* script;
     lua_State* lua;
 } gmath__TestContext;
 
@@ -187,19 +188,19 @@ GUNIT_TEST(color_construction,
         gunit_assert("bind color type", gmath__test_create(&context));
     })
 
-    GUNIT_SECTION("defaults to transparent black", {
+    GUNIT_SECTION("blank is transparent black", {
         const char* source =
-            "local color = Color.new()\n"
+            "local color = Color.blank\n"
             "assert(color.r == 0)\n"
             "assert(color.g == 0)\n"
             "assert(color.b == 0)\n"
             "assert(color.a == 0)\n";
-        gunit_assert("construct a default color", gmath__test_run(&context, source));
+        gunit_assert("read the blank color", gmath__test_run(&context, source));
     })
 
     GUNIT_SECTION("unpacks an RGBA integer", {
         const char* source =
-            "local color = Color.new(0x12345678)\n"
+            "local color = Color.hex(0x12345678)\n"
             "assert(color.r == 18)\n"
             "assert(color.g == 52)\n"
             "assert(color.b == 86)\n"
@@ -209,7 +210,7 @@ GUNIT_TEST(color_construction,
 
     GUNIT_SECTION("defaults to opaque when given RGB components", {
         const char* source =
-            "local color = Color.new(1, 2, 3)\n"
+            "local color = Color.rgb(1, 2, 3)\n"
             "assert(color.r == 1)\n"
             "assert(color.g == 2)\n"
             "assert(color.b == 3)\n"
@@ -219,7 +220,7 @@ GUNIT_TEST(color_construction,
 
     GUNIT_SECTION("preserves the high bit of a packed RGBA value", {
         const char* source =
-            "local color = Color.new(0xff804020)\n"
+            "local color = Color.hex(0xff804020)\n"
             "assert(color.r == 255 and color.g == 128 and color.b == 64 and color.a == 32)\n";
         gunit_assert("unpack unsigned RGBA", gmath__test_run(&context, source));
     })
@@ -227,20 +228,20 @@ GUNIT_TEST(color_construction,
     GUNIT_SECTION("rejects fractional channels", {
         gunit_assert(
             "reject a fractional red component",
-            gmath__test_run(&context, "assert(not pcall(Color.new, 1.5, 0, 0))")
+            gmath__test_run(&context, "assert(not pcall(Color.rgb, 1.5, 0, 0))")
         );
     })
 
     GUNIT_SECTION("uses the supplied alpha component", {
         const char* source =
-            "local color = Color.new(1, 2, 3, 4)\n"
+            "local color = Color.rgba(1, 2, 3, 4)\n"
             "assert(color.a == 4)\n";
         gunit_assert("construct a color with explicit alpha", gmath__test_run(&context, source));
     })
 
     GUNIT_SECTION("rejects a component above 255", {
         const char* source =
-            "local constructed = pcall(function() Color.new(256, 0, 0) end)\n"
+            "local constructed = pcall(Color.rgb, 256, 0, 0)\n"
             "assert(not constructed)\n";
         gunit_assert("reject an out-of-range red component", gmath__test_run(&context, source));
     })
@@ -281,19 +282,17 @@ gunit_main();
 
 static bool gmath__test_create(gmath__TestContext* context) {
     context->alloc = galloc_malloc_allocator();
-    context->lua = luaL_newstate();
+    context->script = gscript_lua_new(context->alloc);
+    context->lua = gscript_lua_state(context->script);
     if (!gunit_check("create Lua state", context->lua != NULL)) {
         return false;
     }
-    luaL_openlibs(context->lua);
-    return gunit_check("register types", gmath_bindings_bind(context->alloc, context->lua));
+    return gunit_check("register types", gtest_luau_install_module(context->script, gmath_module()));
 }
 
 static void gmath__test_free(void* user) {
     gmath__TestContext* context = user;
-    if (context->lua != NULL) {
-        lua_close(context->lua);
-    }
+    gscript_lua_destroy(context->alloc, context->script);
 }
 
 static bool gmath__test_run(gmath__TestContext* context, const char* source) {

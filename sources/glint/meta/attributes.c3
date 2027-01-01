@@ -4,6 +4,8 @@ attrmacro @Component(name) = @tag("glint_component", name);
 attrmacro @Value(name) = @tag("glint_value", name);
 attrmacro @Resource(name) = @tag("glint_resource", name);
 attrmacro @Singleton(name) = @tag("glint_singleton", name);
+<* Opaque state borrowed through a singleton's pointer getter. Only instance methods and properties are public. *>
+attrmacro @Object(name) = @tag("glint_object", name);
 
 // Each role has one implementation: generate it on the type or supply an initializer.
 attrmacro @FieldConstructor = @tag("glint_field_constructor", true);

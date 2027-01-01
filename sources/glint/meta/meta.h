@@ -29,6 +29,7 @@ enum {
     GMETA_CONTEXT,
     GMETA_STRING,
     GMETA_ZSTRING,
+    GMETA_OBJECT,
 };
 
 typedef struct gmeta_Constant {
@@ -113,7 +114,7 @@ typedef struct gmeta_CallSlot {
     const gmeta_TypeDesc* type;
     void* data;
     size_t size;
-    /// Borrowed native fault description on GMETA_CALL_FAILED for a value result.
+    /// Borrowed native fault description on GMETA_CALL_FAILED.
     const char* fault_name;
 } gmeta_CallSlot;
 
@@ -134,6 +135,8 @@ enum {
 
 /// Pass one slot per parameter in declaration order. Pass NULL for result
 /// on void and fluent methods; otherwise supply writable result storage.
+/// Fallible void calls also accept an empty slot to receive fault_name.
+/// GMETA_OBJECT getters write a borrowed pointer to pointer-sized storage.
 /// For GMETA_STATIC, pass a zero-initialized receiver. All arguments are explicit.
 /// The caller keeps all storage live and supplies valid native values. For
 /// ECS attachments use gecs_ComponentRef_invoke to check liveness first.

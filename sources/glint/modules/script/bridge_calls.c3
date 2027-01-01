@@ -43,6 +43,27 @@ fn bool Handle.invoke(&self, Method* method, Value[] inputs, Value* out, ValueBu
         return host.fail("%s.%s expects %d arguments", self.type.name, method.name, count - hidden);
     }
 
+    if (method.result && method.result.kind == OBJECT && !method.returns_self)
+    {
+        if (self.role != SINGLETON || method.kind != GETTER || count != 0)
+        {
+            return host.fail("invalid object getter %s.%s", self.type.name, method.name);
+        }
+        Handle* child = host.create(SUBOBJECT, method.result);
+        if (!child)
+        {
+            return false;
+        }
+        child.owner = self.type;
+        child.getter = method;
+        if (!child.resolve())
+        {
+            release(child);
+            return false;
+        }
+        return out.object(child);
+    }
+
     // Keep common calls on the stack. Larger values and argument lists use
     // the world's allocator and are released on every return path.
     Allocator* allocator = host.mem();
@@ -123,7 +144,7 @@ fn bool Handle.invoke(&self, Method* method, Value[] inputs, Value* out, ValueBu
         }
         receiver = { self.type, data, self.type.size, null };
     }
-    CallStatus status = method.invoke(receiver, args, (usz)count, result.data ? &result : null);
+    CallStatus status = method.invoke(receiver, args, (usz)count, result.data || method.fallible ? &result : null);
     if (status == ABSENT)
     {
         out.kind = NIL;

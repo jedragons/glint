@@ -33,7 +33,7 @@ struct Value
 
 enum Role
 {
-    ENTITIES, ENTITY, NAMESPACE, SINGLETON, ATTACHED, OWNED, VIEW, BORROWED,
+    ENTITIES, ENTITY, NAMESPACE, SINGLETON, ATTACHED, OWNED, VIEW, BORROWED, SUBOBJECT,
 }
 
 struct Handle
@@ -44,14 +44,22 @@ struct Handle
     void* user;
     usz references;
     Entity entity;
-    ComponentRef ref;
+    union
+    {
+        ComponentRef ref;
+        struct
+        {
+            TypeDesc* owner;
+            Method* getter;
+        }
+    }
     Handle* root;
     usz offset;
     void* borrowed;
 }
 
 <* Collect and prepare the entire selection before publishing any globals. *>
-fn bool Host.prepare(&self, ModuleBinding[] modules, Modules* imported = null)
+fn bool Host.prepare(&self, Modules* imported, Module[] modules = {})
 {
     Registry next = { .allocator = *self.mem() };
     if (!next.collect(modules, imported) || !next.prepare(self.world))
@@ -77,7 +85,7 @@ fn bool publish(Host* host, void* vm, Publish install) @export("gbridge_publish"
     }
     foreach (&entry : host.registry.entries())
     {
-        if (entry.type.kind == ENUM)
+        if (entry.type.kind == ENUM || entry.type.kind == OBJECT)
         {
             continue;
         }
@@ -138,16 +146,12 @@ fn bool set(Handle* self, ZString key, Value* value, bool* dynamic) @export("gbr
     {
         return self.host.fail("%s is read-only", key);
     }
-    char* data = self.resolve();
-    if (!data)
-    {
-        return false;
-    }
     if (Field* field = self.type.field(key))
     {
         if (!field.readonly)
         {
-            return self.host.decode(value, field.type, data + field.offset);
+            char* data = self.resolve();
+            return data && self.host.decode(value, field.type, data + field.offset);
         }
     }
     else if (Method* setter = self.type.method(key, SETTER))
@@ -345,10 +349,20 @@ fn void* Handle.resolve(&self)
                 return null;
             }
         case SINGLETON:
-            Component id = host.world ? host.world.find_context(type.name) : 0;
-            if (!id || host.world.singleton_meta(id) != type || !(data = host.world.get_context(id)))
+            return resolve_singleton(host, type);
+        case SUBOBJECT:
+            // Luau may borrow a stack receiver. Retain only the static descriptors
+            // and ask the current owner for its child on every operation.
+            void* instance = resolve_singleton(host, self.owner);
+            if (!instance)
             {
-                host.fail("%s singleton is unavailable", type.name);
+                return null;
+            }
+            CallSlot receiver = { self.owner, instance, self.owner.size, null };
+            CallSlot result = { type, &data, void*::size, null };
+            if (self.getter.invoke(receiver, null, 0, &result) != OK || !data)
+            {
+                host.fail("%s.%s is unavailable", self.owner.name, self.getter.name);
                 return null;
             }
         case VIEW:
@@ -382,4 +396,18 @@ fn bool Host.fail(&self, String format, args...)
     char[] message = io::bprintf(buffer, format, ...args) ?? buffer;
     self.diagnostic[message.len] = 0;
     return false;
+}
+
+fn void* resolve_singleton(Host* host, TypeDesc* type) @local
+{
+    Component id = host.world ? host.world.find_context(type.name) : 0;
+    if (id && host.world.singleton_meta(id) == type)
+    {
+        if (void* data = host.world.get_context(id))
+        {
+            return data;
+        }
+    }
+    host.fail("%s singleton is unavailable", type.name);
+    return null;
 }

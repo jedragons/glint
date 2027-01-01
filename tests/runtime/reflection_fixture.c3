@@ -4,11 +4,12 @@ import std::io, std::io::file;
 
 fn void? reflection_fixture()
 {
-    ModuleBinding[] modules = {
-        { .descriptor = { .abi_version = runtime::ABI_VERSION, .struct_size = Module::size,
-            .name = "fixture" }, .bind = &bind_fixture },
-        { .descriptor = { .abi_version = runtime::ABI_VERSION, .struct_size = Module::size,
-            .name = "assets" }, .bind = &bind_assets },
+    object_invocation()!;
+    Module[] modules = {
+        { .abi_version = runtime::ABI_VERSION, .struct_size = Module::size,
+            .name = "fixture", .bind = &bind_fixture },
+        { .abi_version = runtime::ABI_VERSION, .struct_size = Module::size,
+            .name = "assets", .bind = &bind_assets },
     };
     export_fixture(modules)!;
 
@@ -21,14 +22,20 @@ fn void? reflection_fixture()
     defer runtime::free_modules(&allocator, imported);
     foreach (i, source : modules)
     {
-        source.descriptor.user = i ? (void*)&owner : (void*)&delta;
-        if (!runtime::import_module(&allocator, imported, source.descriptor))
+        source.user = i ? (void*)&owner : (void*)&delta;
+        if (!runtime::import_module(&allocator, imported, source))
         {
             return FAILED~;
         }
     }
-    exercise_bridge(world, imported, modules)!;
-    exercise_javascript(world, imported, modules, &owner)!;
+    exercise_bridge(world, imported)!;
+    if (world.component_meta(world.find_component("fixture.assets.Sprite")) != meta::describe(Sprite) ||
+        world.find_component("Sprite"))
+    {
+        io::eprintfn("expected only the qualified Sprite name in the world");
+        return FAILED~;
+    }
+    exercise_javascript(world, imported, &owner)!;
     if (owner.references) return FAILED~;
     exercise_lua(world, imported, modules, &owner, SCRIPT, REBOUND)!;
     if (owner.references) return FAILED~;
@@ -40,13 +47,53 @@ fn void? reflection_fixture()
     }
 }
 
-fn void? exercise_vm(Allocator* allocator, World* world, runtime::Modules* imported, ModuleBinding[] modules,
+fn void? object_invocation() @local
+{
+    Mixer mixer;
+    TypeDesc* type = meta::describe(Dial);
+    Method* getter = meta::describe(Mixer).method("dial", GETTER);
+    Method* setter = type.method("level", SETTER);
+    if (!getter || getter.result != type || type.kind != OBJECT || type.fields.len || !setter || !setter.fallible)
+    {
+        io::eprintfn("expected an opaque object with a fallible setter");
+        return FAILED~;
+    }
+
+    CallSlot owner = { meta::describe(Mixer), &mixer, Mixer::size, null };
+    void* pointer;
+    CallSlot result = { type, &pointer, void*::size - 1, null };
+    if (getter.invoke(owner, null, 0, &result) != INVALID_RESULT)
+    {
+        io::eprintfn("object getter accepted undersized pointer storage");
+        return FAILED~;
+    }
+    result.size = void*::size;
+    if (getter.invoke(owner, null, 0, &result) != OK || pointer != &mixer.dials[0])
+    {
+        io::eprintfn("object getter did not return the owner's dial");
+        return FAILED~;
+    }
+
+    int level = -1;
+    CallSlot arg = { meta::describe(int), &level, int::size, null };
+    CallSlot child = { type, pointer, Dial::size, null };
+    CallSlot diagnostic;
+    if (setter.invoke(child, &arg, 1, null) != CALL_FAILED ||
+        setter.invoke(child, &arg, 1, &diagnostic) != CALL_FAILED ||
+        !diagnostic.fault_name || !diagnostic.fault_name.str_view().contains("INVALID_LEVEL"))
+    {
+        io::eprintfn("expected setter failure with optional fault details");
+        return FAILED~;
+    }
+}
+
+fn void? exercise_vm(Allocator* allocator, World* world, runtime::Modules* imported, Module[] modules,
     Owner* owner) @local
 {
     int replacement = 9;
     Runtime* rt = script::new_runtime(allocator);
     defer script::destroy_runtime(allocator, rt);
-    if (!script::bind_world(rt, world) || !script::install_modules(rt, modules, imported) ||
+    if (!script::bind_world(rt, world) || !script::install_modules(rt, imported) ||
         !@ok(rt.lua.exec(SCRIPT, "=fixture")))
     {
         io::eprintfn("reflection: %s", rt.lua.error_message("initialization failed"));
@@ -68,11 +115,17 @@ fn void? exercise_vm(Allocator* allocator, World* world, runtime::Modules* impor
     if (script::bind_world(rt, other) || rt.lua.top() != 1) return FAILED~;
     rt.lua.pop();
     owner.alive = false;
-    modules[0].descriptor.user = &replacement;
-    modules[1].descriptor.user = owner;
-    if (!script::install_modules(rt, modules) || !@ok(rt.lua.exec(REBOUND, "=rebound")))
+    modules[0].user = &replacement;
+    modules[1].user = owner;
+    if (!script::install_modules(rt, null, modules) || !@ok(rt.lua.exec(REBOUND, "=rebound")))
     {
         io::eprintfn("rebind: %s", rt.lua.error_message("initialization failed"));
+        return FAILED~;
+    }
+    if (!world.remove_context(world.find_context("fixture.mixer")) ||
+        !@ok(rt.lua.exec(STALE_DIAL, "=stale dial")))
+    {
+        io::eprintfn("Luau stale object: %s", rt.lua.error_message("unload failed"));
         return FAILED~;
     }
 }
@@ -85,7 +138,7 @@ fn int borrow_sprite(Lua* lua) @local
     return 0;
 }
 
-fn void? export_fixture(ModuleBinding[] modules) @local
+fn void? export_fixture(Module[] modules) @local
 {
     Registry forward = { .allocator = mem };
     Registry reverse = { .allocator = mem };
@@ -118,19 +171,39 @@ fn void? export_fixture(ModuleBinding[] modules) @local
     test_luau_definitions(&forward)!;
 }
 
-fn bool bind_assets(Binder* binder, void* user) @local
+fn void bind_assets(Binder* binder, void* user) @local
 {
-    return binder.@declare(Atlas) && binder.@declare(Sprite);
+    binder.@declare(Atlas);
+    binder.@declare(Sprite);
 }
 
-fn bool bind_fixture(Binder* binder, void* user) @local
+fn void bind_fixture(Binder* binder, void* user) @local
 {
-    return binder.@declare(Tint) && binder.@declare(Shape) && binder.@declare(Mode, "FixtureMode") &&
-        binder.@declare(Utility, "Utility", "utility") && bind_luau_types(binder);
+    binder.@declare(Tint);
+    binder.@declare(Shape);
+    binder.@declare(Mode, "FixtureMode");
+    binder.@declare(Utility, "Utility", "utility");
+    binder.@declare(Mixer, "Mixer", "mixer");
+    binder.@declare(Dial);
+    bind_luau_types(binder);
 }
 
 const String SCRIPT @local = `
     assert(utility.answer() == 42)
+    assert(Dial == nil)
+    dial = mixer.dial
+    adjust = dial.adjust
+    dial.level = 5
+    assert(dial:adjust(2) == 7 and mixer.dial.level == 7)
+    assert(not pcall(function() mixer.dial = dial end))
+    local success, failure = pcall(function() dial.level = -1 end)
+    assert(not success and string.find(failure, "INVALID_LEVEL", 1, true) and dial.level == 7)
+    mixer.select_dial(1)
+    assert(dial.level == 0 and adjust(dial, 3) == 3)
+    mixer.select_dial(2)
+    assert(not pcall(function() return mixer.dial end))
+    assert(not pcall(function() return dial.level end))
+    mixer.select_dial(0)
     local tint = Tint.black
     tint.x = 9
     assert(Tint.black.x == 0 and Tint.black.y == 1)
@@ -179,6 +252,7 @@ const String SCRIPT @local = `
 `;
 
 const String REBOUND @local = `
+    assert(dial.level == 7)
     assert(timer:tick() == 4)
     assert(attached:tick() == 4)
     assert(Shape.new(Tint.black):tick() == 9)
@@ -189,6 +263,58 @@ const String REBOUND @local = `
     assert(not pcall(function() return atlas.sprite end))
     assert(not pcall(function() return sprite.id end))
 `;
+
+const String STALE_DIAL = `
+    local ok, message = pcall(function() return dial.level end)
+    assert(not ok and string.find(message, "singleton is unavailable", 1, true))
+    assert(not pcall(function() dial.level = 10 end))
+    assert(not pcall(adjust, dial, 1))
+`;
+
+struct Mixer meta::@Singleton("fixture.mixer")
+{
+    Dial[2] dials;
+    uint active;
+}
+
+fn void Mixer.init(&self, World* world) meta::@Constructor
+{
+    self.active = 0;
+}
+
+fn Dial* Mixer.get_dial(&self) meta::@Get("dial")
+{
+    return self.active < self.dials.len ? &self.dials[self.active] : null;
+}
+
+fn void Mixer.select_dial(&self, uint index) meta::@Method
+{
+    self.active = index;
+}
+
+faultdef INVALID_LEVEL;
+
+struct Dial meta::@Object("fixture.mixer.Dial")
+{
+    int level;
+}
+
+fn int Dial.get_level(&self) meta::@Get("level") => self.level;
+
+fn void? Dial.set_level(&self, int level) meta::@Set("level")
+{
+    if (level < 0)
+    {
+        return INVALID_LEVEL~;
+    }
+    self.level = level;
+}
+
+fn int Dial.adjust(&self, int amount) meta::@Method
+{
+    self.level += amount;
+    return self.level;
+}
 
 struct Owner
 {
@@ -225,7 +351,7 @@ fn Sprite Atlas.sprite(&self, ZString name) meta::@Method
     return { self.owner, 7 };
 }
 
-struct Sprite meta::@Component("Sprite")
+struct Sprite meta::@Component("fixture.assets.Sprite")
 {
     Owner* owner meta::@Ignore;
     int id meta::@ReadOnly;

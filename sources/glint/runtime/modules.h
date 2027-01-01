@@ -13,6 +13,7 @@ extern "C" {
 #endif
 
 typedef struct gmod_Modules gmod_Modules;
+typedef struct gmod_Binder gmod_Binder;
 
 #if GLINT_PLATFORM_WINDOWS
 #define GMOD_EXPORT __declspec(dllexport)
@@ -22,7 +23,7 @@ typedef struct gmod_Modules gmod_Modules;
 #define GMOD_EXPORT
 #endif
 
-#define GMOD_ABI_VERSION 5u
+#define GMOD_ABI_VERSION 6u
 
 /// Put this first in a designated initializer, including for static modules.
 #define GMOD_INIT .abi_version = GMOD_ABI_VERSION, .struct_size = sizeof(gmod_Module)
@@ -34,6 +35,14 @@ typedef struct gmod_Host {
 } gmod_Host;
 
 typedef bool (*gmod_ModuleImport)(gmod_Modules* modules, gecs_World* world, void* user);
+
+/// Declare the script API for game startup and offline definition generation.
+/// The binder is borrowed for this call. No world, VM or loaded dependencies
+/// are required. The first error discards all declarations from this hook.
+typedef void (*gmod_ModuleBind)(gmod_Binder* binder, void* user);
+
+/// Report a custom bind error. The binder copies the message during this call.
+void gmod_Binder_fail(gmod_Binder* binder, const char* message);
 
 /// Fallible lifecycle hook.
 ///
@@ -93,6 +102,7 @@ typedef struct gmod_Module {
 
     /// Side-effect-free veto: false leaves all modules loaded for a later retry.
     gmod_ModuleCanUnload can_unload;
+    gmod_ModuleBind bind;
 } gmod_Module;
 
 /// Entry point type for a shared module.
@@ -128,6 +138,10 @@ bool gmod_Modules_import(galloc_Allocator* alloc, gmod_Modules* modules, gmod_Mo
 /// Borrow the imported descriptor, including the host's user pointer, until
 /// the next import or manager destruction. Returns NULL for an absent module.
 const gmod_Module* gmod_Modules_find(const gmod_Modules* modules, const char* name);
+
+/// Borrow an imported descriptor in dependency order, or NULL past the end.
+/// The next import or manager destruction invalidates the pointer.
+const gmod_Module* gmod_Modules_at(const gmod_Modules* modules, size_t index);
 
 /// Look up a module's configuration; NULL if the module is absent.
 ///
