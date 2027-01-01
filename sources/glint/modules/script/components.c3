@@ -1,5 +1,5 @@
 module glint::modules::script;
-import glint::ecs, glint::meta, glint::modules::script::bridge, luau;
+import glint::ecs, glint::meta, glint::modules::script::bridge, luau, luau::raw;
 
 char component_types @local;
 
@@ -174,9 +174,7 @@ fn int apply_component(Lua* lua, Entity target, Operation op, ComponentType comp
 fn bridge::Value[] Arguments.initializer(&self, Lua* lua, Host* host, TypeDesc* type, int first,
     int count, bool literals) @local
 {
-    // Keep Component.find's partial plain-data initializers for legacy callers.
-    bool plain = literals && !type.destroy && !type.alive;
-    if (plain && ((!count && !type.constructor(DEFAULT)) || (count == 1 && (lua.is_nil(first) || lua.is_table(first)))))
+    if (literals && !type.destroy && !type.alive && legacy_initializer(lua, type, first, count))
     {
         self.local[0] = table_input(lua, host, first, type);
         return self.local[:1];
@@ -199,6 +197,47 @@ fn bridge::Value[] Arguments.initializer(&self, Lua* lua, Host* host, TypeDesc* 
         lua.raisef("no matching constructor for %s", type.name);
     }
     return self.read(lua, host, constructor.parameters, first, count);
+}
+
+// Component.find accepts partial field tables as well as constructor arguments.
+// Typed values select the constructor. For untyped tables, preserve the
+// existing meaning of a field name shared by the value and the component.
+fn bool legacy_initializer(Lua* lua, TypeDesc* type, int first, int count) @local
+{
+    if (!count)
+    {
+        return !type.constructor(DEFAULT);
+    }
+    if (count != 1 || !lua.is_table(first))
+    {
+        return count == 1 && lua.is_nil(first);
+    }
+    Method* constructor = type.constructor(GENERAL);
+    if (!constructor || constructor.parameters.len != 1 || constructor.parameters[0].type.kind != VALUE)
+    {
+        return true;
+    }
+    if (raw::lua_getmetatable(lua, first))
+    {
+        lua.registry_value_by_ptr(constructor.parameters[0].type);
+        bool typed = raw::lua_rawequal(lua, -1, -2) != 0;
+        lua.pop(2);
+        if (typed)
+        {
+            return false;
+        }
+    }
+    foreach (field : type.fields)
+    {
+        raw::lua_rawgetfield(lua, first, field.name);
+        bool present = !lua.is_nil(-1);
+        lua.pop();
+        if (present)
+        {
+            return true;
+        }
+    }
+    return false;
 }
 
 fn int component_index(Lua* lua) @local

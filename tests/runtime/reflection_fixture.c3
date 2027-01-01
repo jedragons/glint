@@ -109,11 +109,27 @@ fn void? exercise_vm(Allocator* allocator, World* world, runtime::Modules* impor
     {
         return FAILED~;
     }
+    if (!@ok(rt.lua.exec(`
+        local T = Component.find("Shape")
+        local e = spawn()
+        assert(T.set(e, Tint.black).tint.y == 1)
+        assert(T.set(e, {tint = {x = 2}}).tint.x == 2)
+        assert(e:set(T, {x = 4}).tint.x == 4)
+        e:destroy()
+        weak_type = setmetatable({T}, {__mode = "v"})
+    `, "=component find")))
+    {
+        io::eprintfn("dynamic type: %s", rt.lua.error_message("initializer failed"));
+        return FAILED~;
+    }
     // The native copy is unreachable, while the detached view still owns
     // its parent. Collection must release exactly the extra reference.
     if (!@ok(rt.lua.exec("assert(borrowed.id == 42); borrowed = nil", "=borrowed"))) return FAILED~;
     raw::lua_gc(rt.lua, raw::LUA_GCCOLLECT, 0);
-    if (owner.references != 2 || !@ok(rt.lua.exec("assert(kept.y == 8)", "=collected"))) return FAILED~;
+    if (owner.references != 2 || !@ok(rt.lua.exec("assert(kept.y == 8 and weak_type[1] == nil)", "=collected")))
+    {
+        return FAILED~;
+    }
     // Existing handles and their finalizers must keep the original world.
     World* other = ecs::new_world(allocator);
     if (!other) return FAILED~;
