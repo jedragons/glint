@@ -15,11 +15,9 @@ extern "C" {
 typedef struct gscript_behavior_Behaviors gscript_behavior_Behaviors;
 typedef struct gscript_Asset gscript_Asset;
 
-/// Manager-owned ECS component; inspect only. `state_ref` refers to the entity's Lua table.
+/// Manager-owned ECS component; inspect only. Script fields live on the entity.
 typedef struct gscript_behavior_Behavior {
     gscript_Asset* asset;
-    lua_State* lua;
-    int state_ref;
 } gscript_behavior_Behavior;
 
 /// Create the world's behavior manager and register the "lua" asset type.
@@ -38,7 +36,7 @@ gscript_behavior_Behaviors* gscript_behavior_new(
 /// Returns the virtual path of a live cached script asset.
 const char* gscript_asset_path(const gscript_Asset* asset);
 
-/// Attach the entity's script and run setup. Each entity has one behavior.
+/// Attach the entity's script and run setup. Replacing a behavior preserves entity fields.
 ///
 /// # Errors
 ///

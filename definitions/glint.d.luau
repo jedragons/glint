@@ -11,7 +11,7 @@ declare extern type Entity with
     function valid(self): boolean
     -- Runs the destroy hook once. A rejected destroy leaves the entity alive.
     function destroy(self): ()
-    -- Replaces the behavior with a fresh state table and runs setup.
+    -- Replaces the behavior and runs setup, preserving the entity's fields.
     function attach_module(self, path: string): ()
 end
 

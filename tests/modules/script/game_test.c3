@@ -36,7 +36,10 @@ fn bool exercise(ZString root, ZString path) @local
     if (!game) return false;
 
     World* world = glint::world(game);
-    bool ok = calls == 1 && names::exists(world, "actor") && names::exists(world, "child") &&
+    Entity native = names::find(world, "native");
+    bool ready = calls == 1 && names::exists(world, "actor") && names::exists(world, "child") && native.alive();
+    native.destroy();
+    bool ok = ready && !native.alive() && names::exists(world, "detached") &&
         glint::frame(allocator, game, 0.1f) && names::exists(world, "updated") &&
         !names::exists(world, "child") && names::exists(world, "finished");
     return glint::destroy(allocator, game) && ok;

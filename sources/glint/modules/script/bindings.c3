@@ -77,13 +77,21 @@ fn void forget_entity(Runtime* rt, Entity entity) @export("gscript_bindings_forg
     {
         return;
     }
-    if (rt.behaviors) rt.behaviors.backend.forget(entity.id);
+    if (observes_destroy(rt, entity))
+    {
+        rt.behaviors.backend.forget(entity.id);
+    }
     Lua* lua = rt.lua;
     int top  = lua.top();
     if (catch lua.exec_raw(&forget_protected, &entity))
     {
         lua.set_top(top);
     }
+}
+
+fn bool observes_destroy(Runtime* rt, Entity entity) @local
+{
+    return rt && rt.behaviors && rt.behaviors.world == entity.world;
 }
 
 <* Preserve all 64 bits of the registry key, including the slot generation. *>
@@ -99,6 +107,14 @@ fn int forget_protected(Lua* lua) @local
     if (lua.is_table(-1))
     {
         push_id(lua, entity.id);
+        // Avoid inserting a key when the entity never had script fields.
+        lua.duplicate();
+        lua.raw_get(-3);
+        if (lua.is_nil(-1))
+        {
+            return 0;
+        }
+        lua.pop();
         lua.push_nil();
         lua.raw_set(-3);
     }
@@ -168,8 +184,14 @@ fn void EntityHandle.destroy(&self, Lua* lua) luau::@Method
             lua.rethrow();
         }
     }
-    forget_entity(rt, entity);
+    // The manager's native observer cleans up after the destroy hook, even
+    // when the hook calls destroy again while the entity is still valid.
+    bool observed = observes_destroy(rt, entity);
     entity.destroy();
+    if (!observed && !entity.alive())
+    {
+        forget_entity(rt, entity);
+    }
 }
 
 fn ZString EntityHandle.get_name(&self, Lua* lua) luau::@Get("name")
@@ -301,18 +323,12 @@ fn int destroy_protected(Lua* lua) @local
     return 0;
 }
 
-<* Resolve on each access so existing handles follow a replacement behavior. *>
+<*
+ All handles in this VM share fields for one world and entity generation.
+ @require lua != null
+*>
 fn void push_data(Lua* lua, Entity entity) @local
 {
-    if (try behavior = entity.@get(Behavior))
-    {
-        if (behavior.lua != lua.main_thread())
-        {
-            lua.raise("behavior belongs to a different Lua runtime");
-        }
-        lua.registry_value(behavior.state_ref);
-        return;
-    }
     lua.registry_value_by_ptr(entity.world);
     if (lua.is_nil(-1))
     {

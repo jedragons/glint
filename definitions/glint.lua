@@ -5,7 +5,7 @@
 ---@field name string?
 ---@field valid fun(self: Entity): boolean
 ---@field destroy fun(self: Entity) Runs the destroy hook once.
----@field attach_module fun(self: Entity, path: string) Replaces the behavior and runs setup.
+---@field attach_module fun(self: Entity, path: string) Replaces the behavior and runs setup, preserving entity fields.
 ---@field [string] any
 
 ---@class Behavior
