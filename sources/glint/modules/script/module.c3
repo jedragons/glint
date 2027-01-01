@@ -1,11 +1,5 @@
 module glint::modules::script;
-import glint::ecs, glint::modules::assets, glint::modules::vfs, glint::runtime, luau;
-import glint::modules::catalog;
-
-struct LuaService
-{
-    Lua* lua;
-}
+import glint::ecs, glint::modules::assets, glint::modules::vfs, glint::runtime;
 
 struct Service
 {
@@ -28,12 +22,6 @@ fn runtime::Module script_module() @export("gscript_module")
         .update = &update_service,
         .unload = &unload_service,
     };
-}
-
-<* Look up the borrowed VM without creating a context or starting a runtime. *>
-fn LuaService* lua_service(World* world)
-{
-    return world.get_context(world.find_context("gscript_LuaService"));
 }
 
 fn bool import_assets(runtime::Modules* modules, World* world, void* user) @local
@@ -92,10 +80,9 @@ fn bool start_service(World* world, void* user, char* error, usz size) @local
 {
     Service* service = world.get_context(world.find_context("gscript_Service"));
     runtime::Modules** source = world.get_context(world.find_context("gscript_ModuleSource"));
-    Builtins selection = catalog::builtins();
     runtime::Config* config = world.get_context(world.find_context("glint_Config"));
     ZString path = config ? config.initial_script : null;
-    if (source && service && !start_backend(service.behaviors, selection[..], *source, path))
+    if (source && service && !start_backend(service.behaviors, *source, path))
     {
         take_error(service.rt, error, size);
         return false;

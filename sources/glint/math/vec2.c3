@@ -1,51 +1,46 @@
 module glint::math;
-import glint::meta, luau;
+import glint::meta;
+import std::math;
 
-struct Vec2 meta::@Value("Vec2") luau::@Table luau::@Type("glint.Vec2")
-    meta::@FieldConstructor
+struct Vec2 @Value("glint.Vec2") @FieldConstructor
 {
-    float x luau::@Field;
-    float y luau::@Field;
+    float x;
+    float y;
 }
 
-macro Vec2.statics(Vec2* $unused = null) => meta::@statics(vec_zero, vec_dot);
+macro Vec2.statics(
+    Vec2* $unused = null
+) => meta::@statics(
+    vec_zero,
+    vec_dot,
+);
 
-fn Vec2 vec_zero() meta::@Name("zero") => {};
+fn Vec2 vec_zero() @Name("zero") => {};
 
-fn float vec_dot(Vec2 a, Vec2 b) meta::@Name("dot") => a.x * b.x + a.y * b.y;
+fn float vec_dot(Vec2 a, Vec2 b) @Name("dot") => a.x * b.x + a.y * b.y;
 
-extern fn float hypotf(float x, float y) @local @cname("hypotf");
+fn Vec2 Vec2.add(self, Vec2 other) @Add => { self.x + other.x, self.y + other.y };
 
-fn Vec2 Vec2.add(self, Vec2 other) => { self.x + other.x, self.y + other.y };
-fn Vec2 Vec2.sub(self, Vec2 other) => { self.x - other.x, self.y - other.y };
-fn Vec2 Vec2.mul(self, Vec2 other) => { self.x * other.x, self.y * other.y };
-fn Vec2 Vec2.div(self, Vec2 other) => { self.x / other.x, self.y / other.y };
-fn Vec2 Vec2.scale(self, float factor) => { self.x * factor, self.y * factor };
-fn float Vec2.length(self) => hypotf(self.x, self.y);
+fn Vec2 Vec2.sub(self, Vec2 other) @Sub => { self.x - other.x, self.y - other.y };
 
-fn bool Vec2.normalize(self, Vec2* out)
+fn Vec2 Vec2.mul(self, Vec2 other) @Mul => { self.x * other.x, self.y * other.y };
+
+fn Vec2 Vec2.div(self, Vec2 other) @Div => { self.x / other.x, self.y / other.y };
+
+fn Vec2 Vec2.scale(self, float factor) @Method => { self.x * factor, self.y * factor };
+
+fn float Vec2.length(self) @Method => std::math::sqrt(self.length_squared());
+
+fn float Vec2.length_squared(self) @Method => self.x * self.x + self.y * self.y;
+
+fn Vec2? Vec2.normalize(self) @Method @NilOn(meta::NIL)
 {
     float len = self.length();
-    if (len == 0.0f || out == null)
-    {
-        return false;
-    }
-    *out = { self.x / len, self.y / len };
-    return true;
-}
 
-<* Read both fields before pushing a result. Indexing a view can invoke its metamethod. *>
-fn void Vec2.from_lua(&self, Lua* lua, int index)
-{
-    index = lua.absolute(index);
-    if (!lua.is_table(index) && !lua.is_userdata(index))
+    if (len == 0.0f)
     {
-        lua.arg_error(index, "expected a Vec2");
+        return meta::NIL~;
     }
-    lua.get_field(index, "x");
-    self.x = lua.check_float(-1);
-    lua.pop();
-    lua.get_field(index, "y");
-    self.y = lua.check_float(-1);
-    lua.pop();
+
+    return (Vec2){ self.x / len, self.y / len };
 }

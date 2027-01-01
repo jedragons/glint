@@ -30,11 +30,11 @@ fn bool exercise(Allocator* tracking, Allocations* counts) @local
     defer world.free();
     bridge::Host host = { .world = world };
     defer host.registry.free();
-    ModuleBinding[] modules = {
-        { .descriptor = { .abi_version = runtime::ABI_VERSION, .struct_size = runtime::Module::size,
-            .name = "lua_fixture" }, .bind = &bind_fixture },
+    Module[] modules = {
+        { .abi_version = runtime::ABI_VERSION, .struct_size = runtime::Module::size,
+            .name = "lua_fixture", .bind = &bind_fixture },
     };
-    if (!host.prepare(modules))
+    if (!host.prepare(null, modules))
     {
         io::eprintfn("Lua fixture: %s", bridge::error(&host));
         return false;
@@ -97,9 +97,10 @@ fn bool exercise(Allocator* tracking, Allocations* counts) @local
     return true;
 }
 
-fn bool bind_fixture(Binder* binder, void* user) @local
+fn void bind_fixture(Binder* binder, void* user) @local
 {
-    return binder.@declare(Scalar) && binder.@declare(Utility, "Utility", "utility");
+    binder.@declare(Scalar);
+    binder.@declare(Utility, "Utility", "utility");
 }
 
 fn bool reattach(Entity entity, ZString path, void* user) @local

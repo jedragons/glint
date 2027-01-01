@@ -1,29 +1,41 @@
 module glint::modules::window;
-import glint::platform::log, glint::runtime;
+import glint::ecs, glint::runtime, libc;
 
-const ZString MODULE_NAME = "glint.window";
+const String MODULE_NAME = "glint.window";
 
-alias FrameTimeFn = fn float(void* user);
-
-struct Host
+fn Module descriptor()
 {
-    FrameTimeFn frame_time;
-    void* user;
-    bool create_window;
-    int width;
-    int height;
-    int fps;
-    ZString title;
-    bool vsync;
-    bool resizable;
-    log::Level log_level;
+    return {
+        .abi_version = runtime::ABI_VERSION,
+        .struct_size = Module::size,
+        .name = MODULE_NAME,
+        .bind = &bind,
+        .load = &load,
+        .unload = &unload,
+    };
 }
 
-struct Service
+fn void bind(Binder* binder, void* user) @local
 {
-    bool open;
-    bool owns_lua_context;
-    bool owns_time_context;
+    binder.@declare(Window, "Window", "window");
 }
 
-extern fn Module descriptor() @cname("gwindow_module");
+// Open before graphics modules load, even if the host never starts a VM.
+fn bool load(World* world, void* user, char* error, usz size) @local
+{
+    if (catch reason = world.@bind_singleton(Window))
+    {
+        if (error && size)
+        {
+            ZString message = reason == OPEN_FAILED ? "could not open window" : "could not bind window";
+            libc::snprintf(error, size, "%s", message);
+        }
+        return false;
+    }
+    return true;
+}
+
+fn void unload(World* world, void* user) @local
+{
+    world.remove_context(world.find_context(MODULE_NAME));
+}

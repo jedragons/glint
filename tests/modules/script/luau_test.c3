@@ -1,4 +1,5 @@
 module glint::tests::bindings;
+import glint::modules::script, glint::runtime;
 import luau;
 
 int box_destroy_count @local   = 0;
@@ -9,6 +10,11 @@ faultdef BAD_DIVIDE, BAD_ACTION;
 fn bool run_chunk(Lua* lua, ZString source) @export("gtest_luau_run_chunk")
 {
     return @ok(lua.exec(source.str_view(), "=bindings_test"));
+}
+
+fn bool install_module(script::Runtime* rt, runtime::Module source) @export("gtest_luau_install_module")
+{
+    return script::install_modules(rt, null, { source });
 }
 
 struct Box @local luau::@Type("test.Box")

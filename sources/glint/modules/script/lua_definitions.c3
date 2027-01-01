@@ -85,6 +85,10 @@ fn void LuaWriter.declaration(&self, Declaration* entry)
     {
         self.member(entry, method);
     }
+    if (type.kind == OBJECT)
+    {
+        return;
+    }
 
     // Keep the type table separate from the instance class, even when both use the same name.
     out.appendfn("\n%s = {}", entry.name);

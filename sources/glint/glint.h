@@ -11,12 +11,10 @@
 #include <glint/modules/audio/audio.h>
 #include <glint/modules/audio/dsp.h>
 #include <glint/modules/audio/module.h>
-#include <glint/modules/core/core_modules.h>
 #include <glint/modules/dim2/atlas.h>
 #include <glint/modules/dim2/bindings.h>
 #include <glint/modules/dim2/dim2.h>
 #include <glint/modules/dim2/module.h>
-#include <glint/modules/math/bindings.h>
 #include <glint/modules/math/module.h>
 #include <glint/modules/names/module.h>
 #include <glint/modules/names/names.h>
@@ -28,12 +26,9 @@
 #include <glint/modules/script/script.h>
 #include <glint/modules/texture/module.h>
 #include <glint/modules/texture/texture_asset.h>
-#include <glint/modules/time/bindings.h>
 #include <glint/modules/time/module.h>
 #include <glint/modules/time/time.h>
 #include <glint/modules/vfs/module.h>
-#include <glint/modules/window/bindings.h>
-#include <glint/modules/window/module.h>
 #include <glint/platform/audio.h>
 #include <glint/platform/filesystem.h>
 #include <glint/platform/logging.h>

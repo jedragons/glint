@@ -72,6 +72,14 @@ const gmod_Module* gmod_Modules_find(const gmod_Modules* modules, const char* na
     return NULL;
 }
 
+const gmod_Module* gmod_Modules_at(const gmod_Modules* modules, size_t index) {
+    if (modules == NULL || index >= modules->count) {
+        return NULL;
+    }
+
+    return &modules->entries[index].module;
+}
+
 const gmod_ModuleConfig* gmod_Modules_config(const gmod_Modules* modules, const char* name) {
     const gmod_Module* module = gmod_Modules_find(modules, name);
     return module != NULL ? &module->config : NULL;

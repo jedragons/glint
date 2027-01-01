@@ -2,10 +2,10 @@ module glint::tests::declarations;
 import glint::ecs, glint::runtime, glint::modules::script::bridge, glint::modules::script::quickjs;
 import std::io;
 
-fn void? exercise_javascript(World* world, runtime::Modules* imported, ModuleBinding[] modules, Owner* owner)
+fn void? exercise_javascript(World* world, runtime::Modules* imported, Owner* owner)
 {
     bridge::Host host = { .world = world };
-    if (!host.prepare(modules, imported)) return FAILED~;
+    if (!host.prepare(imported)) return FAILED~;
     defer host.registry.free();
     Vm* vm = quickjs::create(world.mem(), &host);
     if (!vm) return FAILED~;
@@ -17,7 +17,7 @@ fn void? exercise_javascript(World* world, runtime::Modules* imported, ModuleBin
         return FAILED~;
     }
     owner.alive = false;
-    if (!quickjs::run(vm, STALE, "stale.js"))
+    if (!world.remove_context(world.find_context("fixture.mixer")) || !quickjs::run(vm, STALE, "stale.js"))
     {
         io::eprintfn("JavaScript stale handles: %s", quickjs::error(vm));
         return FAILED~;
@@ -32,6 +32,15 @@ const String INITIAL @local = `
     }
     const actor = spawn();
     check(utility.answer() === 42);
+    check(typeof Dial === "undefined");
+    const dial = mixer.dial;
+    const adjust = dial.adjust;
+    dial.level = 4;
+    check(adjust(2) === 6 && mixer.dial.level === 6);
+    rejects(() => mixer.dial = dial);
+    rejects(() => dial.level = -1);
+    mixer.select_dial(1);
+    check(dial.level === 0 && dial.adjust(3) === 3);
     const shape = Shape.set(actor, Shape.new(Tint.new(2, 3)));
     check(shape.tick() === 4 && shape.tick(null) === 4 && shape.tick(0) === 0);
     rejects(() => shape.tick(1.5));
@@ -56,6 +65,9 @@ const String INITIAL @local = `
 `;
 
 const String STALE @local = `
+    rejects(() => dial.level);
+    rejects(() => dial.level = 2);
+    rejects(() => adjust(1));
     rejects(() => saved("frame"));
     rejects(() => Atlas.inspect(atlas));
     rejects(() => sprite.id);

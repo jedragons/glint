@@ -1,7 +1,7 @@
 module glint::runtime;
 import glint::ecs;
 
-const uint ABI_VERSION = 5;
+const uint ABI_VERSION = 6;
 
 typedef Modules = void;
 
@@ -12,6 +12,7 @@ struct Host
 }
 
 alias ModuleImport = fn bool(Modules* modules, World* world, void* user);
+alias ModuleBind = fn void(Binder* binder, void* user);
 alias ModuleRun = fn bool(World* world, void* user, char* error, usz error_size);
 alias ModuleCanUnload = fn bool(World* world, void* user);
 alias ModuleHook = fn void(World* world, void* user);
@@ -61,6 +62,8 @@ struct Module
     int render_order;
     ModuleConfig config;
     ModuleCanUnload can_unload;
+    // Declare types for both game startup and offline export, without a world or VM.
+    ModuleBind bind;
 }
 
 alias DescriptorFn = fn Module*();
@@ -69,6 +72,7 @@ extern fn Modules* new_modules(World* world) @cname("gmod_Modules_new");
 extern fn bool free_modules(Allocator* alloc, Modules* modules) @cname("gmod_Modules_free");
 extern fn bool import_module(Allocator* alloc, Modules* modules, Module descriptor) @cname("gmod_Modules_import");
 extern fn Module* find_module(Modules* modules, ZString name) @cname("gmod_Modules_find");
+extern fn Module* module_at(Modules* modules, usz index) @cname("gmod_Modules_at");
 extern fn ModuleConfig* modules_config(Modules* modules, ZString name) @cname("gmod_Modules_config");
 extern fn ModuleConfigEntry* config_get(ModuleConfig* config, ZString key) @cname("gmod_ModuleConfig_get");
 extern fn bool load(Allocator* alloc, Modules* modules) @cname("gmod_Modules_load");

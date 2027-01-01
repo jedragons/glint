@@ -186,6 +186,11 @@ fn void Writer.declaration(&self, Declaration* entry)
     {
         self.member(type, method);
     }
+    if (type.kind == OBJECT)
+    {
+        out.append_string("end\n");
+        return;
+    }
     out.appendfn("%s\n\ndeclare %s: {", table ? "}" : "end", entry.name);
     foreach (item : type.constants)
     {

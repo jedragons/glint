@@ -38,6 +38,7 @@ enum Kind : uint
     CONTEXT,
     STRING,
     ZSTRING,
+    OBJECT,
 }
 
 struct Field
@@ -145,10 +146,10 @@ macro TypeDesc build($Type) @local
                 .kind = ($Type == CallContext) ? Kind.CONTEXT : (($Type == String) ? Kind.STRING : Kind.ZSTRING),
                 .size = $Type::size, .alignment = $Type::alignment,
             };
-        $case meta::is_singleton($Type):
+        $case meta::is_singleton($Type) || meta::is_object($Type):
             meta::validate($Type);
             return {
-                .name = meta::type_name($Type), .kind = Kind.SINGLETON,
+                .name = meta::type_name($Type), .kind = meta::is_object($Type) ? Kind.OBJECT : Kind.SINGLETON,
                 .size = $Type::size, .alignment = $Type::alignment,
                 .methods = methods_of($Type),
             };
@@ -329,6 +330,8 @@ macro TypeDesc* result_of($Type, $Return) @local
             return null;
         $case $Return == $Type*:
             return &schema::DESC{$Type};
+        $case meta::is_object_pointer($Return):
+            return &schema::DESC{$Typefrom($Return::inner)};
         $default:
             return &schema::DESC{$Return};
     $endswitch

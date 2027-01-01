@@ -23,12 +23,15 @@ macro check_declaration($Type, $include_methods) @local
     $switch:
         $case $Type::kind != STRUCT &&& !(is_stateless($Type) && is_singleton($Type)):
             return $Type::name +++ " must be a struct or a Stateless singleton";
-        $case (int)is_component($Type) + (int)is_resource($Type) + (int)is_value($Type) + (int)is_singleton($Type) != 1:
-            return $Type::name +++ " must have exactly one of @Component, @Resource, @Value or @Singleton";
+        $case (int)is_component($Type) + (int)is_resource($Type) + (int)is_value($Type) +
+            (int)is_singleton($Type) + (int)is_object($Type) != 1:
+            return $Type::name +++ " must have exactly one of @Component, @Resource, @Value, @Singleton or @Object";
         $case !valid_name(type_name($Type)):
             return $Type::name +++ " must have a non-empty public name without NUL bytes";
         $case $Type::has_tag("glint_nil_on"):
             return $Type::name +++ ": @NilOn requires a fallible value result";
+        $case is_object($Type):
+            return check_methods($Type);
         $case is_singleton($Type):
             $if !valid_path(type_name($Type)):
                 return $Type::name +++ " expects a dot-separated singleton name, e.g. glint.audio";
@@ -236,6 +239,8 @@ macro check_statics($Type) @local
         $switch:
             $case is_singleton($Type):
                 return $path +++ "singletons require instance methods";
+            $case is_object($Type):
+                return $path +++ "objects require instance methods";
             $case method_kind($method) != MethodKind.HIDDEN || $method.has_tag("glint_constructor") ||
                   $method.has_tag("glint_default_constructor") || $method.has_tag("glint_field_constructor") ||
                   $method.has_tag("glint_destructor") || $method.has_tag("glint_retain") ||
@@ -366,10 +371,12 @@ macro check_signature($Type, $method, $kind) @local
             // Initializers also use this signature check but have no public method role.
             $case $pointer && is_value($Type) && method_kind($method) == MethodKind.METHOD:
                 return "@Value methods require a by-value receiver";
+            $case !$pointer && is_object($Type):
+                return "@Object methods require &self";
             $case $kind == MethodKind.GETTER && ($Fn::params.len != 1 || $Value == void):
                 return "@Get expects only a receiver and must return a value";
-            $case $kind == MethodKind.SETTER && (!$pointer || $Fn::params.len != 2 || $Return != void):
-                return "@Set expects &self, one value and a void return";
+            $case $kind == MethodKind.SETTER && (!$pointer || $Fn::params.len != 2 || $Value != void):
+                return "@Set expects &self, one value and a void or void? return";
         $endswitch
     $endif
     var $optional = false;
@@ -411,6 +418,9 @@ macro check_signature($Type, $method, $kind) @local
         // Only a pointer receiver can return itself. The wrapper verifies its identity.
         $case $kind == MethodKind.METHOD &&& $Fn::params[0].type == $Type*::typeid &&& $Return == $Type*:
             return "";
+        $case $kind == MethodKind.GETTER &&& is_singleton($Type) &&& !is_stateless($Type) &&&
+            $Fn::params[0].type == $Type*::typeid &&& is_object_pointer($Return):
+            return check_declaration($Typefrom($Return::inner), true);
         $default:
             return check_data_type($Value, false, "return");
     $endswitch
@@ -421,7 +431,7 @@ macro check_method_name($Type, $method, $index) @local
     var $name = method_name($method);
     var $kind = method_kind($method);
     var $op = operator_kind($method);
-    $if !is_singleton($Type):
+    $if !is_singleton($Type) && !is_object($Type):
         $foreach $field : $Type::members:
             $if is_visible($field) &&& field_name($field) == $name:
                 return "public name '" +++ $name +++ "' already used by field " +++ $field.name;

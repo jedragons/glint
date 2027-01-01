@@ -134,7 +134,7 @@ fn bool bind_selection(Registry* registry, ZString[] names) @local
         bool found = false;
         foreach (i, &source : modules)
         {
-            if (name == source.descriptor.name)
+            if (name == source.name)
             {
                 selected[i] = true;
                 found = true;

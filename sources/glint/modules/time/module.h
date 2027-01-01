@@ -12,7 +12,7 @@ typedef float (*gtime_FrameTimeFn)(void* user);
 ///
 /// # Ownership
 ///
-/// Callback and user data must outlive the Lua state, including after module unload.
+/// Callback and user data must remain valid while the host is installed.
 typedef struct gtime_Host {
     gtime_FrameTimeFn frame_time;
     void* user;

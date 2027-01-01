@@ -3,11 +3,8 @@
 #include <glint/modules/audio/module.h>
 #include <glint/modules/dim2/module.h>
 #include <glint/modules/math/module.h>
-#include <glint/modules/script/bindings.h>
 #include <glint/modules/script/module.h>
-#include <glint/modules/time/bindings.h>
 #include <glint/modules/time/module.h>
-#include <glint/modules/time/time.h>
 #include <glint/modules/vfs/module.h>
 #include <glint/unit/unit.h>
 
@@ -72,7 +69,6 @@ typedef struct ggame_test__Context {
 static bool ggame_test__context_create(ggame_test__Context* context, const glint_Config* config);
 static bool ggame_test__lifecycle_create(ggame_test__Context* context);
 static void ggame_test__context_free(void* user);
-static gecs_Entity ggame_test__timer_entity(ggame_test__Context* context);
 
 GUNIT_TEST(headless_audio_import,
     ggame_test__Context context = {0};
@@ -116,29 +112,6 @@ GUNIT_TEST(game_lifecycle,
     GUNIT_SECTION("creation imports and loads the custom module", {
         gunit_assert("custom module imported once", context.counts.imported == 1);
         gunit_assert("custom module loaded once", context.counts.load == 1);
-    })
-
-    GUNIT_SECTION("the initial script creates a repeating timer", {
-        const gecs_Entity entity = ggame_test__timer_entity(&context);
-        gunit_assert("timer entity is available", entity.world != NULL && entity.id != 0);
-        const gecs_Component type = gecs_Component_find(entity.world, "gtime_Timer");
-        const gtime_Timer* timer = gecs_Component_get(entity, type);
-
-        gunit_assert("entity has a timer", timer != NULL);
-        gunit_assert("timer repeats", timer->mode == GTIME_TIMER_REPEATING);
-        gunit_assert("timer duration is two seconds", timer->duration == 2.0f);
-    })
-
-    GUNIT_SECTION("the frame delta advances the timer", {
-        const gecs_Entity entity = ggame_test__timer_entity(&context);
-        gunit_assert("timer entity is available", entity.world != NULL && entity.id != 0);
-        const gecs_Component type = gecs_Component_find(entity.world, "gtime_Timer");
-
-        gunit_assert("run first frame", glint_frame(context.alloc, context.game, 2.1f));
-        const gtime_Timer* timer = gecs_Component_get(entity, type);
-        gunit_assert("entity still has a timer", timer != NULL);
-        gunit_assert("timer is finished", timer->is_finished);
-        gunit_assert("timer finished once this tick", timer->times_finished_this_tick == 1);
     })
 
     GUNIT_SECTION("each frame updates and renders the custom module", {
@@ -189,31 +162,6 @@ GUNIT_TEST(script_entity_lifetime,
             .headless = true
         };
         gunit_assert("create headless game with script", ggame_test__context_create(&context, &config));
-    })
-
-    GUNIT_SECTION("destroying an entity runs its callback once", {
-        gecs_Entity entity = ggame_test__timer_entity(&context);
-        gunit_assert("timer entity is available", entity.world != NULL && entity.id != 0);
-        gscript_lua_Runtime* script = glint_script(context.game);
-        lua_State* lua = gscript_lua_state(script);
-        gscript_bindings_push_entity(lua, entity);
-        lua_setglobal(lua, "game_entity");
-        const char* source =
-            "destroy_calls = 0\n"
-            "log_info = function() destroy_calls = destroy_calls + 1 end\n"
-            "game_entity:destroy()\n"
-            "assert(destroy_calls == 1)\n"
-            "assert(not game_entity:valid())";
-        gunit_assert(
-            "run entity destruction script",
-            gscript_lua_run(context.alloc, script, source, strlen(source), "destroy test")
-        );
-        gunit_assert("run frame after destruction", glint_frame(context.alloc, context.game, 0.1f));
-        const char* verify = "assert(destroy_calls == 1)";
-        gunit_assert(
-            "destruction callback not repeated",
-            gscript_lua_run(context.alloc, script, verify, strlen(verify), "verify destroy")
-        );
     })
 
     GUNIT_SECTION("a shutdown finalizer cannot spawn entities", {
@@ -412,13 +360,4 @@ static void ggame_test__context_free(void* user) {
     context->source = NULL;
     galloc_free(context->alloc, context->original_directory);
     context->original_directory = NULL;
-}
-
-static gecs_Entity ggame_test__timer_entity(ggame_test__Context* context) {
-    gecs_World* world = glint_world(context->game);
-    gecs_Component type = gecs_Component_find(world, "gtime_Timer");
-    if (!gunit_check("setup creates timer component", type != 0 && gecs_Component_count(world, type) == 1)) {
-        return (gecs_Entity) {0};
-    }
-    return gecs_Component_entity(world, type, 0);
 }

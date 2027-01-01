@@ -6,13 +6,13 @@ import glint::runtime, glint::ecs, glint::meta, glint::modules::script::bridge, 
  the current registry. Native descriptors and borrowed module users must
  outlive the VM. As for bind_world, a failure leaves an error on the stack.
 *>
-fn bool install_modules(Runtime* rt, ModuleBinding[] modules, runtime::Modules* imported = null)
+fn bool install_modules(Runtime* rt, runtime::Modules* imported, Module[] modules = {})
 {
     if (!rt)
     {
         return false;
     }
-    if (!rt.host.prepare(modules, imported))
+    if (!rt.host.prepare(imported, modules))
     {
         return fail(rt.lua, bridge::error(&rt.host));
     }
@@ -48,7 +48,8 @@ fn int install_declarations(Lua* lua) @local
         switch (type.kind)
         {
             case ENUM:
-                // Enum instances cross the VM boundary as strings.
+            case OBJECT:
+                // Enum strings and borrowed objects have no public type table.
                 continue;
             case COMPONENT:
                 push_component_type(lua, world, world.find_component(type.name), true);

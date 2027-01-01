@@ -1,5 +1,4 @@
 #include <glint/modules/script/bindings.h>
-#include <glint/modules/window/bindings.h>
 #include <glint/platform/logging.h>
 #include <glint/unit/unit.h>
 
@@ -21,7 +20,6 @@ typedef struct glog_test__Context {
     glog_Level previous_level;
     galloc_Allocator* alloc;
     gscript_lua_Runtime* script;
-    gecs_World* world;
 } glog_test__Context;
 
 static bool glog_test__create(glog_test__Context* context, bool script);
@@ -164,30 +162,6 @@ GUNIT_TEST(logging_lua_helpers,
     })
 )
 
-GUNIT_TEST(logging_world_and_window_registration_preserve_loggers,
-    glog_test__Context context = {0};
-    gunit_defer(glog_test__free, &context);
-    gunit_assert("create Lua logging fixture", glog_test__create(&context, true));
-    gunit_assert(
-        "record original Lua log functions",
-        glog_test__lua(&context, "log_functions = {log_trace, log_debug, log_info, log_warn, log_error, log_fatal}")
-    );
-
-    context.world = gecs_World_new(context.alloc);
-    gunit_assert("create world", context.world != NULL);
-    gunit_assert("bind world", gscript_bindings_bind_world(context.script, context.world));
-    gunit_assert("bind window", gwindow_bindings_install(context.alloc, gscript_lua_state(context.script), NULL, NULL));
-
-    gunit_assert(
-        "world and window bindings preserve the original Lua log functions",
-        glog_test__lua(
-            &context,
-            "local current = {log_trace, log_debug, log_info, log_warn, log_error, log_fatal}\n"
-            "for i = 1, 6 do assert(current[i] == log_functions[i]) end"
-        )
-    );
-)
-
 gunit_main();
 
 static bool glog_test__received(const glog_test__Sink* sink, glog_Level level, const char* message) {
@@ -218,9 +192,6 @@ static void glog_test__free(void* user) {
     glog_test__Context* context = user;
     if (context->script != NULL) {
         gscript_lua_destroy(context->alloc, context->script);
-    }
-    if (context->world != NULL) {
-        gecs_World_free(context->world);
     }
     glog_set_callback(NULL, NULL);
     glog_set_level(context->previous_level);
