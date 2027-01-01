@@ -53,6 +53,7 @@ struct World
     bool clearing;
 
     sz destroying;
+    Mutation* mutation;
     EntityPredestroyFn predestroy;
     void* predestroy_user;
 }
@@ -148,7 +149,7 @@ fn void World.reset_tmem(World* self) @export("gecs_World_reset_temp")
 *>
 fn void World.clear_except_many(World* self, Component* contexts, usz count) @export("gecs_World_clear_except_many")
 {
-    if (self.clearing || self.destroying > 0 || (count && !contexts))
+    if (self.clearing || self.destroying > 0 || self.mutation != null || (count && !contexts))
     {
         return;
     }
@@ -197,7 +198,7 @@ fn void World.clear_except(World* self, Component context) @export("gecs_World_c
 *>
 fn void World.clear_entities(World* self) @export("gecs_World_clear_entities")
 {
-    if (self.clearing || self.destroying > 0)
+    if (self.clearing || self.destroying > 0 || self.mutation != null)
     {
         return;
     }
@@ -250,7 +251,7 @@ fn void World.free(World* self) @export("gecs_World_free")
         return;
     }
 
-    if (self.clearing || self.destroying > 0)
+    if (self.clearing || self.destroying > 0 || self.mutation != null)
     {
         return;
     }
@@ -323,6 +324,14 @@ struct Slot @private
     bool destroying;
 }
 
+<* Hooks may change other components or entities, including other rows in the same pool. *>
+struct Mutation @private
+{
+    Id entity;
+    Component component;
+    Mutation* previous;
+}
+
 <*
  Stores one registered component type. Each live dense row pairs an entity ID with size bytes of data.
  For a live row i, sparse[rows[i].entity.index()] equals i + 1. Zero marks an absent component.
@@ -334,6 +343,8 @@ struct Pool @private
     sz alignment;
     DestroyFn destroy;
     TypeDesc* metadata;
+    // Hook receivers must survive nested changes that move the dense buffers.
+    bool indirect;
 
     // Slot to dense index plus one. Zero means absent.
     uint[] sparse;
@@ -438,7 +449,10 @@ fn void Entity.destroy(self) @export("gecs_Entity_destroy")
 {
     World* w = self.world;
     uint index = self.id.index();
-    if (!self.alive() || w.slots[(sz)index].destroying) return;
+    if (!self.alive() || w.slots[(sz)index].destroying || mutating(self))
+    {
+        return;
+    }
 
     w.slots[(sz)index].destroying = true;
     w.destroying++;
@@ -573,7 +587,9 @@ fn CallStatus ComponentRef.invoke(self, Method* method, CallSlot* args, usz coun
 
 <*
  Insert or replace a component. Self-assignment leaves the value intact.
- An allocation failure preserves any existing value.
+ An allocation or attach failure preserves any existing value and leaves ownership with the caller.
+ The new value is visible during attach. On success, the old value is detached and destroyed.
+ Hooks may change other attachments but cannot recursively change this one or destroy its owner.
 
  @param value : "A full component to copy, including from the same pool, or null to zero-initialize."
  @return "The stored value, or null for a stale handle, unknown type, frozen world or allocation failure."
@@ -581,13 +597,20 @@ fn CallStatus ComponentRef.invoke(self, Method* method, CallSlot* args, usz coun
 *>
 fn void* Entity.set(self, Component component, void* value) @export("gecs_Component_set")
 {
-    if (!self.alive() || self.world.frozen) return null;
+    if (!self.alive() || self.world.frozen || self.world.slots[self.id.index()].destroying)
+    {
+        return null;
+    }
     Pool* pool = self.world.pool(component);
     if (!pool) return null;
 
     Allocator allocator = self.world.allocator;
     uint index = self.id.index();
     uint pos = pool.position(index);
+    if (pool.indirect)
+    {
+        return set_hooked(self, component, pool, pos, value);
+    }
     if (pos) return pool.replace(allocator, (sz)pos - 1, value);
 
     if (!pool.ensure_slot(allocator, index)) return null;
@@ -610,23 +633,21 @@ fn bool Entity.remove(self, Component component) @export("gecs_Component_remove"
     uint pos = pool.position(index);
     if (!pos) return false;
 
-    sz row = (sz)pos - 1;
-    sz last = --pool.count;
-    // Invalidate references before calling user code.
+    if (pool.indirect)
+    {
+        return remove_hooked(self, component, pool, pos);
+    }
+
+    // Invalidate references before invoking a destructor.
+    pool.count -= 1;
     pool.sparse[index] = 0;
     if (pool.destroy)
     {
-        pool.destroy(pool.at(row));
+        pool.destroy(pool.at((sz)pos - 1));
         // A destructor can register a new type and relocate the registry.
         pool = self.world.pool(component);
     }
-    if (row != last)
-    {
-        mem::copy(pool.at(row), pool.at(last), pool.size);
-        Row moved = pool.rows[last];
-        pool.rows[row] = moved;
-        pool.sparse[moved.entity.index()] = pos;
-    }
+    pool.fill_hole(pos);
     return true;
 }
 
@@ -797,13 +818,22 @@ fn Component register_type(List{Entry}* entries, bool frozen, ZString name, usz 
         $if Entry == Pool:
             // A layout-only registration can acquire metadata once, before freeze.
             if (metadata && entry.metadata != metadata && (entry.metadata || frozen)) return (Component)0;
+            bool indirect = metadata && (metadata.on_attach || metadata.on_detach);
+            if (indirect && !entry.indirect && entry.rows.len != 0)
+            {
+                return (Component)0;
+            }
             if (alignment && entry.alignment != alignment)
             {
                 // A size-only registration already has ordinary allocator alignment.
                 if (frozen || entry.alignment || alignment > mem::DEFAULT_MEM_ALIGNMENT) return (Component)0;
                 entry.alignment = alignment;
             }
-            if (!entry.metadata && metadata) entry.metadata = metadata;
+            if (!entry.metadata && metadata)
+            {
+                entry.metadata = metadata;
+                entry.indirect = indirect;
+            }
         $endif
         return id;
     }
@@ -817,6 +847,7 @@ fn Component register_type(List{Entry}* entries, bool frozen, ZString name, usz 
     $if Entry == Pool:
         entry.alignment = alignment;
         entry.metadata = metadata;
+        entry.indirect = metadata && (metadata.on_attach || metadata.on_detach);
     $endif
     if (!try_push{Entry}(entries, entry))
     {
@@ -878,15 +909,146 @@ fn uint Pool.position(&self, uint index)
     return index < (usz)self.sparse.len ? self.sparse[index] : 0;
 }
 
+fn bool mutating(Entity self, Component component = (Component)0) @private
+{
+    for (Mutation* frame = self.world.mutation; frame != null; frame = frame.previous)
+    {
+        if (frame.entity == self.id && (!component || frame.component == component))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+<* Keep the old value until attach succeeds. No allocation can fail after that point. *>
+fn void* set_hooked(Entity self, Component component, Pool* pool, uint pos, void* value) @private
+{
+    if (mutating(self, component))
+    {
+        return null;
+    }
+    void* previous = pos ? pool.at((sz)pos - 1) : null;
+    if (previous != null && previous == value)
+    {
+        return previous;
+    }
+    Allocator allocator = self.world.allocator;
+    void* next = alloc::calloc_aligned(allocator, pool.size, pool.alignment) ?? null;
+    if (next == null)
+    {
+        return null;
+    }
+    if (value != null)
+    {
+        mem::copy(next, value, pool.size);
+    }
+    uint index = self.id.index();
+    if (pos)
+    {
+        *(void**)pool.cell((sz)pos - 1) = next;
+    }
+    else if (!pool.ensure_slot(allocator, index) || !pool.append(allocator, self.id, &next))
+    {
+        alloc::free_aligned(allocator, next);
+        return null;
+    }
+
+    Mutation frame = { self.id, component, self.world.mutation };
+    self.world.mutation = &frame;
+    defer self.world.mutation = frame.previous;
+    TypeDesc* type = pool.metadata;
+    DestroyFn destroy = pool.destroy;
+    if (type.on_attach && !type.on_attach(next, self))
+    {
+        pool = self.world.pool(component);
+        if (previous != null)
+        {
+            *(void**)pool.cell((sz)pool.position(index) - 1) = previous;
+        }
+        else
+        {
+            pool.erase(index);
+        }
+        alloc::free_aligned(allocator, next);
+        return null;
+    }
+    if (previous != null)
+    {
+        if (type.on_detach)
+        {
+            type.on_detach(previous, self);
+        }
+        if (destroy)
+        {
+            destroy(previous);
+        }
+        alloc::free_aligned(allocator, previous);
+    }
+    return next;
+}
+
+fn bool remove_hooked(Entity self, Component component, Pool* pool, uint pos) @private
+{
+    if (mutating(self, component))
+    {
+        return false;
+    }
+    Mutation frame = { self.id, component, self.world.mutation };
+    self.world.mutation = &frame;
+    defer self.world.mutation = frame.previous;
+    void* value = pool.at((sz)pos - 1);
+    if (pool.metadata.on_detach)
+    {
+        pool.metadata.on_detach(value, self);
+    }
+    pool = self.world.pool(component);
+    pool.erase(self.id.index());
+    if (pool.destroy)
+    {
+        pool.destroy(value);
+    }
+    alloc::free_aligned(self.world.allocator, value);
+    return true;
+}
+
+fn void Pool.erase(&self, uint index)
+{
+    uint pos = self.sparse[index];
+    self.count -= 1;
+    self.sparse[index] = 0;
+    self.fill_hole(pos);
+}
+
+fn void Pool.fill_hole(&self, uint pos)
+{
+    sz row = (sz)pos - 1;
+    if (row != self.count)
+    {
+        mem::copy(self.cell(row), self.cell(self.count), self.stride());
+        Row moved = self.rows[self.count];
+        self.rows[row] = moved;
+        self.sparse[moved.entity.index()] = pos;
+    }
+}
+
+fn sz Pool.stride(&self) => self.indirect ? void*::size : self.size;
+
+fn void* Pool.at(&self, sz row)
+{
+    char* cell = self.cell(row);
+    return self.indirect ? *(void**)cell : cell;
+}
+
 <*
  Address an allocated row. During removal the old last row is still readable after count decreases.
 
  @require self != null : "A pool is required to address a row."
  @require self.size > 0 : "A component must occupy at least one byte."
  @require row >= 0 && row < self.rows.len : "The dense row is outside the allocated capacity."
- @require self.data.len / self.size == self.rows.len : "The value and row buffers must have matching capacities."
+ @require self.data.len / self.stride() == self.rows.len : "The value and row buffers must have matching capacities."
 *>
-fn char* Pool.at(&self, sz row) => &self.data[row * self.size];
+fn char* Pool.cell(&self, sz row) => &self.data[row * self.stride()];
 
 <*
  Grow the sparse array as needed and mark every newly allocated slot absent.
@@ -977,18 +1139,19 @@ fn void* Pool.replace(&self, Allocator allocator, sz row, void* value)
 fn void* Pool.append(&self, Allocator allocator, Id id, void* value)
 {
     sz row = self.count;
+    sz stride = self.stride();
     // Never wrap and reuse an instance held by an old reference.
     if ((usz)row >= uint::max || self.last_instance == ulong::max) return null;
     if (row == self.rows.len)
     {
         if (row > sz::max / Row::size / 2) return null;
         sz capacity = row ? row * 2 : 8;
-        if (capacity > sz::max / self.size) return null;
+        if (capacity > sz::max / stride) return null;
 
         Row* rows = alloc::malloc_try(allocator, capacity * Row::size) ?? null;
         if (!rows) return null;
         sz alignment = self.alignment > mem::DEFAULT_MEM_ALIGNMENT ? self.alignment : 0;
-        char* data = allocator.acquire(capacity * self.size, NO_ZERO, alignment) ?? null;
+        char* data = allocator.acquire(capacity * stride, NO_ZERO, alignment) ?? null;
         if (!data)
         {
             alloc::free(allocator, rows);
@@ -997,19 +1160,19 @@ fn void* Pool.append(&self, Allocator allocator, Id id, void* value)
         if (row)
         {
             mem::copy(rows, self.rows.ptr, row * Row::size);
-            mem::copy(data, self.data.ptr, row * self.size);
+            mem::copy(data, self.data.ptr, row * stride);
         }
 
         // The input may point inside the old buffer. Keep it alive until copied.
-        copy_value(data + row * self.size, value, self.size);
+        copy_value(data + row * stride, value, stride);
         alloc::free(allocator, self.rows.ptr);
         self.free_data(allocator);
         self.rows = rows[:capacity];
-        self.data = data[:capacity * self.size];
+        self.data = data[:capacity * stride];
     }
     else
     {
-        copy_value(self.at(row), value, self.size);
+        copy_value(self.cell(row), value, stride);
     }
     self.last_instance++;
     self.rows[row] = { id, self.last_instance };

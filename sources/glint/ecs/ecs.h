@@ -107,6 +107,9 @@ const gmeta_TypeDesc* gecs_Component_meta(const gecs_World* world, gecs_Componen
 gecs_Component gecs_Component_find(const gecs_World* world, const char* name);
 
 /// Copy the component value, or zero-initialize it when `value` is NULL.
+/// A successful write transfers ownership. A failed attach preserves the old
+/// value and leaves ownership with the caller. During replacement the new
+/// value becomes visible before the old value is detached and destroyed.
 void* gecs_Component_set(gecs_Entity entity, gecs_Component component, const void* value);
 
 /// Borrow the value until removal, pool relocation or world teardown.

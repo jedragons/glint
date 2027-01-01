@@ -14,6 +14,7 @@ typedef struct gmeta_TypeDesc gmeta_TypeDesc;
 typedef struct gmeta_Field gmeta_Field;
 typedef struct gmeta_Method gmeta_Method;
 struct gecs_World;
+struct gecs_Entity;
 
 typedef uint32_t gmeta_Kind;
 
@@ -58,6 +59,8 @@ struct gmeta_TypeDesc {
     void (*destroy)(void* data);
     /// For copied handles, check world identity before invoking alive.
     bool (*matches_world)(void* data, struct gecs_World* world);
+    bool (*on_attach)(void* data, struct gecs_Entity entity);
+    void (*on_detach)(void* data, struct gecs_Entity entity);
 };
 
 struct gmeta_Field {
