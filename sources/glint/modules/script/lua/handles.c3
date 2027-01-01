@@ -2,6 +2,7 @@ module glint::modules::script::lua;
 import glint::ecs, glint::modules::script::bridge, lua::raw;
 
 const ZString HANDLE @private = "glint.handle";
+const ZString IMPORTS @private = "glint.imports";
 const ZString FIELDS @local = "glint.entity.fields";
 
 struct Publication @local
@@ -121,6 +122,10 @@ fn int publish_global(State* l) @local
     raw::lua_rawgeti(l, raw::LUA_REGISTRYINDEX, raw::LUA_RIDX_GLOBALS);
     raw::lua_pushstring(l, entry.name);
     push_handle(l, &entry.handle);
+    raw::lua_getfield(l, raw::LUA_REGISTRYINDEX, IMPORTS);
+    raw::lua_pushvalue(l, -2);
+    raw::lua_setfield(l, -2, entry.name);
+    raw::lua_pop(l, 1);
     raw::lua_rawset(l, -3);
     return 0;
 }

@@ -24,14 +24,14 @@ fn bool install_modules(Runtime* rt, runtime::Modules* imported, Module[] module
 
 fn bool require_type(Runtime* rt, Lua* lua, String path) @private
 {
-    Declaration* entry = rt.host.registry.find_import(path);
-    if (!entry)
+    ZString name = rt.host.registry.import_name(path);
+    if (!name)
     {
         return false;
     }
 
     lua.registry_value_by_ptr(&imports_key);
-    lua.get_field(-1, entry.name);
+    lua.get_field(-1, name);
     return true;
 }
 

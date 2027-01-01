@@ -284,11 +284,12 @@ fn Declaration* Registry.find(&self, TypeDesc* type)
 }
 
 <*
- Resolve @glint/module/PublicName against the installed selection only.
+ Resolve @glint/module/PublicName to the name used when publishing globals.
  Dotted module names form directories; the glint. prefix is implicit.
- Enums and borrowed objects have no public runtime namespace.
+ Lua and JavaScript also publish singleton instances. Luau resolves them
+ directly from the world before looking up type namespaces.
 *>
-fn Declaration* Registry.find_import(&self, String path)
+fn ZString Registry.import_name(&self, String path, bool singletons = false)
 {
     if (path.len <= 7 || path[:7].compare_to_ignore_case("@glint/") != 0 ||
         path.contains_char('.') || path.contains_char('\\') || path.contains_char(':'))
@@ -296,8 +297,24 @@ fn Declaration* Registry.find_import(&self, String path)
         return null;
     }
 
+    if (path[path.len - 1] == '/' || path.contains("//"))
+    {
+        return null;
+    }
+    if (singletons)
+    {
+        foreach (&entry : self.entries())
+        {
+            String type = entry.type.name.str_view();
+            if (entry.global_name && type.starts_with("glint.") && matches_path(type[6..], path[7..]))
+            {
+                return entry.global_name;
+            }
+        }
+    }
+
     sz slash = path.rindex_of_char('/') ?? 0;
-    if (slash <= 7 || slash == path.len - 1 || path.contains("//"))
+    if (slash <= 7)
     {
         return null;
     }
@@ -310,18 +327,7 @@ fn Declaration* Registry.find_import(&self, String path)
             continue;
         }
         String module_name = entry.module_name.str_view().strip_prefix("glint.");
-        if (module_name.len != owner.len)
-        {
-            return null;
-        }
-        foreach (i, c : module_name)
-        {
-            if (owner[i] != (c == '.' ? '/' : c))
-            {
-                return null;
-            }
-        }
-        return entry;
+        return matches_path(module_name, owner) ? entry.name : null;
     }
     return null;
 }
@@ -382,6 +388,22 @@ fn bool check_unique(Registry* self, Declaration* entry, Declaration[] previous)
             other.module_name, other.name, entry.module_name, entry.name, duplicate);
     }
 
+    return true;
+}
+
+fn bool matches_path(String name, String path) @local
+{
+    if (name.len != path.len)
+    {
+        return false;
+    }
+    foreach (i, c : name)
+    {
+        if (path[i] != (c == '.' ? '/' : c))
+        {
+            return false;
+        }
+    }
     return true;
 }
 
