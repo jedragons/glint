@@ -597,7 +597,7 @@ fn CallStatus ComponentRef.invoke(self, Method* method, CallSlot* args, usz coun
 *>
 fn void* Entity.set(self, Component component, void* value) @export("gecs_Component_set")
 {
-    if (!self.alive() || self.world.frozen || self.world.slots[self.id.index()].destroying)
+    if (!self.alive() || self.world.frozen || self.world.slots[(sz)self.id.index()].destroying)
     {
         return null;
     }
