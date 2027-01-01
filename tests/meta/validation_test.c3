@@ -85,6 +85,18 @@ fn void check_objects()
     $assert meta::validation_error(ObjectCopy) == "ObjectCopy.child: unsupported return type Device";
 }
 
+fn void check_handles()
+{
+    meta::validate(Token);
+    $assert meta::validation_error(Unchecked) == "Unchecked: @Handle requires @Alive";
+    $assert meta::validation_error(BadCheck) != "";
+    $assert meta::validation_error(OwnedToken) != "";
+    $assert meta::validation_error(TokenCtor) == "TokenCtor: constructors require @Value or @Component";
+    $assert meta::validation_error(ReservedProbe) == "ReservedProbe.probe: 'valid' is reserved for @Alive";
+    $assert meta::validation_error(TokenField) != "";
+    $assert meta::validation_error(TokenStatic) != "";
+}
+
 fn void check_methods()
 {
     meta::validate(Counter);
@@ -127,6 +139,25 @@ fn void check_results()
         "VoidGetter.read: @Get expects only a receiver and must return a value";
     $assert meta::validation_error(FalliblePointer) == "FalliblePointer.read: unsupported return type void*";
 }
+
+struct Token meta::@Handle("fixture.Token") { void* data; }
+fn bool Token.check(&self) meta::@Alive => self.data != null;
+struct Unchecked meta::@Handle("Unchecked") { int id; }
+struct BadCheck meta::@Handle("BadCheck") { int id; }
+fn int BadCheck.check(self) meta::@Alive => self.id;
+struct OwnedToken meta::@Handle("OwnedToken") { int id; }
+fn bool OwnedToken.check(self) meta::@Alive => self.id > 0;
+fn void OwnedToken.destroy(&self) meta::@Destructor {}
+struct TokenCtor meta::@Handle("TokenCtor") meta::@DefaultConstructor { int id; }
+fn bool TokenCtor.check(self) meta::@Alive => self.id > 0;
+struct ReservedProbe meta::@Handle("ReservedProbe") { int id; }
+fn bool ReservedProbe.check(self) meta::@Alive => self.id > 0;
+fn bool ReservedProbe.probe(self) meta::@Method meta::@Name("valid") => true;
+struct TokenField meta::@Value("TokenField") { Token token; }
+struct TokenStatic meta::@Handle("TokenStatic") { int id; }
+fn bool TokenStatic.check(self) meta::@Alive => self.id > 0;
+macro TokenStatic.statics(TokenStatic* $unused = null) => meta::@statics(make_token);
+fn TokenStatic make_token() => { 1 };
 
 struct Device meta::@Object("fixture.Device") { char reserved; }
 struct ObjectConstructor meta::@Object("fixture.Device") meta::@DefaultConstructor { char reserved; }

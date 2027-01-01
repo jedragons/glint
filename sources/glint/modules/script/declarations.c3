@@ -66,7 +66,8 @@ fn int install_declarations(Lua* lua) @local
         {
             case ENUM:
             case OBJECT:
-                // Enum strings and borrowed objects have no public type table.
+            case HANDLE:
+                // Enum strings, borrowed objects and copied handles have no public type table.
                 continue;
             case COMPONENT:
                 push_component_type(lua, world, world.find_component(type.name), true);

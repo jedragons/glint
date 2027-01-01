@@ -13,6 +13,7 @@ extern "C" {
 typedef struct gmeta_TypeDesc gmeta_TypeDesc;
 typedef struct gmeta_Field gmeta_Field;
 typedef struct gmeta_Method gmeta_Method;
+struct gecs_World;
 
 typedef uint32_t gmeta_Kind;
 
@@ -30,6 +31,7 @@ enum {
     GMETA_STRING,
     GMETA_ZSTRING,
     GMETA_OBJECT,
+    GMETA_HANDLE,
 };
 
 typedef struct gmeta_Constant {
@@ -54,6 +56,8 @@ struct gmeta_TypeDesc {
     bool (*alive)(void* data);
     void (*retain)(void* data);
     void (*destroy)(void* data);
+    /// For copied handles, check world identity before invoking alive.
+    bool (*matches_world)(void* data, struct gecs_World* world);
 };
 
 struct gmeta_Field {
@@ -137,6 +141,8 @@ enum {
 /// on void and fluent methods; otherwise supply writable result storage.
 /// Fallible void calls also accept an empty slot to receive fault_name.
 /// GMETA_OBJECT getters write a borrowed pointer to pointer-sized storage.
+/// GMETA_HANDLE values are non-owning copies. Check matches_world (if set)
+/// before alive on each use. Script valid() reports that combined check.
 /// For GMETA_STATIC, pass a zero-initialized receiver. All arguments are explicit.
 /// The caller keeps all storage live and supplies valid native values. For
 /// ECS attachments use gecs_ComponentRef_invoke to check liveness first.

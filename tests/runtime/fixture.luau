@@ -5,6 +5,8 @@ local shape: Shape = Shape.set(spawn(), normalized or tint)
 local mode: FixtureMode = shape.mode
 local ticks: number = shape:tick() + shape:tick(0)
 local atlas: Atlas = Atlas.load("image")
+local ticket: Ticket = Atlas.duplicate(Atlas.ticket())
+assert(ticket:valid() and ticket:number() == 7)
 local sprite: Sprite = atlas:sprite("frame")
 assert(sprite.id == 7 and Atlas.inspect(atlas) == "image")
 assert(mode == "once" and ticks < utility.answer())

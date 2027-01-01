@@ -1,5 +1,5 @@
 module glint::tests::declarations;
-import glint::ecs, glint::runtime, glint::modules::script::bridge;
+import glint::ecs, glint::meta, glint::runtime, glint::modules::script::bridge;
 import std::io;
 
 struct Globals @local
@@ -18,6 +18,7 @@ fn void? exercise_bridge(World* world, runtime::Modules* imported)
         return FAILED~;
     }
     defer host.registry.free();
+    exercise_handle(&host)!;
     Globals globals;
     defer bridge::release(globals.tint);
     defer bridge::release(globals.shape);
@@ -82,6 +83,77 @@ fn void? exercise_bridge(World* world, runtime::Modules* imported)
         bridge::get(target.handle, "name", &result))
     {
         io::eprintfn("lifetime: %s", bridge::error(&host));
+        return FAILED~;
+    }
+}
+
+fn void? exercise_handle(bridge::Host* host) @local
+{
+    TypeDesc* type = meta::describe(Ticket);
+    if (type.kind != HANDLE || type.fields.len || type.retain || type.destroy || !type.alive)
+    {
+        io::eprintfn("expected an opaque non-owning ticket");
+        return FAILED~;
+    }
+
+    Owner owner = { .alive = true };
+    Ticket source = { host.world, &owner, 7 };
+    Ticket decoded;
+    Value token, result;
+    defer bridge::dispose(host, &token);
+    defer bridge::dispose(host, &result);
+    if (!host.encode(type, &source, &token))
+    {
+        return FAILED~;
+    }
+    source.serial = 9;
+    bridge::Host other = { .world = host.world };
+    if (!host.decode(&token, type, &decoded) || decoded.serial != 7 ||
+        other.decode(&token, type, &decoded) || bridge::call(&other, token.handle, "valid", null, 0, &result))
+    {
+        io::eprintfn("ticket must be copied and scoped to the issuing host");
+        return FAILED~;
+    }
+
+    World* foreign = ecs::new_world(host.world.mem());
+    if (!foreign)
+    {
+        return FAILED~;
+    }
+    defer foreign.free();
+    source.world = foreign;
+    // The validator must not touch the owner until the world check succeeds.
+    source.owner = null;
+    if (host.encode(type, &source, &result))
+    {
+        io::eprintfn("accepted a ticket issued for a different world");
+        return FAILED~;
+    }
+    World* original = host.world;
+    host.world = foreign;
+    bool rejected = !host.decode(&token, type, &decoded) &&
+        bridge::call(host, token.handle, "valid", null, 0, &result) && result.kind == BOOL && result.number == 0 &&
+        !bridge::call(host, token.handle, "number", null, 0, &result);
+    host.world = original;
+    if (!rejected)
+    {
+        io::eprintfn("ticket survived a change of world");
+        return FAILED~;
+    }
+
+    Value copy;
+    defer bridge::dispose(host, &copy);
+    if (!host.encode(type, &decoded, &copy) || bridge::call(host, copy.handle, "cancel", null, 0, &result) ||
+        host.decode(&copy, type, &decoded) || !host.decode(&token, type, &decoded))
+    {
+        io::eprintfn("expected an invalid fluent result to fail without expiring the original");
+        return FAILED~;
+    }
+    owner.alive = false;
+    if (host.decode(&token, type, &decoded) || !bridge::call(host, token.handle, "valid", null, 0, &result) ||
+        result.kind != BOOL || result.number != 0 || bridge::call(host, token.handle, "number", null, 0, &result))
+    {
+        io::eprintfn("stale ticket should support only valid()");
         return FAILED~;
     }
 }

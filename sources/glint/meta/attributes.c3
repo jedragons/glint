@@ -6,6 +6,15 @@ attrmacro @Resource(name) = @tag("glint_resource", name);
 attrmacro @Singleton(name) = @tag("glint_singleton", name);
 <* Opaque state borrowed through a singleton's pointer getter. Only instance methods and properties are public. *>
 attrmacro @Object(name) = @tag("glint_object", name);
+<*
+ An opaque, non-owning token copied by value. Only instance methods and properties are exposed.
+ Define one bool @Alive(self) or @Alive(&self); the bridge reserves valid() for this check,
+ callable even after expiry. Direct World* members must match the host before @Alive runs.
+ The validator must be safe to run on stale copies, including after module reloads.
+ Declare the type with binder.@declare and return it by value from another type's API.
+ Handles have no script namespace, constructors, retain hook or destructor.
+*>
+attrmacro @Handle(name) = @tag("glint_handle", name);
 
 // Each role has one implementation: generate it on the type or supply an initializer.
 attrmacro @FieldConstructor = @tag("glint_field_constructor", true);

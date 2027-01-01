@@ -43,6 +43,11 @@ fn bool Handle.invoke(&self, Method* method, Value[] inputs, Value* out, ValueBu
         return host.fail("%s.%s expects %d arguments", self.type.name, method.name, count - hidden);
     }
 
+    if (self.is_validity_probe(method.name))
+    {
+        *out = { .kind = BOOL, .number = self.alive(self.storage()) ? 1.0 : 0.0 };
+        return true;
+    }
     if (method.result && method.result.kind == OBJECT && !method.returns_self)
     {
         if (self.role != SINGLETON || method.kind != GETTER || count != 0)
@@ -157,6 +162,10 @@ fn bool Handle.invoke(&self, Method* method, Value[] inputs, Value* out, ValueBu
     }
     if (method.returns_self)
     {
+        if (self.type.kind == HANDLE && !self.resolve())
+        {
+            return false;
+        }
         self.references++;
         return out.object(self);
     }

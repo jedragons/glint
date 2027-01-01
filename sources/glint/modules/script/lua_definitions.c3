@@ -85,7 +85,7 @@ fn void LuaWriter.declaration(&self, Declaration* entry)
     {
         self.member(entry, method);
     }
-    if (type.kind == OBJECT)
+    if (type.instance_only())
     {
         return;
     }

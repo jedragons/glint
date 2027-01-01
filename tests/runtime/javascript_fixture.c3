@@ -50,6 +50,17 @@ const String INITIAL @local = `
     rejects(() => actor.set(T, panel));
     rejects(() => actor.set(Shape));
     check(utility.answer() === 42);
+    check(typeof Ticket === "undefined");
+    const ticket = Atlas.ticket();
+    const copy = Atlas.duplicate(ticket);
+    const number = ticket.number;
+    const valid = copy.valid;
+    check(ticket.valid() && valid() && copy.number() === 7);
+    rejects(() => ticket.owner);
+    rejects(() => ticket.serial = 9);
+    rejects(() => Atlas.duplicate({}));
+    rejects(() => Atlas.duplicate(Tint.black));
+    rejects(() => ticket.valid(true));
     check(typeof Dial === "undefined");
     const dial = mixer.dial;
     const adjust = dial.adjust;
@@ -87,6 +98,11 @@ const String INITIAL @local = `
 `;
 
 const String STALE @local = `
+    check(!ticket.valid() && !valid());
+    rejects(number);
+    rejects(() => ticket.number);
+    rejects(() => Atlas.duplicate(copy));
+    rejects(() => Atlas.ticket());
     rejects(() => dial.level);
     rejects(() => dial.level = 2);
     rejects(() => adjust(1));

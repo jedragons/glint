@@ -1,4 +1,5 @@
 module glint::meta;
+import glint::ecs;
 
 // Keep in sync with meta.h. Each slice maps to a pointer and a native-sized count.
 struct TypeDesc
@@ -13,10 +14,12 @@ struct TypeDesc
     AliveFn alive;
     LifetimeFn retain;
     LifetimeFn destroy;
+    WorldCheck matches_world;
 }
 
 alias AliveFn = fn bool(void* data);
 alias LifetimeFn = fn void(void* data);
+alias WorldCheck = fn bool(void* data, World* world);
 
 struct Constant
 {
@@ -39,6 +42,7 @@ enum Kind : uint
     STRING,
     ZSTRING,
     OBJECT,
+    HANDLE,
 }
 
 struct Field
@@ -75,6 +79,8 @@ struct Parameter
 
 <* Borrow the static, read-only descriptor of a reflected declaration or scalar. *>
 macro TypeDesc* describe($Type) => &schema::DESC{$Type};
+
+fn bool TypeDesc.instance_only(&self) => self.kind == OBJECT || self.kind == HANDLE;
 
 fn Field* TypeDesc.field(&self, ZString name) @export("gmeta_TypeDesc_field")
 {
@@ -133,7 +139,7 @@ fn Method* TypeDesc.constructor(&self, ConstructorKind role) @export("gmeta_Type
 // One constant per native type. References in method signatures take its
 // address, so e.g. Point.plus(Point) -> Point never expands recursively.
 module glint::meta::schema <Native>;
-import glint::meta;
+import glint::meta, glint::ecs;
 
 const TypeDesc DESC = build(Native);
 
@@ -153,6 +159,14 @@ macro TypeDesc build($Type) @local
                 .size = $Type::size, .alignment = $Type::alignment,
                 .methods = methods_of($Type),
             };
+        $case meta::is_handle($Type):
+            meta::validate($Type);
+            return {
+                .name = meta::type_name($Type), .kind = Kind.HANDLE,
+                .size = $Type::size, .alignment = $Type::alignment,
+                .methods = methods_of($Type), .alive = alive_of($Type),
+                .matches_world = world_check_of($Type),
+            };
         $case $Type::kind == STRUCT:
             meta::validate($Type);
             return {
@@ -171,6 +185,23 @@ macro TypeDesc build($Type) @local
                 .enum_names = enum_names_of($Type),
             };
     $endswitch
+}
+
+// Compare the world pointers before a validator can dereference a foreign owner.
+macro WorldCheck world_check_of($Type) @local
+{
+    return fn bool(void* data, World* world)
+    {
+        $foreach $field : $Type::members:
+            $if $field.type == World*::typeid:
+                if (!world || (($Type*)data).$field != world)
+                {
+                    return false;
+                }
+            $endif
+        $endforeach
+        return true;
+    };
 }
 
 macro AliveFn alive_of($Type) @local
@@ -237,6 +268,13 @@ macro Method[] methods_of($Type) @local
         $endif
         $if $kind != MethodKind.HIDDEN:
             $methods +++= { describe_method($Type, $method, $kind, &$Type.$eval($key)) };
+        $endif
+        $if meta::is_handle($Type) && $method.has_tag("glint_alive"):
+            $methods +++= { (Method){
+                .name = "valid", .kind = MethodKind.METHOD, .result = &schema::DESC{bool},
+                .pointer_receiver = $Typefrom($method.type)::params[0].type == $Type*::typeid,
+                .invoke = meta::wrap_method($Type, $method, &$Type.$eval($key), MethodKind.METHOD),
+            } };
         $endif
     $endforeach
     $foreach $entry : meta::statics_of($Type):
