@@ -3,6 +3,12 @@ import glint::core, glint::meta, glint::modules::script::bridge, luau, luau::raw
 
 char standalone_key @local;
 
+struct Arguments @private
+{
+    bridge::Value[4] local;
+    Operand operand;
+}
+
 <*
  Push a type table. The defining module must outlive the VM; no instance is captured.
  @require lua != null && type != null
@@ -38,29 +44,20 @@ fn void push_statics(Lua* lua, TypeDesc* type, int extra_fields = 0)
 fn int dispatch(Lua* lua, Handle* self, Method* method, int first, int receiver = 1, int top = 0) @private
 {
     int count = (top ? top : lua.top()) - first + 1;
-    Parameter[] params = method.parameters;
-    if (params.len && params[0].type.kind == CONTEXT) params = params[1..];
-    raw::luaL_checkstack(lua, count + 6, "reflected arguments");
-    bridge::Value[4] local;
-    Operand operand;
-    bridge::Value* args = count <= local.len ? &local[0] : raw::lua_newuserdata(lua, (usz)count * bridge::Value::size);
-    for (int i = 0; i < count; i++)
-    {
-        TypeDesc* type = i < params.len ? params[i].type : null;
-        bool strict = self.type.kind == VALUE && method.kind == METHOD && type == self.type;
-        args[i] = argument(lua, self.host, first + i, type, strict, !i ? &operand : null);
-    }
+    Arguments storage;
+    TypeDesc* strict = self.type.kind == VALUE && method.kind == METHOD ? self.type : null;
+    bridge::Value[] args = storage.read(lua, self.host, method.parameters, first, count, strict);
     Output result;
     ValueBuffer buffer;
     if (buffer.accepts(method.result) && !method.returns_self)
     {
-        if (!self.invoke(method, args[:count], &result.value, &buffer)) lua.raise(bridge::error(self.host));
+        if (!self.invoke(method, args, &result.value, &buffer)) lua.raise(bridge::error(self.host));
         if (result.value.kind == NIL) return result.push(lua);
         push_table(lua, self.host, method.result, (char*)&buffer);
         return 1;
     }
     Output* out = method.returns_self ? &result : result_slot(lua, self.host, method.result, &result);
-    if (!self.invoke(method, args[:count], &out.value)) lua.raise(bridge::error(self.host));
+    if (!self.invoke(method, args, &out.value)) lua.raise(bridge::error(self.host));
     if (out.value.handle == self)
     {
         // A fluent call must return the original proxy, including for a
@@ -70,6 +67,25 @@ fn int dispatch(Lua* lua, Handle* self, Method* method, int first, int receiver 
         return 1;
     }
     return out.push(lua);
+}
+
+// The slice and its first literal operand borrow this storage until dispatch returns.
+fn bridge::Value[] Arguments.read(&self, Lua* lua, Host* host, Parameter[] params, int first, int count,
+    TypeDesc* strict = null)
+{
+    if (params.len && params[0].type.kind == CONTEXT)
+    {
+        params = params[1..];
+    }
+    raw::luaL_checkstack(lua, count + 6, "reflected arguments");
+    bridge::Value* args = count <= self.local.len ? &self.local[0] :
+        raw::lua_newuserdata(lua, (usz)count * bridge::Value::size);
+    for (int i = 0; i < count; i++)
+    {
+        TypeDesc* type = i < params.len ? params[i].type : null;
+        args[i] = argument(lua, host, first + i, type, type == strict, !i ? &self.operand : null);
+    }
+    return args[:count];
 }
 
 fn int write_member(Lua* lua, Handle* self) @private

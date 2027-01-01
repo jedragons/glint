@@ -148,7 +148,9 @@ fn void? execute(Runtime* rt, String source) @local
 
 const String COMPONENTS @local = `
     local T = Component.find("glint.time.Timer")
-    local timer = Timer.set(e, Timer.new(2, "repeating"))
+    assert(Timer.set(e).duration == 0)
+    local timer = Timer.set(e, 2, "repeating")
+    assert(not pcall(Timer.set, e, 3, "invalid") and timer.duration == 2)
     assert(Timer.has(e) and timer:tick().elapsed == 0.25)
     assert(timer:tick(1.75).is_finished and timer.times_finished_this_tick == 1)
     assert(timer:tick(0.5).elapsed == 0.5 and not timer.just_finished)

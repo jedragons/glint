@@ -41,7 +41,8 @@ const String INITIAL @local = `
     rejects(() => dial.level = -1);
     mixer.select_dial(1);
     check(dial.level === 0 && dial.adjust(3) === 3);
-    const shape = Shape.set(actor, Shape.new(Tint.new(2, 3)));
+    rejects(() => Shape.set(actor));
+    const shape = Shape.set(actor, Tint.new(2, 3));
     check(shape.tick() === 4 && shape.tick(null) === 4 && shape.tick(0) === 0);
     rejects(() => shape.tick(1.5));
     check(Tint.new().normalize() == null && Tint.black.normalize().y === 1);

@@ -3,9 +3,7 @@ import glint::ecs, glint::meta, glint::modules::script::bridge, luau;
 
 struct ComponentBinding @local
 {
-    Host* host;
-    TypeDesc* type;
-    Component id;
+    ComponentType component;
     bool typed;
 }
 
@@ -19,7 +17,7 @@ fn void push_component_type(Lua* lua, World* world, Component id, bool typed = f
     check_result_type(lua, host, type);
 
     ComponentBinding* binding = lua.create_userdata(ComponentBinding);
-    *binding = { host, type, id, typed };
+    *binding = { { host, type, id }, typed };
     int context = lua.top();
     push_statics(lua, type, 4);
     foreach (op : Operation::values)
@@ -95,26 +93,64 @@ fn int find_component(Lua* lua) @local
 fn int component_call(Lua* lua) @local
 {
     ComponentBinding* binding = lua.capture();
-    Host* host = binding.host;
-    TypeDesc* type = binding.type;
     Operation op = (Operation)lua.check_int(luau::upvalue(2));
-    bool set = op == SET;
-    bool literal = set && !binding.typed && !type.destroy && !type.alive && !lua.is_userdata(2);
-    if (lua.top() != (set ? 2 : 1) && !(literal && lua.top() == 1))
+    return apply_component(lua, check_entity(lua, 1), op, binding.component, 2, !binding.typed);
+}
+
+fn int apply_component(Lua* lua, Entity target, Operation op, ComponentType component, int first,
+    bool literals = false) @local
+{
+    Host* host = script_host(lua);
+    TypeDesc* type = component.type;
+    int count = lua.top() - first + 1;
+    if (op != SET && count)
     {
         lua.raisef("invalid arguments for %s.%s", type.name, op.key);
     }
-    Entity target = check_entity(lua, 1);
-    bridge::Value value;
-    if (set)
+
+    Arguments storage;
+    bridge::Value[] args;
+    if (op == SET)
     {
-        // Only Component.find accepts missing/partial initializers for plain data.
-        value = literal ? table_input(lua, host, 2, type) : input(lua, 2);
+        args = storage.initializer(lua, host, type, first, count, literals);
     }
     Output local;
-    Output* out = set || op == GET ? output(lua, host) : &local;
-    if (!host.apply_component(op, type, binding.id, target, &value, &out.value)) lua.raise(bridge::error(host));
+    Output* out = op == SET || op == GET ? output(lua, host) : &local;
+    if (!host.apply_component(op, component, target, args, &out.value))
+    {
+        lua.raise(bridge::error(host));
+    }
     return out.push(lua);
+}
+
+fn bridge::Value[] Arguments.initializer(&self, Lua* lua, Host* host, TypeDesc* type, int first,
+    int count, bool literals) @local
+{
+    // Keep Component.find's partial plain-data initializers for legacy callers.
+    bool plain = literals && !type.destroy && !type.alive;
+    if (plain && ((!count && !type.constructor(DEFAULT)) || (count == 1 && (lua.is_nil(first) || lua.is_table(first)))))
+    {
+        self.local[0] = table_input(lua, host, first, type);
+        return self.local[:1];
+    }
+    if (!count)
+    {
+        return {};
+    }
+    if (count == 1 && lua.is_userdata(first))
+    {
+        self.local[0] = input(lua, first);
+        if (self.local[0].is_instance(type))
+        {
+            return self.local[:1];
+        }
+    }
+    Method* constructor = type.constructor(GENERAL);
+    if (!constructor)
+    {
+        lua.raisef("no matching constructor for %s", type.name);
+    }
+    return self.read(lua, host, constructor.parameters, first, count);
 }
 
 fn int component_index(Lua* lua) @local
