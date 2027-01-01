@@ -81,6 +81,9 @@ fn Value new_int(int number) @inline => make_value(TAG_INT, number);
 fn Value new_bool(bool value) @inline => make_value(TAG_BOOL, (int)value);
 
 alias CFunctionData = fn Value(Context* ctx, Value receiver, int argc, Value* argv, int magic, Value* data);
+alias ModuleNormalize = fn ZString(Context* ctx, ZString base, ZString name, void* opaque);
+alias ModuleLoader = fn ModuleDef*(Context* ctx, ZString name, void* opaque);
+alias ModuleInit = fn int(Context* ctx, ModuleDef* mod);
 alias Calloc = fn void*(void*, usz, usz);
 alias Malloc = fn void*(void*, usz);
 alias Free = fn void(void*, void*);
@@ -170,6 +173,19 @@ extern fn Value eval(Context* ctx, ZString source, usz length, ZString file, int
 extern fn Value eval_function(Context* ctx, Value compiled) @cname("JS_EvalFunction");
 
 extern fn Value get_module_namespace(Context* ctx, ModuleDef* mod) @cname("JS_GetModuleNamespace");
+
+extern fn void set_module_loader_func(Runtime* rt, ModuleNormalize normalize, ModuleLoader load, void* opaque)
+    @cname("JS_SetModuleLoaderFunc");
+
+extern fn ModuleDef* new_c_module(Context* ctx, ZString name, ModuleInit init) @cname("JS_NewCModule");
+
+extern fn int add_module_export(Context* ctx, ModuleDef* mod, ZString name) @cname("JS_AddModuleExport");
+
+extern fn int set_module_export(Context* ctx, ModuleDef* mod, ZString name, Value val) @cname("JS_SetModuleExport");
+
+extern fn int set_module_private_value(Context* ctx, ModuleDef* mod, Value val) @cname("JS_SetModulePrivateValue");
+
+extern fn Value get_module_private_value(Context* ctx, ModuleDef* mod) @cname("JS_GetModulePrivateValue");
 
 extern fn int promise_state(Context* ctx, Value promise) @cname("JS_PromiseState");
 

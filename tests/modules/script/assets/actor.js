@@ -1,4 +1,13 @@
-if (Score.new(42).points !== 42) throw new Error("Missing game binding");
+import score, { Score as namedScore } from "@glint/game/play/Score";
+import timerType from "@glint/time/Timer";
+import { Vec2 as vector } from "@glint/math/Vec2";
+import devices from "@glint/input";
+import { window as display } from "@glint/window";
+
+if (score !== Score || namedScore !== Score || score.new(42).points !== 42) throw new Error("Missing game binding");
+if (timerType !== Timer || vector !== Vec2 || devices !== input || display !== window) {
+    throw new Error("Native import differs from global");
+}
 
 export default {
     setup(entity) {
