@@ -85,7 +85,7 @@ fn bool list_imports(ZString[] names) @local
 
     foreach (&entry : registry.entries())
     {
-        if (entry.type.kind == ENUM || entry.type.kind == OBJECT)
+        if (entry.type.kind == ENUM || entry.type.instance_only())
         {
             continue;
         }

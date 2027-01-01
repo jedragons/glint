@@ -322,7 +322,7 @@ fn ZString Registry.import_name(&self, String path, bool singletons = false)
     String owner = path[7..slash - 1];
     foreach (&entry : self.entries())
     {
-        if (entry.name.str_view() != name || entry.type.kind == ENUM || entry.type.kind == OBJECT)
+        if (entry.name.str_view() != name || entry.type.kind == ENUM || entry.type.instance_only())
         {
             continue;
         }
