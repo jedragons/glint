@@ -80,7 +80,21 @@ struct Parameter
 <* Borrow the static, read-only descriptor of a reflected declaration or scalar. *>
 macro TypeDesc* describe($Type) => &schema::DESC{$Type};
 
-fn bool TypeDesc.instance_only(&self) => self.kind == OBJECT || self.kind == HANDLE;
+fn bool TypeDesc.instance_only(&self)
+{
+    if (self.kind != HANDLE)
+    {
+        return self.kind == OBJECT;
+    }
+    foreach (&method : self.methods)
+    {
+        if (method.kind == STATIC)
+        {
+            return false;
+        }
+    }
+    return true;
+}
 
 fn Field* TypeDesc.field(&self, ZString name) @export("gmeta_TypeDesc_field")
 {

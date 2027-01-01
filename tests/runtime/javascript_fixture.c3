@@ -62,6 +62,10 @@ const String INITIAL @local = `
     rejects(() => actor.set(Shape));
     check(utility.answer() === 42);
     check(typeof Ticket === "undefined");
+    const badge = Badge.find(7);
+    check(badge.valid() && Badge.try_find(7).valid() && Badge.try_find(0) == null);
+    rejects(() => badge.code);
+    rejects(() => Badge.new());
     const ticket = Atlas.ticket();
     const copy = Atlas.duplicate(ticket);
     const number = ticket.number;

@@ -94,7 +94,7 @@ fn void check_handles()
     $assert meta::validation_error(TokenCtor) == "TokenCtor: constructors require @Value or @Component";
     $assert meta::validation_error(ReservedProbe) == "ReservedProbe.probe: 'valid' is reserved for @Alive";
     $assert meta::validation_error(TokenField) != "";
-    $assert meta::validation_error(TokenStatic) != "";
+    $assert meta::validation_error(TokenStatic) == "";
 }
 
 fn void check_methods()

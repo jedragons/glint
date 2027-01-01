@@ -252,8 +252,6 @@ macro check_statics($Type) @local
                 return $path +++ "singletons require instance methods";
             $case is_object($Type):
                 return $path +++ "objects require instance methods";
-            $case is_handle($Type):
-                return $path +++ "handles require instance methods";
             $case method_kind($method) != MethodKind.HIDDEN || $method.has_tag("glint_constructor") ||
                   $method.has_tag("glint_default_constructor") || $method.has_tag("glint_field_constructor") ||
                   $method.has_tag("glint_destructor") || $method.has_tag("glint_retain") ||

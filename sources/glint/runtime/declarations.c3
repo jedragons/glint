@@ -197,7 +197,7 @@ fn bool Binder.declare_type(&self, ZString name, TypeDesc* type, ZString global_
     {
         return registry.fail("%s: missing public name or type descriptor", self.name);
     }
-    if (type.kind < Kind.ENUM || (type.kind > Kind.SINGLETON && !type.instance_only()))
+    if (type.kind < Kind.ENUM || (type.kind > Kind.SINGLETON && type.kind != OBJECT && type.kind != HANDLE))
     {
         return registry.fail("%s: invalid type for %s", self.name, name);
     }
@@ -444,9 +444,9 @@ fn bool check_references(Registry* self, Declaration* entry) @local
         {
             return self.fail("%s.%s: invalid method", entry.module_name, entry.name);
         }
-        if (type.kind == HANDLE && (method.kind == STATIC || method.constructor != NONE))
+        if (type.kind == HANDLE && (method.constructor != NONE || (method.kind == STATIC && method.name == "new")))
         {
-            return self.fail("%s.%s: handles require instance methods", entry.module_name, entry.name);
+            return self.fail("%s.%s: handles cannot have constructors", entry.module_name, entry.name);
         }
 
         foreach (&param : method.parameters)
