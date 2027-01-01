@@ -1,7 +1,7 @@
 function exerciseBindings(): void {
     const entity: Entity = spawn();
     entity.name = "fixture";
-    entity.set(Behavior, "fixture.js");
+    Behavior.set(entity, "fixture.js");
     const found: Entity | null = Entity.try_find(entity.name);
     log_debug(Entity.find("fixture").valid(), found, spawn());
     // @ts-expect-error spawn takes no arguments.
