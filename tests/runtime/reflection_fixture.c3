@@ -196,6 +196,12 @@ fn void bind_fixture(Binder* binder, void* user) @local
 
 const String SCRIPT @local = `
     assert(utility.answer() == 42)
+    local panel = Panel.new()
+    panel.multiplier = 3
+    assert(panel.multiplier == 3)
+    panel.multiplier = nil
+    assert(panel.multiplier == nil)
+    assert(not pcall(function() panel.multiplier = false end))
     assert(Dial == nil)
     dial = mixer.dial
     adjust = dial.adjust

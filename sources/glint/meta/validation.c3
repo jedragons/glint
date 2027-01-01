@@ -390,9 +390,9 @@ macro check_signature($Type, $method, $kind) @local
                         return "CallContext must precede public arguments on a method or static";
                     $endif
                 $case is_optional($Arg):
-                    $if $kind != MethodKind.METHOD && $kind != MethodKind.STATIC ||
+                    $if $kind != MethodKind.METHOD && $kind != MethodKind.STATIC && $kind != MethodKind.SETTER ||
                         initializer_kind($Type, $method) != ConstructorKind.NONE || $method.has_tag("glint_zero_defaults"):
-                        return "optional arguments require an ordinary method or static";
+                        return "optional arguments require an ordinary method, static or setter";
                     $endif
                     $optional = true;
                     var $problem = check_data_type($Typefrom($Arg::members[0].type), false, "optional argument");
@@ -451,8 +451,14 @@ macro check_method_name($Type, $method, $index) @local
                 $else
                     var $Get = $Typefrom($kind == MethodKind.GETTER ? $method.type : $other.type);
                     var $Set = $Typefrom($kind == MethodKind.SETTER ? $method.type : $other.type);
-                    $if $Set::params.len == 2 &&& result_type($Typefrom($Get::returns)) != $Set::params[1].type:
-                        return "getter and setter types differ for '" +++ $name +++ "'";
+                    $if $Set::params.len == 2:
+                        var $Input = $Typefrom($Set::params[1].type);
+                        $if is_optional($Input):
+                            $Input = $Typefrom($Input::members[0].type);
+                        $endif
+                        $if result_type($Typefrom($Get::returns)) != $Input:
+                            return "getter and setter types differ for '" +++ $name +++ "'";
+                        $endif
                     $endif
                 $endif
             $endif

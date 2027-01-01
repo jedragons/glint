@@ -88,7 +88,7 @@ fn void TypeScriptWriter.declaration(&self, Declaration* entry)
                 out.appendfn("%s: %s%s;", writable ? "()" : "", self.name(method.result), method.nullable ? " | null" : "");
             case SETTER:
                 self.key(method.name, "set ");
-                out.appendfn("(value: %s);", self.name(method.parameters[0].type));
+                out.appendfn("(value: %s%s);", self.name(method.parameters[0].type), method.parameters[0].optional ? " | null" : "");
             case METHOD:
                 self.signature(method);
             default:

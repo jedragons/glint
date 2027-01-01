@@ -134,7 +134,7 @@ fn void LuaWriter.member(&self, Declaration* entry, Method* method)
             if (!type.method(method.name, GETTER))
             {
                 self.key(method.name);
-                out.appendfn(" %s Write-only.", self.name(method.parameters[0].type));
+                out.appendfn(" %s%s Write-only.", self.name(method.parameters[0].type), method.parameters[0].optional ? "?" : "");
             }
         case METHOD:
             self.key(method.name);
