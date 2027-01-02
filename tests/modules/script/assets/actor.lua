@@ -27,13 +27,15 @@ return {
         entity.name = "actor"
         Timer.set(entity, Timer.new(0.1, "repeating"))
         Stopwatch.set(entity, Stopwatch.new())
-        entity.child = spawn("/child.lua")
+        local child = Behavior.new("/child.lua")
+        entity.child = spawn()
+        Behavior.set(entity.child, child)
         local target = spawn()
         target.name = "native"
         local payload = { setups = 0, destroys = 0 }
         target.payload = payload
-        target:attach_module("/child.lua")
-        target:attach_module("/child.lua")
+        Behavior.set(target, child)
+        Behavior.set(target, Behavior.get(target))
         assert(Entity.find("native").payload == payload and payload.setups == 2 and payload.destroys == 1)
         entity.target = target
         entity.weak = setmetatable({ payload }, { __mode = "v" })

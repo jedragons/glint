@@ -1,4 +1,4 @@
-local game: Behavior = {}
+local game: BehaviorScript = {}
 
 local function spawnAt(position: Vec2): Entity
 	local entity = spawn()

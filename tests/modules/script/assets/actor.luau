@@ -26,14 +26,27 @@ return {
         entity.name = "actor"
         Timer.set(entity, Timer.new(0.1, "repeating"))
         Stopwatch.set(entity, Stopwatch.new())
-        entity.child = spawn("/child.luau")
+        local child = Behavior.new("/child.luau")
+        entity.child = spawn()
+        assert(not Behavior.has(entity.child))
+        Behavior.set(entity.child, child)
         local target = spawn()
         target.name = "native"
         local payload = { setups = 0, destroys = 0 }
         target.payload = payload
-        target:attach_module("/child.luau")
-        target:attach_module("/child.luau")
+        local missing = Behavior.new("/missing.luau")
+        assert(not pcall(Behavior.set, target, missing) and not Behavior.has(target))
+        local attached = Behavior.set(target, child)
+        assert(not pcall(Behavior.set, target, missing) and Behavior.has(target))
+        assert(payload.setups == 1 and payload.destroys == 0)
+        Behavior.set(target, attached)
         assert(Entity.find("native").payload == payload and payload.setups == 2 and payload.destroys == 1)
+        Behavior.remove(target)
+        Behavior.remove(target)
+        assert(not Behavior.has(target) and payload.destroys == 2 and target.payload == payload)
+        assert(not pcall(Behavior.set, target, attached))
+        Behavior.set(target, Behavior.get(entity.child))
+        assert(payload.setups == 3 and payload.destroys == 2)
         entity.target = target
     end,
     update = function(entity)

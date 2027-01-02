@@ -29,6 +29,8 @@ typedef struct gscript_behavior__TestModuleReentry {
     bool free_deferred;
 } gscript_behavior__TestModuleReentry;
 
+extern bool gtest_behavior_after_clear(gecs_World* world);
+
 static bool gscript_behavior__test_write_file(const char* path, const char* contents);
 static bool gscript_behavior__test_reentry_load(galloc_Allocator* alloc, void* instance, const char* path, void* user);
 static bool gscript_behavior__test_module_reentry_load(
@@ -523,6 +525,13 @@ GUNIT_TEST(native_behavior_destruction,
         );
     })
 
+    GUNIT_SECTION("native attachments survive a failed replacement after world clear", {
+        int top = lua_gettop(context.lua);
+        gunit_assert("set, reject replacement and remove", gtest_behavior_after_clear(context.world));
+        gunit_assert("native failure restores stack", lua_gettop(context.lua) == top);
+        gunit_assert("destroy once per attachment", gscript_behavior__test_run(&context, "assert(destroyed == 2)"));
+    })
+
     GUNIT_SECTION("consumes the destroy hook error when clearing the world", {
         gunit_assert(
             "make the destroy callback fail",
@@ -554,7 +563,7 @@ GUNIT_TEST(shared_behavior_asset,
     })
 
     GUNIT_SECTION("shares the asset and keeps each entity's fields separate", {
-        gecs_Component type = gecs_Component_find(context.world, "gscript_behavior_Behavior");
+        gecs_Component type = gecs_Component_find(context.world, "glint.script.Behavior");
         gunit_assert("component registered", gecs_Component_count(context.world, type) == 2);
         const gscript_behavior_Behavior* first = gecs_Component_get(context.entities[0], type);
         const gscript_behavior_Behavior* second = gecs_Component_get(context.entities[1], type);

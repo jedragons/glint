@@ -15,9 +15,10 @@ extern "C" {
 typedef struct gscript_behavior_Behaviors gscript_behavior_Behaviors;
 typedef struct gscript_Asset gscript_Asset;
 
-/// Manager-owned ECS component; inspect only. Script fields live on the entity.
+/// Inspect only. The component owns its path and borrows the asset while attached.
 typedef struct gscript_behavior_Behavior {
     gscript_Asset* asset;
+    struct gscript_behavior_Path* path;
 } gscript_behavior_Behavior;
 
 /// Create the world's behavior manager and register the "lua" asset type.

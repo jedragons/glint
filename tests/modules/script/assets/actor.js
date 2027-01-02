@@ -38,13 +38,15 @@ export default {
         entity.name = "actor";
         Timer.set(entity, Timer.new(0.1, "repeating"));
         Stopwatch.set(entity, Stopwatch.new());
-        entity.child = spawn("/child.js");
+        const child = Behavior.new("/child.js");
+        entity.child = spawn();
+        Behavior.set(entity.child, child);
         const target = spawn();
         target.name = "native";
         const payload = { setups: 0, destroys: 0 };
         target.payload = payload;
-        target.attach_module("/child.js");
-        target.attach_module("/child.js");
+        Behavior.set(target, child);
+        Behavior.set(target, Behavior.get(target));
         if (Entity.find("native").payload !== payload || payload.setups !== 2 || payload.destroys !== 1) {
             throw Error("Lost entity fields during attachment");
         }
