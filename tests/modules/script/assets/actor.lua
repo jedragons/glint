@@ -28,8 +28,21 @@ return {
         Timer.set(entity, Timer.new(0.1, "repeating"))
         Stopwatch.set(entity, Stopwatch.new())
         entity.child = spawn("/child.lua")
+        local target = spawn()
+        target.name = "native"
+        local payload = { setups = 0, destroys = 0 }
+        target.payload = payload
+        target:attach_module("/child.lua")
+        target:attach_module("/child.lua")
+        assert(Entity.find("native").payload == payload and payload.setups == 2 and payload.destroys == 1)
+        entity.target = target
+        entity.weak = setmetatable({ payload }, { __mode = "v" })
     end,
     update = function(entity)
+        collectgarbage("collect")
+        assert(not entity.target:valid() and entity.weak[1] == nil)
+        assert(not pcall(function() return entity.target.payload end))
+        assert(not pcall(function() entity.target.payload = {} end))
         local timer = Timer.get(entity):tick()
         assert(window.dt == timer.duration)
         assert(timer.just_finished and timer.times_finished_this_tick == 1)

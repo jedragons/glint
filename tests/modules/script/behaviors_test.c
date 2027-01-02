@@ -163,8 +163,11 @@ GUNIT_TEST(behavior_replacement,
         gasset_Cache_destroy(context.alloc, context.cache);
         context.cache = NULL;
         gunit_assert(
-            "shutdown runs the reloaded destroy hook",
-            gscript_behavior__test_run(&context, "assert(reload_destroyed)")
+            "shutdown runs the reloaded destroy hook and leaves fields on the live entity",
+            gscript_behavior__test_run(
+                &context,
+                "assert(reload_destroyed and parent.replaced and parent.version == 200)"
+            )
         );
     })
 )
@@ -496,11 +499,22 @@ GUNIT_TEST(native_behavior_destruction,
     })
 
     GUNIT_SECTION("calls the destroy hook once when the native entity is destroyed", {
+        gunit_assert(
+            "only the entity keeps the value alive",
+            gscript_behavior__test_run(&context, "e.payload = {}; weak = setmetatable({e.payload}, {__mode = 'v'})")
+        );
         gecs_Entity_destroy(context.entities[0]);
         gunit_assert("native destroy removes entity", !gecs_Entity_alive(context.entities[0]));
+        lua_gc(context.lua, LUA_GCCOLLECT, 0);
+        lua_gc(context.lua, LUA_GCCOLLECT, 0);
         gunit_assert(
-            "destroy callback ran once",
-            gscript_behavior__test_run(&context, "assert(destroyed == 1)")
+            "native destroy releases fields and invalidates the handle after the hook",
+            gscript_behavior__test_run(
+                &context,
+                "assert(destroyed == 1 and weak[1] == nil and not e:valid())\n"
+                "assert(not pcall(function() return e.payload end))\n"
+                "assert(not pcall(function() e.payload = {} end))"
+            )
         );
         gunit_assert("update after native destroy", gscript_behavior_update(context.alloc, context.behaviors));
         gunit_assert(
@@ -539,7 +553,7 @@ GUNIT_TEST(shared_behavior_asset,
         gunit_assert("attach the same behavior asset to both entities", gscript_behavior__test_shared(&context));
     })
 
-    GUNIT_SECTION("shares the asset and gives each component its own state", {
+    GUNIT_SECTION("shares the asset and keeps each entity's fields separate", {
         gecs_Component type = gecs_Component_find(context.world, "gscript_behavior_Behavior");
         gunit_assert("component registered", gecs_Component_count(context.world, type) == 2);
         const gscript_behavior_Behavior* first = gecs_Component_get(context.entities[0], type);
@@ -551,12 +565,7 @@ GUNIT_TEST(shared_behavior_asset,
         const char* asset_path = gscript_asset_path(first->asset);
         gunit_assert("source asset has a path", asset_path != NULL);
         gunit_assert("asset path is the attached source", strcmp(asset_path, "/glint-shared-behavior.lua") == 0);
-        gunit_assert("first component uses the supplied Lua runtime", first->lua == context.lua);
-        gunit_assert("second component uses the supplied Lua runtime", second->lua == context.lua);
-        lua_rawgeti(context.lua, LUA_REGISTRYINDEX, first->state_ref);
-        lua_rawgeti(context.lua, LUA_REGISTRYINDEX, second->state_ref);
-        gunit_assert("components own separate Lua tables", !lua_rawequal(context.lua, -1, -2));
-        lua_pop(context.lua, 2);
+        gunit_assert("independent fields", gscript_behavior__test_run(&context, "a.only = {}; assert(b.only == nil)"));
     })
 
     GUNIT_SECTION("evaluates the source once for both entities", {
@@ -574,12 +583,8 @@ GUNIT_TEST(shared_behavior_asset,
         );
     })
 
-    GUNIT_SECTION("preserves the state tables when reloaded", {
-        gecs_Component type = gecs_Component_find(context.world, "gscript_behavior_Behavior");
-        const gscript_behavior_Behavior* first = gecs_Component_get(context.entities[0], type);
-        gunit_assert("first component", first != NULL);
-        lua_rawgeti(context.lua, LUA_REGISTRYINDEX, first->state_ref);
-        lua_setglobal(context.lua, "old_state");
+    GUNIT_SECTION("preserves entity fields when reloaded", {
+        gunit_assert("store an object", gscript_behavior__test_run(&context, "saved = {}; a.payload = saved"));
         gunit_assert("update both", gscript_behavior_update(context.alloc, context.behaviors));
         gunit_assert(
             "rewrite the shared update callback",
@@ -594,40 +599,26 @@ GUNIT_TEST(shared_behavior_asset,
             gscript_behavior__test_run(
                 &context,
                 "assert(loads == 2)\n"
+                "assert(rawequal(a.payload, saved))\n"
                 "assert(a.count == 11)\n"
                 "assert(b.count == 11)\n"
             )
         );
-        first = gecs_Component_get(context.entities[0], type);
-        gunit_assert("component remains attached after reload", first != NULL);
-        lua_rawgeti(context.lua, LUA_REGISTRYINDEX, first->state_ref);
-        lua_setglobal(context.lua, "new_state");
-        gunit_assert(
-            "reload preserves the original state table",
-            gscript_behavior__test_run(&context, "assert(rawequal(old_state, new_state))")
-        );
     })
 
-    GUNIT_SECTION("releases the old state when reattached to one entity", {
+    GUNIT_SECTION("preserves both entities' fields when reattaching one behavior", {
         gunit_assert("update both", gscript_behavior_update(context.alloc, context.behaviors));
-        gecs_Component type = gecs_Component_find(context.world, "gscript_behavior_Behavior");
-        const gscript_behavior_Behavior* first = gecs_Component_get(context.entities[0], type);
-        gunit_assert("first component", first != NULL);
         lua_pushcfunction(context.lua, luaopen_coroutine, "coroutine");
         lua_call(context.lua, 0, 0);
         gunit_assert(
-            "read behavior state from a coroutine and create a weak table",
+            "share fields with a coroutine",
             gscript_behavior__test_run(
                 &context,
-                "weak_state = setmetatable({}, {__mode = 'v'})\n"
+                "a.payload = {}; weak = setmetatable({a.payload}, {__mode = 'v'})\n"
                 "local reader = coroutine.create(function() assert(a.count == 1) end)\n"
                 "assert(coroutine.resume(reader))\n"
             )
         );
-        lua_getglobal(context.lua, "weak_state");
-        lua_rawgeti(context.lua, LUA_REGISTRYINDEX, first->state_ref);
-        lua_rawseti(context.lua, -2, 1);
-        lua_pop(context.lua, 1);
         gunit_assert(
             "write the new update callback",
             gscript_behavior__test_write_file(
@@ -643,23 +634,14 @@ GUNIT_TEST(shared_behavior_asset,
         lua_gc(context.lua, LUA_GCCOLLECT, 0);
         lua_gc(context.lua, LUA_GCCOLLECT, 0);
         gunit_assert(
-            "replaced state is collected and the other entity keeps its state",
+            "reattachment retains the original object and both counters",
             gscript_behavior__test_run(
                 &context,
-                "assert(weak_state[1] == nil)\n"
-                "assert(a.count == nil)\n"
-                "assert(a.shared == nil)\n"
+                "assert(weak[1] ~= nil and rawequal(a.payload, weak[1]))\n"
+                "assert(a.count == 11 and a.shared ~= b.shared)\n"
                 "assert(b.count == 11)\n"
             )
         );
-        first = gecs_Component_get(context.entities[0], type);
-        const gscript_behavior_Behavior* second = gecs_Component_get(context.entities[1], type);
-        gunit_assert("replacement component exists", first != NULL);
-        gunit_assert("second component remains attached", second != NULL);
-        lua_rawgeti(context.lua, LUA_REGISTRYINDEX, first->state_ref);
-        lua_rawgeti(context.lua, LUA_REGISTRYINDEX, second->state_ref);
-        gunit_assert("replacement owns a separate Lua table", !lua_rawequal(context.lua, -1, -2));
-        lua_pop(context.lua, 2);
     })
 )
 
@@ -1212,9 +1194,9 @@ static bool gscript_behavior__test_native(gscript_behavior__TestContext* context
             "    destroy = function(entity)\n"
             "        assert(entity:valid())\n"
             "        assert(entity.marker == 42)\n"
-            "        destroyed = (destroyed or 0) + 1\n"
             "        entity:destroy()\n"
-            "        assert(entity:valid())\n"
+            "        assert(entity:valid() and entity.marker == 42)\n"
+            "        destroyed = (destroyed or 0) + 1\n"
             "        if fail_destroy then error('expected') end\n"
             "    end\n"
             "}\n"

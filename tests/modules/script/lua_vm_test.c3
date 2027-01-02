@@ -52,7 +52,6 @@ fn bool exercise(Allocator* tracking, Allocations* counts) @local
     Vm* vm = lua::create(tracking, &host);
     defer lua::destroy(vm);
     host.attach = &reattach;
-    host.user = vm;
     if (!lua::install(vm) || !lua::run(vm, SCRIPT, "=lua_script") ||
         !lua::install(vm) || !lua::run(vm, "assert(old_answer() == 42 and entity:valid())", "=rebind"))
     {
@@ -105,8 +104,7 @@ fn void bind_fixture(Binder* binder, void* user) @local
 
 fn bool reattach(Entity entity, ZString path, void* user) @local
 {
-    lua::forget(user, entity.id);
-    return true;
+    return entity.alive() && path == "new.lua";
 }
 
 fn int Utility.answer(self) meta::@Method => 42;
@@ -149,7 +147,7 @@ const String SCRIPT @local = `
     other.data = "other"
     assert(find("test").data == "original")
     entity:attach_module("new.lua")
-    assert(entity.data == nil and other.data == "other")
+    assert(entity.data == "original" and other.data == "other")
     assert(not pcall(entity.valid) and not pcall(function() return entity["name\0more"] end))
     assert(not pcall(function() return entity[1] end))
     assert(not pcall(function() entity.name = {} end))

@@ -11,7 +11,7 @@ struct Publication @local
     Handle* handle;
 }
 
-<* May run inside a Lua call when the host destroys or reattaches an entity. *>
+<* May run inside a Lua call when the host destroys an entity. *>
 fn void forget(Vm* vm, Id id)
 {
     if (!vm || id == (Id)0)

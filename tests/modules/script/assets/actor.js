@@ -39,8 +39,24 @@ export default {
         Timer.set(entity, Timer.new(0.1, "repeating"));
         Stopwatch.set(entity, Stopwatch.new());
         entity.child = spawn("/child.js");
+        const target = spawn();
+        target.name = "native";
+        const payload = { setups: 0, destroys: 0 };
+        target.payload = payload;
+        target.attach_module("/child.js");
+        target.attach_module("/child.js");
+        if (Entity.find("native").payload !== payload || payload.setups !== 2 || payload.destroys !== 1) {
+            throw Error("Lost entity fields during attachment");
+        }
+        entity.target = target;
+        entity.weak = new WeakRef(payload);
     },
     update(entity) {
+        if (entity.target.valid() || entity.weak.deref() !== undefined) throw Error("Native destroy retained fields");
+        for (const access of [() => entity.target.payload, () => entity.target.payload = {}]) {
+            try { access(); } catch { continue; }
+            throw Error("Accessed a destroyed entity");
+        }
         const timer = Timer.get(entity).tick();
         if (window.dt !== timer.duration) throw new Error("Window clock differs from Timer");
         if (!timer.just_finished || timer.times_finished_this_tick !== 1 ||

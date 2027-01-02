@@ -1,12 +1,10 @@
 module glint::modules::script;
 import glint::core, glint::ecs, glint::meta, glint::modules::assets, glint::platform::log, glint::vfs, luau;
 
-<* Manager-owned ECS component. The registry reference pins this entity's table until removal. *>
+<* Manager-owned ECS component. Script fields belong to the entity in its VM. *>
 struct Behavior meta::@Component("gscript_behavior_Behavior")
 {
     ScriptAsset* asset meta::@Ignore;
-    Lua* lua meta::@Ignore;
-    RegistryKey state_ref meta::@Ignore;
 }
 
 struct Snapshot @private
@@ -66,7 +64,7 @@ fn Behaviors* new_behavior(Runtime* rt, World* world, Vfs* vfs, Cache* cache) @e
         core::free(allocator, b);
         return null;
     }
-    b.component = world.@register_component(Behavior, &release_state);
+    b.component = world.@register_component(Behavior);
     if (!b.component || !register_scripts(b))
     {
         world.unobserve_destroy(&on_native_destroy, b);
@@ -80,7 +78,7 @@ fn Behaviors* new_behavior(Runtime* rt, World* world, Vfs* vfs, Cache* cache) @e
 }
 
 <*
- Load before replacing an existing behavior. Each attachment owns a fresh state table.
+ Load before replacing an existing behavior. Both hooks see the same entity fields.
  Initial load and allocation failures leave one diagnostic on the runtime stack.
 *>
 fn bool behavior_attach(Behaviors* b, Entity entity, ZString path) @export("gscript_behavior_attach")
@@ -102,22 +100,12 @@ fn bool behavior_attach(Behaviors* b, Entity entity, ZString path) @export("gscr
     detach_behavior(b, entity);
     if (!entity.alive() || !reserve_entry(b)) return fail(lua, "entity was destroyed or behavior allocation failed");
 
-    Behavior component = { .asset = asset, .lua = lua };
-    if (b.backend.js || b.backend.native)
-    {
-        component.lua = null;
-    }
-    else if (catch lua.exec_raw(&create_state, &component))
-    {
-        return false;
-    }
+    Behavior component = { .asset = asset };
     if (!entity.set(b.component, &component))
     {
-        release_state(&component);
         return fail(lua, "behavior component allocation failed");
     }
 
-    forget_entity(b.rt, entity);
     b.items[b.count++] = { .key = { entity.id, ++b.version }, .asset = asset };
     asset.attachments++;
     call_behavior(b, asset, "setup", entity);
@@ -192,7 +180,6 @@ fn bool behavior_destroy(Allocator* allocator, Behaviors* b) @export("gscript_be
         {
             remove_entry(b, index);
         }
-        forget_entity(b.rt, entity);
     }
     if (!assets::unregister(allocator, b.cache, "lua"))
     {
@@ -207,20 +194,6 @@ fn bool behavior_destroy(Allocator* allocator, Behaviors* b) @export("gscript_be
     core::free(allocator, b.items);
     core::free(allocator, b);
     return true;
-}
-
-fn int create_state(Lua* lua) @local
-{
-    Behavior* component = lua.context();
-    lua.create_table();
-    component.state_ref = lua.create_registry_value();
-    return 0;
-}
-
-fn void release_state(void* value) @local
-{
-    Behavior* component = value;
-    if (component.lua) component.lua.remove_registry_value(component.state_ref);
 }
 
 <* Return count for a missing ID. Callbacks can move entries, so never retain a row across a call. *>
@@ -246,7 +219,7 @@ fn bool reserve_entry(Behaviors* self) @local
 }
 
 <*
- Swap the final entry into the removed slot. The ECS destructor releases the table.
+ Swap the final entry into the removed slot.
  @require index < self.count : "Only live behavior rows can be removed."
 *>
 fn void remove_entry(Behaviors* self, usz index) @local
@@ -300,8 +273,8 @@ fn bool on_destroy(Entity entity, void* user) @local
 fn void on_native_destroy(Entity entity, void* user) @local
 {
     Behaviors* b = user;
-    usz index    = find_entry(b, entity.id);
-    if (index < b.count && b.items[index].destroying) return;
+    // A replacement's destroy hook can itself destroy the entity. Detachment
+    // guards against reentry, but the dying generation still needs cleanup.
     detach_behavior(b, entity);
     forget_entity(b.rt, entity);
 }

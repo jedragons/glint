@@ -5,6 +5,7 @@ interface Entity {
     [key: string]: unknown;
     valid(): boolean;
     destroy(): void;
+    /** Replaces the behavior and runs setup, preserving entity fields. */
     attach_module(path: string): void;
 }
 
