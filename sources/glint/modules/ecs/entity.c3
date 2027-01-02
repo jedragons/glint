@@ -1,5 +1,5 @@
 module glint::modules::ecs;
-import glint::ecs, glint::meta, glint::modules::names;
+import glint::ecs @public, glint::meta, glint::modules::names;
 
 faultdef ENTITY_NOT_FOUND, NAME_UNAVAILABLE;
 
@@ -29,3 +29,15 @@ fn void? Entity.set_name(&self, OptionalArg{ZString} name) meta::@Set("name")
 {
     if (!names::set(*self, name.present ? name.value : null)) return NAME_UNAVAILABLE~;
 }
+
+<*
+ Check the world, slot and generation. Empty handles and stale IDs return false.
+ An entity remains live while its pre-destroy observer runs.
+*>
+fn bool Entity.alive(self) meta::@Alive @export("gecs_Entity_alive") => ecs::entity_alive(self);
+
+<*
+ Notify the observer, remove components and invalidate the handle before recycling its slot.
+ Stale handles and recursive calls for the same entity have no effect.
+*>
+fn void Entity.destroy(self) meta::@Method @export("gecs_Entity_destroy") => ecs::destroy_entity(self);
