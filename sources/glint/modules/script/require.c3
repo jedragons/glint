@@ -1,5 +1,5 @@
 module glint::modules::script;
-import glint::core, glint::modules::assets, glint::platform::log, glint::vfs, luau, luau::raw;
+import glint::core, glint::modules::assets, glint::platform::log, glint::vfs, glint::modules::script::bridge;
 
 struct ScriptAsset
 {
@@ -17,8 +17,8 @@ struct ScriptAsset
 <* The dependency list belongs to the code that captured these imports. *>
 struct Exports @private
 {
-    RegistryKey reference;
-    bool table;
+    ScriptRef reference;
+    bool callable;
     Dependency* imports;
 }
 
@@ -39,45 +39,51 @@ fn ScriptAsset* load_behavior(Behaviors* b, ZString path) @private
     ScriptAsset* asset = find_script(b, path);
     if (!asset)
     {
-        fail(b.rt.lua, "could not load behavior script or register its watcher");
+        fail(b.rt, "could not load behavior script or register its watcher");
         return null;
     }
     if (!evaluate(b, asset, &asset.live, true)) return null;
     return asset;
 }
 
-<* Resolve from the calling Luau function, even when require runs long after initialization. *>
-fn int require_module(Lua* lua) @private
+<* Import a VFS module in the caller's runtime. The cache owns the returned reference. *>
+fn int import_script(void* loader, String from, String name) @private
 {
-    Runtime* rt = lua.capture();
+    Runtime* rt = loader;
     Behaviors* b = rt.behaviors;
-    String name = check_name(lua, 1).str_view();
-    if (require_singleton(lua, b ? b.world : rt.host.world, name) || require_type(rt, lua, name))
-    {
-        return 1;
-    }
     if (!b)
     {
-        lua.raisef("cannot resolve module '%s': file imports require an active script service", name.ptr);
+        rt.host.fail("cannot resolve module '%s': file imports require an active script service", name);
+        return 0;
     }
-    if (b.backend.js || b.backend.native) lua.raise("require needs a Luau behavior runtime");
-    String from = caller_path(lua);
     ScriptAsset* asset = resolve_script(b, from, name);
-    if (!asset) lua.raisef("cannot resolve module '%s' from '%s'", name.ptr, from.ptr);
-    if (asset.loading) lua.raisef("cyclic require of '%s'", asset.path);
+    if (!asset)
+    {
+        rt.host.fail("cannot resolve module '%s' from '%s'", name, from);
+        return 0;
+    }
+    if (asset.loading)
+    {
+        rt.host.fail("cyclic require of '%s'", asset.path);
+        return 0;
+    }
 
     // Record the edge before evaluation so an edit can revive a disabled callback.
     if (b.importer && !add_dependency(b, b.importer, asset))
     {
-        lua.raise("could not track module dependency");
+        rt.host.fail("could not track module dependency");
+        return 0;
     }
     // Late imports may never be reached while re-evaluating the top-level code.
     if (!b.importer || !b.importer.loading) asset.dynamic = true;
 
     Exports* exports = current_exports(b, asset);
-    if (!evaluate(b, asset, exports, false)) lua.rethrow();
-    lua.registry_value(exports.reference);
-    return 1;
+    if (!evaluate(b, asset, exports, false))
+    {
+        rt.host.fail("%s", script::error(rt));
+        return 0;
+    }
+    return (int)exports.reference;
 }
 
 <*
@@ -92,8 +98,6 @@ fn void reload_scripts(Behaviors* b) @private
     defer b.reloading = false;
     mark_importers(b);
 
-    Lua* lua = b.rt.lua;
-    int top = lua.top();
     // The asset list stays stable even if a script destroys an entity during initialization.
     for (ScriptAsset* asset = b.scripts; asset; asset = asset.next)
     {
@@ -101,7 +105,7 @@ fn void reload_scripts(Behaviors* b) @private
         if (!asset.attachments && !asset.dynamic) continue;
         if (!evaluate(b, asset, &asset.staged, asset.attachments != 0))
         {
-            report_error(lua, asset.path, top, "module reload failed");
+            report_error(b.rt, asset.path, "module reload failed");
             finish_reload(b, false);
             return;
         }
@@ -173,18 +177,17 @@ fn bool add_dependency(Behaviors* b, ScriptAsset* parent, ScriptAsset* asset) @l
 <* Execute under VM protection so a thrown error cannot strand native memory or a loading flag. *>
 fn bool evaluate(Behaviors* b, ScriptAsset* asset, Exports* exports, bool behavior) @local
 {
-    Lua* lua = b.rt.lua;
-    if (asset.loading) return fail(lua, "cyclic behavior load");
+    if (asset.loading) return fail(b.rt, "cyclic behavior load");
     if (exports.reference)
     {
-        return !behavior || exports.table || fail(lua, "behavior script must return a table");
+        return !behavior || exports.callable || fail(b.rt, "cached module cannot be used as a behavior");
     }
 
     usz length;
     char* source = vfs::read(b.allocator, b.vfs, asset.path, &length);
-    if (!source) return fail(lua, "could not read script");
+    if (!source) return fail(b.rt, "could not read script");
     defer core::free(b.allocator, source);
-    if (length > (usz)sz::max) return fail(lua, "script source is too large");
+    if (length > (usz)sz::max) return fail(b.rt, "script source is too large");
 
     // Failed first loads keep their dependency edges until the next attempt.
     release_exports(b, exports);
@@ -193,30 +196,13 @@ fn bool evaluate(Behaviors* b, ScriptAsset* asset, Exports* exports, bool behavi
     asset.loading = true;
     defer b.importer = parent;
     defer asset.loading = false;
-    if (b.backend.js || b.backend.native)
-    {
-        return b.backend.load(lua, (String)source[:(sz)length], asset.path, exports);
-    }
-    if (catch lua.exec((String)source[:(sz)length], asset.path, &save_exports, exports)) return false;
-    if (behavior && !exports.table)
-    {
-        release_exports(b, exports);
-        return fail(lua, "behavior script must return a table");
-    }
-    return true;
-}
-
-fn void save_exports(Lua* lua, void* context) @local
-{
-    if (lua.is_nil(-1)) lua.raise("required module must return a non-nil value");
-    Exports* exports = context;
-    exports.table = lua.is_table(-1);
-    exports.reference = lua.create_registry_value();
+    exports.reference = b.rt.backend.load(b.rt, (String)source[:(sz)length], asset.path, behavior, &exports.callable);
+    return exports.reference != 0;
 }
 
 fn void release_exports(Behaviors* b, Exports* exports) @local
 {
-    if (exports.reference) b.backend.release(b.rt.lua, exports.reference);
+    release_module(b.allocator, b.rt, exports.reference);
     while (exports.imports)
     {
         Dependency* dep = exports.imports;
@@ -224,18 +210,6 @@ fn void release_exports(Behaviors* b, Exports* exports) @local
         core::free(b.allocator, dep);
     }
     *exports = {};
-}
-
-fn String caller_path(Lua* lua) @local
-{
-    raw::Debug info;
-    for (int level = 1; raw::lua_getinfo(lua, level, "s", &info); level++)
-    {
-        if (!info.source) continue;
-        String path = info.source.str_view().strip_prefix("@");
-        if (path.starts_with("/")) return path;
-    }
-    return "/";
 }
 
 <* Expand aliases before normalization so all spellings share one cache entry and watcher. *>
@@ -267,11 +241,11 @@ fn ScriptAsset* resolve_script(Behaviors* b, String from, String name) @local
     {
         if (!name.starts_with("./") && !name.starts_with("../")) return null;
         // In init.luau, ./ addresses package siblings and @self/ addresses children.
-        if (from.ends_with("/init.luau") || from.ends_with("/init.lua")) base = dirname(base);
+        if (b.rt.language != QUICKJS && (from.ends_with("/init.luau") || from.ends_with("/init.lua"))) base = dirname(base);
     }
     if (!name.len || name.ends_with("/") || name.contains_char('\\') || name.contains_char(':')) return null;
 
-    usz capacity = (usz)base.len + (usz)name.len + 12;
+    usz capacity = (usz)base.len + (usz)name.len + 13;
     if (capacity > (usz)sz::max) return null;
     char* buffer = core::alloc(b.allocator, capacity);
     if (!buffer) return null;
@@ -298,9 +272,19 @@ fn ScriptAsset* resolve_script(Behaviors* b, String from, String name) @local
     }
 
     String target = (String)path[:length];
-    bool explicit = target.ends_with(".luau") || target.ends_with(".lua");
-    String[] suffixes = { ".luau", ".lua", "/init.luau", "/init.lua" };
-    if (explicit) suffixes = { "" };
+    String[] suffixes;
+    switch (b.rt.language)
+    {
+        case LUAU:
+            suffixes = { ".luau", ".lua", "/init.luau", "/init.lua" };
+            if (target.ends_with(".luau") || target.ends_with(".lua")) suffixes = { "" };
+        case LUA:
+            suffixes = { ".lua", "/init.lua" };
+            if (target.ends_with(".lua")) suffixes = { "" };
+        case QUICKJS:
+            suffixes = { ".js", ".mjs", "/index.js", "/index.mjs" };
+            if (target.ends_with(".js") || target.ends_with(".mjs")) suffixes = { "" };
+    }
     foreach (suffix : suffixes)
     {
         path[length:suffix.len] = suffix[..];

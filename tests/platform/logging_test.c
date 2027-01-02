@@ -1,4 +1,4 @@
-#include <glint/modules/script/bindings.h>
+#include <glint/modules/script/script.h>
 #include <glint/platform/logging.h>
 #include <glint/unit/unit.h>
 
@@ -19,7 +19,7 @@ typedef struct glog_test__Context {
     glog_test__Sink sink;
     glog_Level previous_level;
     galloc_Allocator* alloc;
-    gscript_lua_Runtime* script;
+    gscript_Runtime* script;
 } glog_test__Context;
 
 static bool glog_test__create(glog_test__Context* context, bool script);
@@ -180,7 +180,7 @@ static bool glog_test__create(glog_test__Context* context, bool script) {
     glog_set_callback(glog_test__capture, &context->sink);
     glog_set_level(GLOG_TRACE);
     if (script) {
-        context->script = gscript_lua_new(context->alloc);
+        context->script = gscript_new(context->alloc);
         if (!gunit_check("create script runtime", context->script != NULL)) {
             return false;
         }
@@ -191,14 +191,14 @@ static bool glog_test__create(glog_test__Context* context, bool script) {
 static void glog_test__free(void* user) {
     glog_test__Context* context = user;
     if (context->script != NULL) {
-        gscript_lua_destroy(context->alloc, context->script);
+        gscript_destroy(context->alloc, context->script);
     }
     glog_set_callback(NULL, NULL);
     glog_set_level(context->previous_level);
 }
 
 static bool glog_test__lua(glog_test__Context* context, const char* source) {
-    return gscript_lua_run(context->alloc, context->script, source, strlen(source), "log");
+    return gscript_run(context->alloc, context->script, source, strlen(source), "log");
 }
 
 static void glog_test__capture(glog_Level level, const char* format, va_list args, void* user) {

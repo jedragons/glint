@@ -78,7 +78,7 @@ const char* glint_error(const glint_Game* game);
 
 gecs_World* glint_world(glint_Game* game);
 
-gscript_lua_Runtime* glint_script(glint_Game* game);
+gscript_Runtime* glint_script(glint_Game* game);
 
 gvfs_Vfs* glint_vfs(glint_Game* game);
 

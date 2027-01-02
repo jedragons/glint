@@ -3,25 +3,6 @@ import glint::runtime, glint::ecs, glint::meta, glint::modules::script::bridge, 
 
 char imports_key @local;
 
-<*
- Install a complete selection before running game code. The runtime keeps
- the current registry. Native descriptors and borrowed module users must
- outlive the VM. As for bind_world, a failure leaves an error on the stack.
-*>
-fn bool install_modules(Runtime* rt, runtime::Modules* imported, Module[] modules = {})
-{
-    if (!rt)
-    {
-        return false;
-    }
-    if (!rt.host.prepare(imported, modules))
-    {
-        return fail(rt.lua, bridge::error(&rt.host));
-    }
-
-    return !rt.host.registry.count || @ok(rt.lua.exec_raw(&install_declarations, rt));
-}
-
 fn bool require_type(Runtime* rt, Lua* lua, String path) @private
 {
     ZString name = rt.host.import_name(path);
@@ -35,11 +16,17 @@ fn bool require_type(Runtime* rt, Lua* lua, String path) @private
     return true;
 }
 
-fn int install_declarations(Lua* lua) @local
+fn int install_declarations(Lua* lua) @private
 {
     Runtime* rt = lua.context();
     Registry* registry = &rt.host.registry;
     World* world = rt.host.world;
+    if (world)
+    {
+        lua.push_light_userdata(world);
+        bind_components(lua, lua.top());
+        lua.pop();
+    }
 
     // Prepare every value metatable before publishing any constructors.
     foreach (&entry : registry.entries())

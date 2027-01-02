@@ -1,5 +1,5 @@
 module glint::modules::script;
-import glint::core, glint::ecs, glint::meta, glint::modules::assets, glint::platform::log, glint::vfs, luau;
+import glint::core, glint::ecs, glint::meta, glint::modules::assets, glint::platform::log, glint::vfs;
 import std::core::mem;
 
 faultdef INVALID_BEHAVIOR_PATH, BEHAVIOR_ALLOCATION_FAILED, BEHAVIOR_ATTACH_FAILED;
@@ -38,7 +38,7 @@ struct Behaviors
     Vfs* vfs;
     Cache* cache;
     Component component;
-    BehaviorPath* request; // Native attach caller waiting for a diagnostic on the runtime stack.
+    BehaviorPath* request; // Native attach caller waiting for a diagnostic in the runtime.
     Entry* items;
     usz count;
     usz capacity;
@@ -48,7 +48,6 @@ struct Behaviors
     ScriptAsset* importer;
     bool changed;
     bool reloading;
-    Backend backend;
 }
 
 fn void? Behavior.init(&self, ZString path) meta::@Constructor
@@ -77,12 +76,11 @@ fn void? Behavior.attach(&self, Entity entity) meta::@OnAttach
     Behaviors* b = entity.world.destroy_observer_data(&on_native_destroy);
     if (!b || !self.path || b.shutting_down || b.reloading) return BEHAVIOR_ATTACH_FAILED~;
     ZString path = (ZString)(self.path + 1);
-    int top = b.rt.lua.top();
     self.asset = load_behavior(b, path);
     if (!self.asset)
     {
-        // The native attach API returns the loader diagnostic on its caller's stack.
-        if (b.request != self.path) report_error(b.rt.lua, path, top, "behavior load failed");
+        // The native attach API returns the loader diagnostic to its caller.
+        if (b.request != self.path) report_error(b.rt, path, "behavior load failed");
         return BEHAVIOR_ATTACH_FAILED~;
     }
     if (find_entry(b, entity.id) < b.count) return;
@@ -140,24 +138,23 @@ fn Behaviors* new_behavior(Runtime* rt, World* world, Vfs* vfs, Cache* cache) @e
 
 <*
  Load before replacing an existing behavior. Both hooks see the same entity fields.
- Initial load and allocation failures leave one diagnostic on the runtime stack.
+ Initial load and allocation failures leave one diagnostic in the runtime.
 *>
 fn bool behavior_attach(Behaviors* b, Entity entity, ZString path) @export("gscript_behavior_attach")
 {
     if (!b) return false;
-    Lua* lua = b.rt.lua;
-    if (!path || entity.world != b.world || !entity.alive()) return fail(lua, "invalid behavior path or entity");
-    if (b.shutting_down) return fail(lua, "cannot attach a behavior during shutdown");
-    if (b.reloading) return fail(lua, "cannot attach a behavior during module reload");
+    if (!path || entity.world != b.world || !entity.alive()) return fail(b.rt, "invalid behavior path or entity");
+    if (b.shutting_down) return fail(b.rt, "cannot attach a behavior during shutdown");
+    if (b.reloading) return fail(b.rt, "cannot attach a behavior during module reload");
     Behavior component;
-    if (catch copy_path(&component, b.allocator, path)) return fail(lua, "cannot copy behavior path");
-    int top = lua.top();
+    if (catch copy_path(&component, b.allocator, path)) return fail(b.rt, "cannot copy behavior path");
+    b.rt.diagnostic[0] = 0;
     BehaviorPath* parent = b.request;
     b.request = component.path;
     defer b.request = parent;
     if (entity.set(b.component, &component)) return true;
     component.destroy();
-    if (lua.top() == top) return fail(lua, "cannot attach behavior");
+    if (!b.rt.diagnostic[0]) return fail(b.rt, "cannot attach behavior");
     return false;
 }
 
@@ -174,15 +171,15 @@ fn bool behavior_update(Allocator* allocator, Behaviors* b) @export("gscript_beh
 fn bool update(Allocator* allocator, Behaviors* b, bool poll) @private
 {
     if (!b) return false;
-    if (b.importer || b.reloading) return fail(b.rt.lua, "cannot update behaviors recursively");
+    if (b.importer || b.reloading) return fail(b.rt, "cannot update behaviors recursively");
     if (poll) assets::poll(allocator, b.cache);
     if (b.changed) reload_scripts(b);
 
     usz count = b.count;
     if (!count) return true;
-    if (count > usz::max / Snapshot::size) return fail(b.rt.lua, "too many behaviors");
+    if (count > usz::max / Snapshot::size) return fail(b.rt, "too many behaviors");
     Snapshot* snapshot = core::alloc(allocator, count * Snapshot::size);
-    if (!snapshot) return fail(b.rt.lua, "could not allocate behavior update list");
+    if (!snapshot) return fail(b.rt, "could not allocate behavior update list");
     defer core::free(allocator, snapshot);
     for (usz i = 0; i < count; i++) snapshot[i] = b.items[i].key;
     for (usz i = 0; i < count; i++)
@@ -233,7 +230,6 @@ fn bool behavior_destroy(Allocator* allocator, Behaviors* b) @export("gscript_be
     }
     b.rt.behaviors = null;
     b.world.unobserve_destroy(&on_native_destroy, b);
-    b.backend.close();
     core::free(allocator, b.items);
     core::free(allocator, b);
     return true;
@@ -296,22 +292,20 @@ fn void remove_entry(Behaviors* self, usz index) @local
 fn void call_behavior(Behaviors* self, ScriptAsset* asset, ZString callback, Entity entity) @local
 {
     if (asset.disabled) return;
-    Lua* lua = self.rt.lua;
-    int top  = lua.top();
     ScriptAsset* parent = self.importer;
     self.importer = asset;
-    bool ok = self.backend.call(self.rt, asset.live.reference, callback, entity);
+    bool ok = call_module(self.rt, asset.live.reference, callback, entity);
     self.importer = parent;
     if (ok) return;
-    report_error(lua, asset.path, top, "unknown script callback error");
+    report_error(self.rt, asset.path, "unknown script callback error");
     asset.disabled = true;
 }
 
-fn void report_error(Lua* lua, ZString path, int top, ZString fallback) @private
+fn void report_error(Runtime* rt, ZString path, ZString fallback) @private
 {
-    ZString message = lua.error_message(fallback, top);
+    ZString message = rt.diagnostic[0] ? error(rt) : fallback;
     log::log(log::Level.ERROR, "[script] %s: %s", path, message);
-    lua.set_top(top);
+    rt.diagnostic[0] = 0;
 }
 
 fn void on_native_destroy(Entity entity, void* user) @local

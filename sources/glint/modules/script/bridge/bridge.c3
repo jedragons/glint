@@ -13,8 +13,10 @@ struct Host
     Allocator* allocator;
     void* loader;
     ImportFn import_script;
+    DestroyEntityFn destroy_entity;
 }
 
+alias DestroyEntityFn = fn bool(void* loader, Entity entity, Method* method);
 alias ImportFn = fn int(void* loader, String from, String name);
 alias Publish = fn bool(void* vm, ZString name, Handle* handle);
 

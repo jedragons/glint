@@ -1,25 +1,26 @@
 module glint::tests::declarations;
-import glint::ecs, glint::runtime, glint::modules::script::bridge, glint::modules::script::quickjs;
+import glint::ecs, glint::runtime, glint::modules::script, glint::tests::scripts;
 import std::io;
 
 fn void? exercise_javascript(World* world, runtime::Modules* imported, Owner* owner)
 {
-    bridge::Host host = { .world = world };
-    if (!host.prepare(imported)) return FAILED~;
-    defer host.registry.free();
-    Vm* vm = quickjs::create(world.mem(), &host);
-    if (!vm) return FAILED~;
-    defer quickjs::destroy(vm);
-    defer owner.alive = true;
-    if (!quickjs::install(vm) || !quickjs::run(vm, INITIAL, "fixture.js") || owner.references != 2)
+    script::Runtime* rt = script::new_runtime(world.mem(), script::Language.QUICKJS);
+    if (!rt)
     {
-        io::eprintfn("JavaScript fixture: %s (%d references)", quickjs::error(vm), owner.references);
+        return FAILED~;
+    }
+    defer script::destroy_runtime(world.mem(), rt);
+    defer owner.alive = true;
+    if (!script::bind_world(rt, world) || !script::install_modules(rt, imported) ||
+        !scripts::run_chunk(rt, INITIAL, "fixture.js") || owner.references != 2)
+    {
+        io::eprintfn("JavaScript fixture: %s (%d references)", script::error(rt), owner.references);
         return FAILED~;
     }
     owner.alive = false;
-    if (!world.remove_context(world.find_context("fixture.mixer")) || !quickjs::run(vm, STALE, "stale.js"))
+    if (!world.remove_context(world.find_context("fixture.mixer")) || !scripts::run_chunk(rt, STALE, "stale.js"))
     {
-        io::eprintfn("JavaScript stale handles: %s", quickjs::error(vm));
+        io::eprintfn("JavaScript stale handles: %s", script::error(rt));
         return FAILED~;
     }
 }

@@ -1,102 +1,60 @@
 module glint::modules::script;
-import glint::ecs, glint::runtime, glint::modules::script::bridge;
-import glint::modules::script::quickjs, glint::modules::script::lua;
-import luau;
+import glint::ecs;
 
-// Each behavior manager owns one reference space for its entire lifetime.
-// The Luau runtime also provides the existing module services and diagnostic stack.
+enum Language : int
+{
+    LUAU,
+    LUA,
+    QUICKJS,
+}
+
+<* Opaque within one runtime. Zero always denotes failure or an empty slot. *>
+alias ScriptRef = int;
+
+alias StartVm = fn bool(Runtime* rt);
+alias CloseVm = fn void(Runtime* rt);
+alias RunChunk = fn bool(Runtime* rt, String source, ZString path);
+alias LoadExport = fn ScriptRef(Runtime* rt, String source, ZString path, bool behavior, bool* callable);
+alias CallExport = fn bool(Runtime* rt, ScriptRef ref, ZString callback, Entity entity);
+alias ReleaseExport = fn void(Runtime* rt, ScriptRef ref);
+alias ForgetEntity = fn void(Runtime* rt, Entity entity);
+
+<*
+ An adapter owns the VM in Runtime.vm and translates every exception into
+ a runtime diagnostic before returning. Only close may invalidate the VM.
+ A loaded export belongs to the caller until release, even during reload.
+*>
 struct Backend @private
 {
-    bridge::Host host;
-    quickjs::Vm* js;
-    lua::Vm* native;
+    StartVm open;
+    CloseVm close;
+    StartVm install;
+    RunChunk run;
+    LoadExport load;
+    CallExport call;
+    ReleaseExport release;
+    ForgetEntity forget;
 }
 
-fn bool start_backend(Behaviors* b, runtime::Modules* source, ZString path) @private
+fn Backend backend_for(Language language) @private
+{
+    switch (language)
+    {
+        case LUAU:
+            return luau_backend();
+        case LUA:
+            return lua_backend();
+        case QUICKJS:
+            return quickjs_backend();
+    }
+}
+
+fn Language language_for(ZString path) @private
 {
     String name = path ? path.str_view() : "";
-    bool javascript = name.ends_with(".js") || name.ends_with(".mjs");
-    if (!javascript && !name.ends_with(".lua"))
+    if (name.ends_with(".js") || name.ends_with(".mjs"))
     {
-        return install_modules(b.rt, source);
+        return QUICKJS;
     }
-    if (b.scripts || b.backend.js || b.backend.native)
-    {
-        return fail(b.rt.lua, "cannot change an active behavior runtime");
-    }
-
-    Backend* backend = &b.backend;
-    backend.host = { .world = b.world };
-    if (!backend.host.prepare(source))
-    {
-        return fail(b.rt.lua, bridge::error(&backend.host));
-    }
-    if (javascript)
-    {
-        backend.js = quickjs::create(b.allocator, &backend.host);
-        if (!backend.js) return fail(b.rt.lua, "cannot create QuickJS runtime");
-        return quickjs::install(backend.js) || fail(b.rt.lua, quickjs::error(backend.js));
-    }
-    backend.native = lua::create(b.allocator, &backend.host);
-    if (!backend.native) return fail(b.rt.lua, "cannot create Lua runtime");
-    return lua::install(backend.native) || fail(b.rt.lua, lua::error(backend.native));
-}
-
-fn void Backend.close(&self)
-{
-    if (self.js) quickjs::destroy(self.js);
-    if (self.native) lua::destroy(self.native);
-    if (self.host.registry.modules) self.host.registry.free();
-    *self = {};
-}
-
-fn bool Backend.load(&self, Lua* state, String source, ZString path, Exports* exports)
-{
-    if (self.js)
-    {
-        exports.reference = quickjs::load(self.js, source, path);
-        if (!exports.reference) return fail(state, quickjs::error(self.js));
-    }
-    else
-    {
-        exports.reference = lua::load(self.native, source, path);
-        if (!exports.reference) return fail(state, lua::error(self.native));
-    }
-    exports.table = true;
-    return true;
-}
-
-fn bool Backend.call(&self, Runtime* rt, int ref, ZString callback, Entity entity)
-{
-    if (self.js)
-    {
-        return quickjs::call(self.js, ref, callback, entity) || fail(rt.lua, quickjs::error(self.js));
-    }
-    if (self.native)
-    {
-        return lua::call(self.native, ref, callback, entity) || fail(rt.lua, lua::error(self.native));
-    }
-    return call_module(rt, ref, callback, entity);
-}
-
-fn void Backend.release(&self, Lua* state, int ref)
-{
-    if (self.js)
-    {
-        quickjs::release(self.js, ref);
-    }
-    else if (self.native)
-    {
-        lua::release(self.native, ref);
-    }
-    else
-    {
-        state.remove_registry_value(ref);
-    }
-}
-
-fn void Backend.forget(&self, Id id)
-{
-    if (self.js) quickjs::forget(self.js, id);
-    if (self.native) lua::forget(self.native, id);
+    return name.ends_with(".lua") ? Language.LUA : Language.LUAU;
 }

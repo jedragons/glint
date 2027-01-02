@@ -148,6 +148,10 @@ fn bool Handle.invoke(&self, Method* method, Value[] inputs, Value* out, ValueBu
             return false;
         }
         receiver = { self.type, data, self.type.size, null };
+        if (host.destroy_entity && self.is_entity() && method.name == "destroy")
+        {
+            return host.destroy_entity(host.loader, *(Entity*)data, method);
+        }
     }
     CallStatus status = method.invoke(receiver, args, (usz)count, result.data || method.fallible ? &result : null);
     if (status == ABSENT)

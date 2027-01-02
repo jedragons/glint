@@ -1,9 +1,8 @@
 #include "../core/test_allocator.h"
 
-#include "../modules/script/luau_test.h"
-
 #include <glint/modules/math/module.h>
 #include <glint/modules/script/module.h>
+#include <glint/modules/script/script.h>
 #include <glint/runtime/modules.h>
 #include <glint/unit/unit.h>
 
@@ -545,9 +544,10 @@ GUNIT_TEST(script_module_installs_reflected_math_values,
     gunit_assert("load modules", gmod_Modules_load(context.alloc, context.modules));
     const gscript_Service* service = gecs_context_get(context.world, GECS_CONTEXT(context.world, gscript_Service));
     gunit_assert("script runtime available", service != NULL && service->script != NULL);
+    const char source[] = "assert(Vec2 and Rect and Color and math.sqrt(9) == 3)";
     gunit_assert(
         "install math values alongside the standard math library",
-        gtest_luau_run_chunk(gscript_lua_state(service->script), "assert(Vec2 and Rect and Color and math.sqrt(9) == 3)")
+        gscript_run(context.alloc, service->script, source, sizeof(source) - 1, "reflected math")
     );
 )
 

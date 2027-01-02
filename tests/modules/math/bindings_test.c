@@ -1,16 +1,15 @@
-#include "../script/luau_test.h"
+#include "../script/runtime_test.h"
 
 #include <glint/core/alloc.h>
 #include <glint/modules/math/module.h>
 #include <glint/modules/script/script.h>
 #include <glint/unit/unit.h>
 
-#include <lua.h>
+#include <string.h>
 
 typedef struct gmath__TestContext {
     galloc_Allocator* alloc;
-    gscript_lua_Runtime* script;
-    lua_State* lua;
+    gscript_Runtime* script;
 } gmath__TestContext;
 
 static bool gmath__test_create(gmath__TestContext* context);
@@ -282,9 +281,8 @@ gunit_main();
 
 static bool gmath__test_create(gmath__TestContext* context) {
     context->alloc = galloc_malloc_allocator();
-    context->script = gscript_lua_new(context->alloc);
-    context->lua = gscript_lua_state(context->script);
-    if (!gunit_check("create Lua state", context->lua != NULL)) {
+    context->script = gscript_new(context->alloc);
+    if (!gunit_check("create script runtime", context->script != NULL)) {
         return false;
     }
     return gunit_check("register types", gtest_luau_install_module(context->script, gmath_module()));
@@ -292,14 +290,14 @@ static bool gmath__test_create(gmath__TestContext* context) {
 
 static void gmath__test_free(void* user) {
     gmath__TestContext* context = user;
-    gscript_lua_destroy(context->alloc, context->script);
+    gscript_destroy(context->alloc, context->script);
 }
 
 static bool gmath__test_run(gmath__TestContext* context, const char* source) {
-    if (gtest_luau_run_chunk(context->lua, source)) {
+    if (gscript_run(context->alloc, context->script, source, strlen(source), "math bindings")) {
         return true;
     }
 
-    const char* message = lua_tostring(context->lua, -1);
-    return gunit_check(message != NULL ? message : "Lua chunk failed", false);
+    const char* message = gscript_error(context->script);
+    return gunit_check(message != NULL ? message : "math bindings failed", false);
 }
