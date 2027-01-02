@@ -1,12 +1,9 @@
 module glint::modules::script;
-import glint::ecs, glint::modules::names, glint::platform::log, luau;
-
-struct EntityHandle @local luau::@Type("glint.Entity")
-{
-    Entity entity;
-}
+import glint::ecs, glint::meta, glint::modules::ecs, glint::modules::script::bridge, glint::platform::log;
+import luau, luau::raw;
 
 char runtime_key @private;
+char entity_operations @local;
 
 struct DestroyFrame @private
 {
@@ -14,10 +11,22 @@ struct DestroyFrame @private
     DestroyFrame* previous;
 }
 
-<* Install the entity metatable once per VM. Call from a protected Luau frame. *>
+<*
+ Native callbacks can push entities before the VM has a bound world.
+ @require lua != null
+*>
 fn void register_entity(Allocator* allocator, Lua* lua) @export("gscript_bindings_register_entity")
 {
-    lua.register_type(EntityHandle);
+    register_output(lua);
+    lua.create_table();
+    foreach (op : Operation::values)
+    {
+        if (op == NONE) continue;
+        lua.pack((int)op);
+        lua.create_c_function(op.key, &call_entity_component, 1);
+        lua.set_field(-2, op.key);
+    }
+    lua.set_registry_value_by_ptr(&entity_operations);
 }
 
 <* Install the global logging functions under VM protection. *>
@@ -34,13 +43,24 @@ fn void register_logging(Lua* lua) @export("gscript_bindings_register_logging")
 <* Push a generation-checked handle. The world must outlive the VM. *>
 fn void push_entity(Lua* lua, Entity entity) @export("gscript_bindings_push_entity")
 {
-    lua.pack((EntityHandle){ entity });
+    Host* host = script_host(lua);
+    if (!host.world) host.world = entity.world;
+
+    // Unlike native method results, a pushed token may already be stale or foreign.
+    // Preserve it for check_entity and let the bridge validate each script use.
+    Output* out = output(lua, host);
+    Handle* handle = host.create(OWNED, meta::describe(Entity));
+    if (!handle) lua.raise(bridge::error(host));
+    *(Entity*)handle.storage() = entity;
+    out.value.object(handle);
 }
 
 <* Check the userdata type. A correctly typed handle can still refer to a dead entity. *>
 fn Entity check_entity(Lua* lua, int index) @export("gscript_bindings_check_entity")
 {
-    return lua.borrow_userdata(EntityHandle, index).entity;
+    Handle* handle = lua.borrow_userdata(Output, index).value.handle;
+    if (!handle || !handle.is_entity()) lua.raise("expected an Entity");
+    return *(Entity*)handle.storage();
 }
 
 <* Require a live entity from the world that owns the component binding. *>
@@ -54,7 +74,7 @@ fn Entity check_live_entity(Lua* lua, World* world, int index = 1)
     return entity;
 }
 
-<* Bind spawn and name lookup to one borrowed world. Leave any initialization error on the stack. *>
+<* Install the ECS declarations for standalone runtimes before game modules are available. *>
 fn bool bind_world(Runtime* rt, World* world) @export("gscript_bindings_bind_world")
 {
     if (!rt || !world)
@@ -67,6 +87,13 @@ fn bool bind_world(Runtime* rt, World* world) @export("gscript_bindings_bind_wor
     }
     if (catch rt.lua.exec_raw(&bind_protected, world)) return false;
     rt.host.world = world;
+    if (rt.host.registry.find(meta::describe(Entity))) return true;
+    if (!install_modules(rt, null, { glint::modules::ecs::descriptor() }))
+    {
+        // A VM allocation can fail after prepare. A retry must publish the globals again.
+        if (rt.host.registry.find(meta::describe(Entity))) rt.host.registry.free();
+        return false;
+    }
     return true;
 }
 
@@ -124,14 +151,7 @@ fn int forget_protected(Lua* lua) @local
 fn int bind_protected(Lua* lua) @local
 {
     lua.push_light_userdata(lua.context());
-    int world_ctx = lua.top();
-    bind_components(lua, world_ctx);
-    lua.set_global_table("Entity", {
-        { "find", luau::wrap(&entity_find) },
-        { "try_find", luau::wrap(&entity_try_find) },
-    }, world_ctx);
-    lua.create_c_function("spawn", &spawn, 1);
-    lua.set_global("spawn");
+    bind_components(lua, lua.top());
     return 0;
 }
 
@@ -143,25 +163,50 @@ fn Runtime* runtime(Lua* lua) @private
     return rt;
 }
 
-fn bool EntityHandle.valid(&self) luau::@Method => self.entity.alive();
-
-fn int EntityHandle.get(&self, Lua* lua) luau::@Raw => entity_component(lua, self.entity, GET);
-
-fn int EntityHandle.try_get(&self, Lua* lua) luau::@Raw => entity_component(lua, self.entity, TRY_GET);
-
-fn int EntityHandle.has(&self, Lua* lua) luau::@Raw => entity_component(lua, self.entity, HAS);
-
-fn int EntityHandle.set(&self, Lua* lua) luau::@Raw => entity_component(lua, self.entity, SET);
-
-fn int EntityHandle.remove(&self, Lua* lua) luau::@Raw => entity_component(lua, self.entity, REMOVE);
-
-fn void EntityHandle.destroy(&self, Lua* lua) luau::@Method
+// Leave reflected properties and methods to the generic dispatcher. Script
+// fields keep their original keys, including non-string Luau values.
+fn bool entity_field(Lua* lua, Handle* handle, bool write) @private
 {
-    Entity entity = self.entity;
-    if (!entity.alive())
+    if (raw::lua_type(lua, 2) == raw::LUA_TSTRING)
     {
-        lua.raise("cannot destroy an invalid entity");
+        String key = lua.check_string(2);
+        foreach (&method : handle.type.methods)
+        {
+            if (method.kind != STATIC && method.name.str_view() == key) return false;
+        }
     }
+    Entity* entity = handle.resolve();
+    if (!entity) lua.raise(bridge::error(handle.host));
+    lua.registry_value_by_ptr(&entity_operations);
+    lua.duplicate(2);
+    lua.raw_get(-2);
+    if (!lua.is_nil(-1))
+    {
+        if (write) lua.raise("entity component operations are read-only");
+        return true;
+    }
+    lua.pop(2);
+    push_data(lua, *entity);
+    lua.duplicate(2);
+    if (write)
+    {
+        lua.duplicate(3);
+        lua.raw_set(-3);
+        return true;
+    }
+    lua.raw_get(-2);
+    return true;
+}
+
+fn int call_entity_component(Lua* lua) @local
+{
+    Operation op = (Operation)lua.check_int(luau::upvalue());
+    return entity_component(lua, check_entity(lua, 1), op);
+}
+
+fn int destroy_entity(Lua* lua, Handle* handle, Method* method) @private
+{
+    Entity entity = check_live_entity(lua, handle.host.world);
     Runtime* rt = runtime(lua);
     if (rt && rt.destroy_callback)
     {
@@ -169,7 +214,7 @@ fn void EntityHandle.destroy(&self, Lua* lua) luau::@Method
         {
             if (it.entity.world == entity.world && it.entity.id == entity.id)
             {
-                return;
+                return 0;
             }
         }
         // Restore the chain even if a native callback raises a VM error.
@@ -185,103 +230,12 @@ fn void EntityHandle.destroy(&self, Lua* lua) luau::@Method
     // The manager's native observer cleans up after the destroy hook, even
     // when the hook calls destroy again while the entity is still valid.
     bool observed = observes_destroy(rt, entity);
-    entity.destroy();
+    dispatch(lua, handle, method, 2);
     if (!observed && !entity.alive())
     {
         forget_entity(rt, entity);
     }
-}
-
-fn ZString EntityHandle.get_name(&self, Lua* lua) luau::@Get("name")
-{
-    if (!self.entity.alive())
-    {
-        lua.raise("cannot access fields of an invalid entity");
-    }
-    return names::get(self.entity);
-}
-
-fn void EntityHandle.set_name(&self, Lua* lua) luau::@Set("name")
-{
-    if (!self.entity.alive())
-    {
-        lua.raise("cannot modify fields of an invalid entity");
-    }
-    ZString name;
-    if (!lua.is_nil(3))
-    {
-        String bytes = lua.check_string(3);
-        name = (ZString)bytes.ptr;
-        if (name.len() != bytes.len)
-        {
-            lua.raise("entity name contains a zero byte");
-        }
-    }
-    if (!names::set(self.entity, name))
-    {
-        lua.raise("could not set entity name (duplicate name or allocation failure)");
-    }
-}
-
-fn int EntityHandle.luau_index(&self, Lua* lua)
-{
-    if (!self.entity.alive())
-    {
-        lua.raise("cannot access fields of an invalid entity");
-    }
-    push_data(lua, self.entity);
-    lua.duplicate(2);
-    lua.raw_get(-2);
-    return 1;
-}
-
-fn void EntityHandle.luau_newindex(&self, Lua* lua)
-{
-    if (!self.entity.alive())
-    {
-        lua.raise("cannot modify fields of an invalid entity");
-    }
-    push_data(lua, self.entity);
-    lua.duplicate(2);
-    lua.duplicate(3);
-    lua.raw_set(-3);
-}
-
-fn EntityHandle entity_find(Lua* lua, Ctx{World} ctx, ZString name) @local
-{
-    Entity entity = names::find(ctx.ptr, name);
-    if (!entity.id)
-    {
-        lua.raisef("entity with name '%s' does not exist", name);
-    }
-    return { entity };
-}
-
-fn Opt{EntityHandle} entity_try_find(Ctx{World} ctx, ZString name) @local
-{
-    Entity entity = names::find(ctx.ptr, name);
-    if (!entity.id)
-    {
-        return {};
-    }
-    return { { entity }, true };
-}
-
-fn int spawn(Lua* lua) @local
-{
-    if (lua.top() != 0)
-    {
-        lua.raise("spawn expects no arguments");
-    }
-    World* world = lua.capture();
-    // Allocate the userdata first so a VM allocation failure cannot orphan a native entity.
-    Entity* value = &lua.create_userdata(EntityHandle).entity;
-    *value = world.spawn();
-    if (!value.id)
-    {
-        lua.raise("could not create entity");
-    }
-    return 1;
+    return 0;
 }
 
 fn int destroy_protected(Lua* lua) @local

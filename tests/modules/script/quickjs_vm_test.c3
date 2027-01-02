@@ -18,6 +18,11 @@ fn bool exercise_vm(Allocator* memory) @local
     }
     defer world.free();
     Host host = { .world = world };
+    if (!host.prepare(null))
+    {
+        return false;
+    }
+    defer host.registry.free();
     Vm* vm = quickjs::create(memory, &host);
     if (!vm)
     {
@@ -36,7 +41,7 @@ fn bool exercise_vm(Allocator* memory) @local
             }
             throw Error("expected TypeError: " + message);
         }
-        const actor = spawn();
+        const actor = ecs.spawn();
         const valid = actor.valid;
         actor.state = { n: 7 };
         actor.read = () => actor.state.n;
@@ -46,16 +51,16 @@ fn bool exercise_vm(Allocator* memory) @local
         rejects(() => actor[sym] = 1, "symbol properties");
         rejects(() => actor["state\0extra"], "cannot contain NUL");
         rejects(() => actor["state\0extra"] = 2, "cannot contain NUL");
-        rejects(() => spawn({}), "unsupported argument 1 to spawn");
-        rejects(() => spawn(null), "spawn expects no arguments");
-        rejects(() => spawn(undefined), "spawn expects no arguments");
-        rejects(() => spawn("actor.js"), "spawn expects no arguments");
+        rejects(() => ecs.spawn({}), "unsupported argument 1 to spawn");
+        rejects(() => ecs.spawn(null), "spawn expects 0 arguments");
+        rejects(() => ecs.spawn(undefined), "spawn expects 0 arguments");
+        rejects(() => ecs.spawn("actor.js"), "spawn expects 0 arguments");
         rejects(() => log_fatal("handle:", actor, 42, true), "handle: [object Glint] 42 true");
         rejects(() => log_debug("first", { toString() { throw TypeError("conversion"); } }), "conversion");
         actor.destroy();
         if (valid()) throw Error("stale handle");
     `;
-    if (!quickjs::run(vm, SCRIPT, "handles.js") || quickjs::run(vm, "spawn('ok', {})", "bad.js") ||
+    if (!quickjs::run(vm, SCRIPT, "handles.js") || quickjs::run(vm, "ecs.spawn('ok', {})", "bad.js") ||
         !quickjs::error(vm).str_view().contains("TypeError: unsupported argument 2 to spawn"))
     {
         return false;

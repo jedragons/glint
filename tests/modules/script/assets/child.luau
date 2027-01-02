@@ -15,9 +15,9 @@ return {
     destroy = function(entity)
         if entity.name == "native" then
             entity.payload.destroys = entity.payload.destroys + 1
-            if entity.payload.destroys == 3 then spawn().name = "detached" end
+            if entity.payload.destroys == 3 then ecs.spawn().name = "detached" end
             return
         end
-        spawn().name = "finished"
+        ecs.spawn().name = "finished"
     end,
 }

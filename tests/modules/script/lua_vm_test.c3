@@ -125,8 +125,8 @@ const String SCRIPT @local = `
     assert(not pcall(require, "./file") and not pcall(require, 2))
     assert(not pcall(require, "@glint/lua_fixture/Scalar\0more"))
     assert(math.sqrt(4) == 2 and utf8.len("abc") == 3 and table.concat({"a", "b"}) == "ab")
-    assert(not pcall(spawn, {}) and not pcall(spawn, function() end))
-    assert(not pcall(spawn, nil) and not pcall(spawn, "new.lua"))
+    assert(not pcall(ecs.spawn, {}) and not pcall(ecs.spawn, function() end))
+    assert(not pcall(ecs.spawn, nil) and not pcall(ecs.spawn, "new.lua"))
     old_answer = utility.answer
     assert(old_answer() == 42)
     local make = Scalar.new
@@ -134,12 +134,12 @@ const String SCRIPT @local = `
     assert((a + b).value == 8 and (a - b).value == 4 and (a * b).value == 12 and (a / b).value == 3)
     a.value = 42
     assert(a.value == 42 and not pcall(function() a.value = {} end))
-    entity = spawn()
+    entity = ecs.spawn()
     entity.name = "test"
     local find = Entity.find
     assert(entity.name == "test" and find("test"):valid() and Entity.try_find("unknown") == nil)
     entity.data = "original"
-    local other = spawn()
+    local other = ecs.spawn()
     other.data = "other"
     assert(find("test").data == "original")
     -- This standalone VM has bindings but no behavior manager.

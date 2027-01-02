@@ -133,7 +133,7 @@ const String ARITHMETIC = `
     assert(not pcall(function() return 2 * view end))
     assert(not pcall(savedScale, {n = 3}, 2))
     assert(not pcall(savedSub, a, {n = 3}))
-    local other = spawn()
+    local other = ecs.spawn()
     assert(not pcall(savedSub, other, view))
     assert(not pcall(savedSub, view, other))
     assert(not pcall(savedSub, a))

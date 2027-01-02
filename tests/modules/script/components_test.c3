@@ -125,7 +125,7 @@ const String STATICS = `
     local ok, err = pcall(offset, p, 1)
     assert(not ok and string.find(err, "game.Stats.offset expects 3 arguments", 1, true))
     assert(not pcall(offset, p, false, 1))
-    local e = spawn()
+    local e = ecs.spawn()
     local s = Stats.set(e)
     assert(s.health == 0 and Stats.set(e, nil).health == 0)
     assert(not pcall(function() return s.offset end))
@@ -148,7 +148,7 @@ const String RESULTS = `
     assert(not ok and string.find(err, "game.Stats.lookup", 1, true) and string.find(err, "INVALID_INDEX", 1, true))
     assert(not pcall(Stats.lookup, false))
 
-    local s = Stats.set(spawn())
+    local s = Stats.set(ecs.spawn())
     assert(s.available == nil)
     ok, err = pcall(s.requireHealth, s)
     assert(not ok and string.find(err, "game.Stats.requireHealth", 1, true) and string.find(err, "meta::NIL", 1, true))
@@ -161,7 +161,7 @@ const String RESULTS = `
 
 const String FIELDS = `
     local Stats = Component.find("game.Stats")
-    local e = spawn()
+    local e = ecs.spawn()
     assert(not Stats.has(e) and not pcall(Stats.get, e))
     assert(not pcall(Component.find, "Owned"))
     assert(not pcall(Component.find, "missing"))
@@ -203,7 +203,7 @@ const String FIELDS = `
 
 const String METHODS = `
     local Stats = Component.find("game.Stats")
-    local s = Stats.set(spawn())
+    local s = Stats.set(ecs.spawn())
     s.total = 7
     assert(s.health == 7 and s.total == 7)
     assert(s:add(3):add(-2) == s and s.total == 8)
@@ -216,21 +216,21 @@ const String METHODS = `
     assert(p.x == 6 and p.y == 4 and s.position.x == 6)
     assert(not pcall(function() s:move({x = 1}, "2") end))
     assert(s.position.x == 6)
-    local other = Component.find("Other").set(spawn())
+    local other = Component.find("Other").set(ecs.spawn())
     assert(not pcall(s.add, other, 5))
-    assert(not pcall(Stats.set, spawn(), other))
+    assert(not pcall(Stats.set, ecs.spawn(), other))
     assert(select("#", s:reset()) == 0 and not s.positive)
 `;
 
 const String LIFETIME = `
     local Stats = Component.find("game.Stats")
-    local first, e = spawn(), spawn()
+    local first, e = ecs.spawn(), ecs.spawn()
     Stats.set(first)
     local old = Stats.set(e, {health = 20})
     local add = old.add
     assert(add == Stats.get(e).add)
     Stats.remove(first)
-    for i = 1, 40 do assert(Stats.set(spawn(), old).health == 20) end
+    for i = 1, 40 do assert(Stats.set(ecs.spawn(), old).health == 20) end
     Stats.set(e, {health = 30})
     assert(old.health == 30 and add(old, 1).health == 31)
     Stats.remove(e)
@@ -242,7 +242,7 @@ const String LIFETIME = `
     assert(not pcall(Stats.set, e, old))
     assert(fresh.health == 0)
     e:destroy()
-    Stats.set(spawn())
+    Stats.set(ecs.spawn())
     assert(not pcall(function() return fresh.total end))
     assert(not pcall(Stats.set, e))
     assert(not pcall(Stats.get, e))
@@ -273,7 +273,7 @@ const String DETACHED = `
     savedAdd = s.add
     assert(savedAdd(s, 1) == s and s.health == 21 and s.positive)
 
-    local e = spawn()
+    local e = ecs.spawn()
     local attached = Stats.set(e, s)
     assert(attached ~= s and attached.add == savedAdd and attached.revision == 9)
     s.health = 0
@@ -304,7 +304,7 @@ const String AFTER_GC = `
     assert(savedAdd(snapshot, 2) == snapshot and snapshot.total == 17)
     local s = Stats.new(1, 0, 0, 0, 0, 1, false, "once", {x = 0, y = 0}, 2)
     assert(savedAdd(s, 1).health == 2 and s.revision == 2)
-    local e = spawn()
+    local e = ecs.spawn()
     local attached = Stats.set(e, snapshot)
     assert(savedAdd(attached, 3).health == 20 and snapshot.health == 17)
 `;

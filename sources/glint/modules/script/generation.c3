@@ -91,6 +91,11 @@ fn bool list_imports(ZString[] names) @local
         }
         String owner = entry.module_name.str_view().strip_prefix("glint.");
         io::printfn("%s.%s=%s", owner, entry.name, entry.name);
+        if (entry.type.name == "glint.ecs.Entity")
+        {
+            // Component.find is a handwritten companion to the reflected Entity namespace.
+            io::printfn("%s.Component=Component", owner);
+        }
         if (entry.global_name && entry.type.name.str_view().starts_with("glint."))
         {
             // luau-lsp resolves a directory before a same-named sibling file.

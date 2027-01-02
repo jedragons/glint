@@ -30,7 +30,7 @@ const String INITIAL @local = `
         try { fn(); } catch (_) { return; }
         throw Error("expected exception");
     }
-    const actor = spawn();
+    const actor = ecs.spawn();
     const timer = Component.find("glint.time.Timer");
     check(!actor.has(timer) && actor.try_get(timer) === null);
     check(actor.set(timer, 2, "once").duration === 2 && Timer.has(actor));

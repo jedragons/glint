@@ -5,15 +5,16 @@ import std::io;
 fn int run(int argc, char** argv) @export("gtest_script_game_run")
 {
     if (argc != 2) return 1;
+    bool passed = true;
     foreach (path : (ZString[]){ "/actor.luau", "/actor.js", "/actor.lua" })
     {
         if (!exercise((ZString)argv[1], path))
         {
             io::eprintfn("Behavior lifecycle failed for %s", path);
-            return 1;
+            passed = false;
         }
     }
-    return 0;
+    return passed ? 0 : 1;
 }
 
 fn bool exercise(ZString root, ZString path) @local

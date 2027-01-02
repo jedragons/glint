@@ -1,7 +1,8 @@
+local ecs = require("@glint/ecs")
 local game: BehaviorScript = {}
 
 local function spawnAt(position: Vec2): Entity
-	local entity = spawn()
+	local entity = ecs.spawn()
 	local transform: Transform2D = Transform2D.set(entity)
 	transform.position = position
 	return entity

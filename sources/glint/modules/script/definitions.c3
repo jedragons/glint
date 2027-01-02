@@ -186,12 +186,26 @@ fn void Writer.declaration(&self, Declaration* entry)
     {
         self.member(type, method);
     }
+    if (type.name == "glint.ecs.Entity")
+    {
+        self.entity_members();
+    }
     if (type.instance_only())
     {
         out.append_string("end\n");
         return;
     }
-    out.appendfn("%s\n\ndeclare %s: {", table ? "}" : "end", entry.name);
+    out.appendfn("%s\n", table ? "}" : "end");
+    if (type.kind == COMPONENT)
+    {
+        // Entity is often declared first. typeof(Timer) cannot refer forward to a global.
+        out.appendfn("declare %s: %sNamespace", entry.name, entry.name);
+        out.appendfn("export type %sNamespace = {", entry.name);
+    }
+    else
+    {
+        out.appendfn("declare %s: {", entry.name);
+    }
     foreach (item : type.constants)
     {
         self.key(item.name, "read ");
@@ -231,6 +245,29 @@ fn void Writer.declaration(&self, Declaration* entry)
     if (entry.global_name != null)
     {
         out.appendfn("declare %s: %s", entry.global_name, entry.name);
+    }
+}
+
+fn void Writer.entity_members(&self)
+{
+    DString* out = self.text;
+    out.append_string("    [string]: any\n");
+    foreach (entry : self.registry.entries())
+    {
+        if (entry.type.kind != COMPONENT) continue;
+        ZString name = entry.name;
+        out.appendfn("    function get(self, component: %sNamespace): %s", name, name);
+        out.appendfn("    function try_get(self, component: %sNamespace): %s?", name, name);
+        out.appendfn("    function has(self, component: %sNamespace): boolean", name);
+        out.appendfn("    function remove(self, component: %sNamespace): ()", name);
+        out.appendfn("    function set(self, component: %sNamespace, value: %s): %s", name, name, name);
+        foreach (&method : entry.type.methods)
+        {
+            if (method.constructor == NONE) continue;
+            out.appendf("    function set(self, component: %sNamespace", name);
+            self.arguments(method, true);
+            out.appendfn("): %s", name);
+        }
     }
 }
 

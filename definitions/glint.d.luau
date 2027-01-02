@@ -4,29 +4,12 @@
 -- module typing, or to the project's glint/ directory for scripts. Changes reload
 -- importers before update; keep persistent state on the entity across reloads.
 
--- Handles to one live entity share script fields. Reusing its slot starts with fresh fields.
-declare extern type Entity with
-    name: string?
-    [string]: any
-    function valid(self): boolean
-    -- Runs the destroy hook once. A rejected destroy leaves the entity alive.
-    function destroy(self): ()
-end
-
 -- The engine calls each supplied hook with the entity that owns the behavior.
 export type BehaviorScript = {
     setup: ((entity: Entity) -> ())?,
     update: ((entity: Entity) -> ())?,
     destroy: ((entity: Entity) -> ())?,
 }
-
-declare Entity: {
-    -- Raises an error when no entity has this name.
-    find: (name: string) -> Entity,
-    try_find: (name: string) -> Entity?,
-}
-
-declare function spawn(): Entity
 
 -- A detached value owns its data. A live attachment survives replacement but not removal.
 -- Nested values are table copies. Assign a table back to update a nested field.
@@ -112,7 +95,8 @@ declare Atlas: { load: (path: string) -> Atlas }
 declare extern type Behavior with
 end
 
-declare Behavior: {
+declare Behavior: BehaviorNamespace
+export type BehaviorNamespace = {
     new: (path: string) -> Behavior,
     set: ((entity: Entity, value: Behavior) -> Behavior)
         & ((entity: Entity, path: string) -> Behavior),
@@ -169,6 +153,45 @@ declare extern type Cursor with
     function disable(self): ()
     function enable(self): ()
 end
+
+export type Ecs = {
+    read spawn: () -> Entity,
+}
+
+declare Ecs: {
+}
+declare ecs: Ecs
+
+declare extern type Entity with
+    function valid(self): boolean
+    function destroy(self): ()
+    name: string?
+    [string]: any
+    function get(self, component: BehaviorNamespace): Behavior
+    function try_get(self, component: BehaviorNamespace): Behavior?
+    function has(self, component: BehaviorNamespace): boolean
+    function remove(self, component: BehaviorNamespace): ()
+    function set(self, component: BehaviorNamespace, value: Behavior): Behavior
+    function set(self, component: BehaviorNamespace, path: string): Behavior
+    function get(self, component: StopwatchNamespace): Stopwatch
+    function try_get(self, component: StopwatchNamespace): Stopwatch?
+    function has(self, component: StopwatchNamespace): boolean
+    function remove(self, component: StopwatchNamespace): ()
+    function set(self, component: StopwatchNamespace, value: Stopwatch): Stopwatch
+    function set(self, component: StopwatchNamespace): Stopwatch
+    function get(self, component: TimerNamespace): Timer
+    function try_get(self, component: TimerNamespace): Timer?
+    function has(self, component: TimerNamespace): boolean
+    function remove(self, component: TimerNamespace): ()
+    function set(self, component: TimerNamespace, value: Timer): Timer
+    function set(self, component: TimerNamespace): Timer
+    function set(self, component: TimerNamespace, duration: number, mode: TimerMode): Timer
+end
+
+declare Entity: {
+    find: (name: string) -> Entity,
+    try_find: (name: string) -> Entity?,
+}
 
 declare extern type Gamepad with
     function available(self, index: number): boolean
@@ -264,7 +287,8 @@ declare extern type Stopwatch with
     function is_paused(self): boolean
 end
 
-declare Stopwatch: {
+declare Stopwatch: StopwatchNamespace
+export type StopwatchNamespace = {
     new: () -> Stopwatch,
     set: ((entity: Entity, value: Stopwatch) -> Stopwatch)
         & ((entity: Entity) -> Stopwatch),
@@ -291,7 +315,8 @@ declare extern type Timer with
     elapsed: number
 end
 
-declare Timer: {
+declare Timer: TimerNamespace
+export type TimerNamespace = {
     new: (() -> Timer) & ((duration: number, mode: TimerMode) -> Timer),
     set: ((entity: Entity, value: Timer) -> Timer)
         & ((entity: Entity) -> Timer)

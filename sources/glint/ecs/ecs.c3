@@ -61,10 +61,10 @@ struct World
 <*
  A borrowed world pointer and a generation-checked ID. The world must outlive every use of this handle.
 *>
-struct Entity
+struct Entity meta::@Handle("glint.ecs.Entity")
 {
-    World* world;
-    Id id;
+    World* world meta::@Ignore;
+    Id id meta::@Ignore;
 }
 
 <*
@@ -404,7 +404,7 @@ fn uint Id.generation(self) => (uint)((ulong)self >> 32);
  Check the world, slot and generation. Empty handles and stale IDs return false.
  An entity remains live while its pre-destroy observer runs.
 *>
-fn bool Entity.alive(self) @export("gecs_Entity_alive")
+fn bool Entity.alive(self) meta::@Alive @export("gecs_Entity_alive")
 {
     uint index = self.id.index();
     if (!self.world || !index || index >= (usz)self.world.slots.len()) return false;
@@ -451,7 +451,7 @@ fn void World.unobserve_destroy(&self, EntityPredestroyFn callback, void* user) 
  Notify the observer, remove components and invalidate the handle before recycling its slot.
  Stale handles and recursive calls for the same entity have no effect.
 *>
-fn void Entity.destroy(self) @export("gecs_Entity_destroy")
+fn void Entity.destroy(self) meta::@Method @export("gecs_Entity_destroy")
 {
     World* w = self.world;
     uint index = self.id.index();

@@ -2,6 +2,7 @@ module glint::modules::script;
 import glint::ecs, glint::meta, glint::modules::script::bridge, luau, luau::raw;
 
 char component_types @local;
+char component_namespace @private;
 
 struct ComponentBinding @local
 {
@@ -96,7 +97,7 @@ fn void check_result_type(Lua* lua, Host* host, TypeDesc* type) @private
     }
 }
 
-fn void bind_components(Lua* lua, int world_ctx) @private
+fn void register_output(Lua* lua) @private
 {
     if (lua.create_metatable(Output::get_tag("luau")))
     {
@@ -104,7 +105,13 @@ fn void bind_components(Lua* lua, int world_ctx) @private
         lua.set("__metatable", "glint.Component");
     }
     lua.pop();
+}
+
+fn void bind_components(Lua* lua, int world_ctx) @private
+{
     lua.set_global_table("Component", { { "find", &find_component } }, world_ctx);
+    raw::lua_getglobal(lua, "Component");
+    lua.set_registry_value_by_ptr(&component_namespace);
 }
 
 fn int find_component(Lua* lua) @local
@@ -244,6 +251,7 @@ fn int component_index(Lua* lua) @local
 {
     Output* object = lua.pointer(1);
     Handle* self = object.value.handle;
+    if (self.is_entity() && entity_field(lua, self, false)) return 1;
     ZString key = check_name(lua, 2);
     Output local;
     Member member = self.type.member(key);
@@ -269,7 +277,9 @@ fn int component_index(Lua* lua) @local
 fn int component_newindex(Lua* lua) @local
 {
     Output* object = lua.pointer(1);
-    return write_member(lua, object.value.handle);
+    Handle* self = object.value.handle;
+    if (self.is_entity() && entity_field(lua, self, true)) return 0;
+    return write_member(lua, self);
 }
 
 fn int call_method(Lua* lua) @local
@@ -279,6 +289,10 @@ fn int call_method(Lua* lua) @local
     if (self.type.method(method.name, METHOD) != method)
     {
         lua.raisef("invalid %s receiver for %s", self.type.name, method.name);
+    }
+    if (self.is_entity() && method.name == "destroy" && lua.top() == 1)
+    {
+        return destroy_entity(lua, self, method);
     }
     return dispatch(lua, self, method, 2);
 }

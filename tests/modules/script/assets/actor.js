@@ -3,6 +3,14 @@ import timerType from "@glint/time/Timer";
 import { Vec2 as vector } from "@glint/math/Vec2";
 import devices from "@glint/input";
 import { window as display } from "@glint/window";
+import entities from "@glint/ecs";
+import entityType from "@glint/ecs/Entity";
+import components from "@glint/ecs/Component";
+import behaviorType from "@glint/script/Behavior";
+
+if (ecs !== entities || entityType !== Entity || components !== Component || behaviorType !== Behavior) {
+    throw new Error("Missing ECS imports");
+}
 
 if (score !== Score || namedScore !== Score || score.new(42).points !== 42) throw new Error("Missing game binding");
 if (timerType !== Timer || vector !== Vec2 || devices !== input || display !== window) {
@@ -39,9 +47,9 @@ export default {
         Timer.set(entity, Timer.new(0.1, "repeating"));
         Stopwatch.set(entity, Stopwatch.new());
         const child = Behavior.new("/child.js");
-        entity.child = spawn();
+        entity.child = ecs.spawn();
         entity.child.set(Behavior, "/child.js");
-        const target = spawn();
+        const target = ecs.spawn();
         target.name = "native";
         const payload = { setups: 0, destroys: 0 };
         target.payload = payload;
