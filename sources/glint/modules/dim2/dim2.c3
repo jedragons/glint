@@ -1,13 +1,18 @@
 module glint::modules::dim2;
-import glint::core, glint::ecs, glint::math, glint::vfs, luau;
+import glint::core, glint::ecs, glint::math, glint::meta, glint::vfs;
 import glint::modules::assets, glint::modules::render, glint::modules::texture;
 
-struct Transform
+struct Transform meta::@Component("glint.dim2.Transform2D") meta::@FieldConstructor
 {
-    Vec2 position;
-    Vec2 scale;
-    Vec2 origin;
-    float rotation luau::@Field;
+    Vec2 position meta::@View;
+    Vec2 scale meta::@View;
+    Vec2 origin meta::@View;
+    float rotation;
+}
+
+fn void Transform.identity(&self) meta::@DefaultConstructor
+{
+    *self = { .scale = { 1, 1 } };
 }
 
 fn Dim2* new_dim2(World* world, Vfs* vfs, Cache* cache) @export("gdim2_new")
@@ -24,12 +29,6 @@ fn Dim2* new_dim2(World* world, Vfs* vfs, Cache* cache) @export("gdim2_new")
     }
     dim.world = world;
     dim.vfs = vfs;
-    dim.bindings = new_bindings(alloc, dim);
-    if (!dim.bindings)
-    {
-        core::free(alloc, dim);
-        return null;
-    }
     dim.owns_cache = !cache;
     dim.cache = cache ? cache : assets::create(alloc);
     texture::Service* service = world.get_context(world.find_context("gtexture_Service"));
@@ -46,11 +45,12 @@ fn Dim2* new_dim2(World* world, Vfs* vfs, Cache* cache) @export("gdim2_new")
         dim.owns_textures = dim.textures != null;
     }
 
-    dim.transform = world.register_component("gdim2_Transform2D", Transform::size, null);
-    dim.sprite = world.register_component("gdim2__Sprite", Sprite::size, null);
-    dim.animated = world.register_component("gdim2__AnimatedSprite", AnimatedSprite::size, null);
+    dim.transform = world.@register_component(Transform);
+    dim.sprite = world.@register_component(Sprite);
+    dim.animated = world.@register_component(AnimatedSprite);
     if (!dim.transform || !dim.sprite || !dim.animated || !dim.cache || !dim.textures ||
-        !assets::register(alloc, dim.cache, ATLAS_TYPE, AtlasAsset::size, &cache_load, &cache_reload, &cache_unload, dim))
+        !assets::register(alloc, dim.cache, ATLAS_TYPE, AtlasAsset*::size,
+            &cache_load, &cache_reload, &cache_unload, dim))
     {
         release(alloc, dim);
         return null;
@@ -142,7 +142,6 @@ fn void release(Allocator* alloc, Dim2* dim) @local
     {
         assets::destroy(alloc, dim.cache);
     }
-    destroy_bindings(dim.bindings);
     core::free(alloc, dim);
 }
 

@@ -12,7 +12,6 @@
 #include <glint/modules/audio/dsp.h>
 #include <glint/modules/audio/module.h>
 #include <glint/modules/dim2/atlas.h>
-#include <glint/modules/dim2/bindings.h>
 #include <glint/modules/dim2/dim2.h>
 #include <glint/modules/dim2/module.h>
 #include <glint/modules/math/module.h>

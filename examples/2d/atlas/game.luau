@@ -1,4 +1,8 @@
 local ecs = require("@glint/ecs")
+local Atlas = require("@glint/dim2/Atlas")
+local Transform2D = require("@glint/dim2/Transform2D")
+local Sprite = require("@glint/dim2/Sprite")
+local AnimatedSprite = require("@glint/dim2/AnimatedSprite")
 local game: BehaviorScript = {}
 
 local function spawnAt(position: Vec2): Entity

@@ -1,6 +1,6 @@
 module glint::modules::dim2;
 import glint::ecs, glint::runtime, glint::vfs;
-import glint::modules::assets, glint::modules::math, glint::modules::script, glint::modules::texture;
+import glint::modules::assets, glint::modules::math, glint::modules::texture;
 import glint::modules::time, glint::modules::vfs, glint::modules::window;
 
 const ZString MODULE_NAME = "glint.dim2";
@@ -9,7 +9,6 @@ struct Host
 {
     Vfs* vfs;
     Cache* assets;
-    Runtime* script;
     float* delta_time;
     bool enabled;
 }
@@ -26,6 +25,7 @@ fn Module descriptor() @export("gdim2_module")
         .abi_version = runtime::ABI_VERSION,
         .struct_size = Module::size,
         .name = MODULE_NAME,
+        .bind = &bind,
         .import_deps = &import_dependencies,
         .load = &load,
         .unload = &unload,
@@ -39,10 +39,17 @@ fn Module descriptor() @export("gdim2_module")
 
 fn bool import_dependencies(Modules* modules, World* world, void* user) @local
 {
-    return runtime::import_module(world.mem(), modules, script::script_module()) &&
-        runtime::import_module(world.mem(), modules, window::descriptor()) &&
+    return runtime::import_module(world.mem(), modules, window::descriptor()) &&
         runtime::import_module(world.mem(), modules, texture::descriptor()) &&
         runtime::import_module(world.mem(), modules, math::descriptor());
+}
+
+fn void bind(Binder* binder, void* user) @local
+{
+    binder.@declare(Transform);
+    binder.@declare(Sprite);
+    binder.@declare(AnimatedSprite);
+    binder.@declare(AtlasRef);
 }
 
 fn bool load(World* world, void* user, char* error, usz size) @local
@@ -52,12 +59,6 @@ fn bool load(World* world, void* user, char* error, usz size) @local
     {
         return false;
     }
-    script::Service* scripts = world.get_context(world.find_context("gscript_Service"));
-    if (!scripts || !scripts.rt)
-    {
-        return false;
-    }
-
     Host* host = world.get_context(world.find_context("gdim2_Host"));
     Host configured;
     if (!host)
@@ -70,12 +71,11 @@ fn bool load(World* world, void* user, char* error, usz size) @local
         }
         configured = {
             .vfs = files.vfs,
-            .script = scripts.rt,
             .enabled = !config.headless,
         };
         host = &configured;
     }
-    if (!host.vfs || host.script != scripts.rt)
+    if (!host.vfs)
     {
         return false;
     }
@@ -88,11 +88,6 @@ fn bool load(World* world, void* user, char* error, usz size) @local
         service.instance = new_dim2(world, host.vfs, cache);
         if (!service.instance)
         {
-            return false;
-        }
-        if (!install(world.mem(), service.instance, host.script.lua))
-        {
-            destroy(world.mem(), service.instance);
             return false;
         }
     }
@@ -143,4 +138,4 @@ fn bool render_service(World* world, void* user, char* error, usz size) @local
     return true;
 }
 
-fn Service* get_service(World* world) @local => world.get_context(world.find_context("gdim2_Service"));
+fn Service* get_service(World* world) @private => world.get_context(world.find_context("gdim2_Service"));

@@ -33,18 +33,25 @@ function exerciseBindings(): void {
     // @ts-expect-error A borrowed object has no global type table.
     Dial.new();
 
-    const atlas: Atlas = Atlas.load("image");
-    const ticket: Ticket = Atlas.duplicate(Atlas.ticket());
+    const sheet: Atlas = Atlas.load("/atlas.json");
+    entity.set(Transform2D).position.x = 1;
+    entity.set(Sprite, sheet.sprite("frame"));
+    entity.set(AnimatedSprite, sheet.animation("walk"));
+    // @ts-expect-error Static and animated sprites have distinct component types.
+    entity.set(Sprite, sheet.animation("walk"));
+
+    const atlas: FixtureAtlas = FixtureAtlas.load("image");
+    const ticket: Ticket = FixtureAtlas.duplicate(FixtureAtlas.ticket());
     log_debug(ticket.valid(), ticket.number());
     // @ts-expect-error Tickets have no script constructor.
     Ticket.new();
     // @ts-expect-error The native serial is private.
     ticket.serial;
-    const sprite: Sprite = atlas.sprite("frame");
-    Sprite.set(entity, sprite);
-    const present: boolean = Sprite.has(entity);
-    log_trace(present, Sprite.get(entity).id, Atlas.inspect(atlas));
-    Sprite.remove(entity);
+    const sprite: FixtureSprite = atlas.sprite("frame");
+    FixtureSprite.set(entity, sprite);
+    const present: boolean = FixtureSprite.has(entity);
+    log_trace(present, FixtureSprite.get(entity).id, FixtureAtlas.inspect(atlas));
+    FixtureSprite.remove(entity);
 
     const options: FixtureOptions = FixtureOptions.make(null) ?? FixtureOptions.make() ?? FixtureOptions.new(true, 0);
     options.active = !options.default;
@@ -67,7 +74,7 @@ function exerciseBindings(): void {
     // @ts-expect-error Enum values are lowercase.
     const invalid: FixtureMode = "ONCE";
     // @ts-expect-error A resource is not a component.
-    Sprite.set(entity, atlas);
+    FixtureSprite.set(entity, atlas);
     // @ts-expect-error Operator aliases are Luau-specific.
     tint.__add(tint);
 

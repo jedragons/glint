@@ -1,7 +1,6 @@
 #pragma once
 
 #include <glint/modules/dim2/dim2.h>
-#include <glint/modules/script/script.h>
 #include <glint/runtime/modules.h>
 
 #ifdef __cplusplus
@@ -16,7 +15,6 @@ extern "C" {
 typedef struct gdim2_Host {
     gvfs_Vfs* vfs;
     gasset_Cache* assets; // NULL creates a private cache unless a world service exists.
-    gscript_lua_Runtime* script;
     const float* delta_time;
     bool enabled;
 } gdim2_Host;
