@@ -64,7 +64,9 @@ fn bool load_service(World* world, void* user, char* error, usz size) @local
     }
 
     Allocator* allocator = world.mem();
-    Service service      = { .rt = new_runtime(allocator), .module_owned = true };
+    Config* config = world.get_context(world.find_context("glint_Config"));
+    Language language = language_for(config ? config.initial_script : null);
+    Service service = { .rt = new_runtime(allocator, language), .module_owned = true };
     if (!service.rt)
     {
         return false;
@@ -88,7 +90,13 @@ fn bool start_service(World* world, void* user, char* error, usz size) @local
     runtime::Modules** source = world.get_context(world.find_context("gscript_ModuleSource"));
     runtime::Config* config = world.get_context(world.find_context("glint_Config"));
     ZString path = config ? config.initial_script : null;
-    if (source && service && !start_backend(service.behaviors, *source, path))
+    if (path && service && service.rt.language != language_for(path))
+    {
+        fail(service.rt, "entry script does not match the host runtime");
+        take_error(service.rt, error, size);
+        return false;
+    }
+    if (source && service && !install_modules(service.rt, *source))
     {
         take_error(service.rt, error, size);
         return false;

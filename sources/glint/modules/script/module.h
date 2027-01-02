@@ -10,7 +10,7 @@ extern "C" {
 #define GSCRIPT_MODULE_NAME "glint.script"
 
 typedef struct gscript_Service {
-    gscript_lua_Runtime* script;
+    gscript_Runtime* script;
     gscript_behavior_Behaviors* behaviors;
     bool module_owned;
     bool host_updates;

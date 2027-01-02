@@ -1,7 +1,7 @@
 module glint::tests::window_bindings;
 import glint::core, glint::ecs, glint::runtime, glint::vfs;
 import glint::modules::assets, glint::modules::script, glint::modules::time, glint::modules::window;
-import luau, std::io;
+import glint::tests::scripts, std::io;
 
 faultdef FAILED;
 
@@ -87,9 +87,9 @@ fn void? failed_open(Allocator* mem, World* world, Modules* modules) @local
 
 fn void? execute(Runtime* rt, String source) @local
 {
-    if (!script::run(rt.allocator, rt, source.ptr, (usz)source.len, "window bindings"))
+    if (!scripts::run_chunk(rt, source, "window bindings"))
     {
-        check(false, rt.lua.error_message("Luau call failed").str_view())!;
+        check(false, script::error(rt).str_view())!;
     }
 }
 

@@ -1,13 +1,13 @@
 #include "core/test_allocator.h"
 
 #include <glint/glint.h>
+#include <glint/modules/script/script.h>
 #include <glint/unit/unit.h>
 
 #include <raylib.h>
 
 #ifdef GLINT_TEST_WEB
 #include <emscripten.h>
-#include <lua.h>
 #endif
 
 #include <stdarg.h>
@@ -423,9 +423,11 @@ GUNIT_TEST(web_script_error_keeps_loop_running,
     const glint_Config config = {.asset_root = glint__test_asset_root, .initial_script = "/game.luau"};
     gunit_assert("create browser game", glint__test_context_create(&context, &config));
 
-    lua_State* lua = gscript_lua_state(glint_script(context.game));
-    lua_pushnil(lua);
-    lua_setglobal(lua, "Timer");
+    const char source[] = "Timer = nil";
+    gunit_assert(
+        "remove Timer before the next frame",
+        gscript_run(context.alloc, glint_script(context.game), source, sizeof(source) - 1, "remove Timer")
+    );
     gunit_assert("schedule game", glint_run(context.alloc, context.game));
     gunit_assert("browser tick", glint__test_browser_tick());
     gunit_assert("browser frame remains scheduled", context.state.scheduled_frame != NULL);

@@ -1,5 +1,5 @@
 module glint::tests::core_modules;
-import glint::core, glint::ecs, glint::runtime, luau, std::io;
+import glint::core, glint::ecs, glint::runtime, glint::tests::scripts, std::io;
 import glint::modules::core, glint::modules::dim2, glint::modules::input, glint::modules::math, glint::modules::names;
 import glint::modules::render, glint::modules::script, glint::modules::time, glint::modules::window;
 
@@ -34,11 +34,11 @@ fn void? headless(Allocator* mem) @local
     check(window && !window.open, "headless window")!;
     Input* devices = world.@singleton(Input) ?? null;
     check(devices && devices.get_mouse().get_scale_x() == 1, "input starts at unit scale")!;
-    script::Service* scripts = world.get_context(world.find_context("gscript_Service"));
+    script::Service* service = world.get_context(world.find_context("gscript_Service"));
     render::Service* renderer = world.get_context(world.find_context("grender_Service"));
-    check(scripts && scripts.rt && scripts.rt.lua, "script service available")!;
+    check(service && service.rt, "script service available")!;
     check(renderer && renderer.draw_texture && renderer.clear_background, "render service available")!;
-    check(@ok(scripts.rt.lua.exec(`
+    check(scripts::run_chunk(service.rt, `
         local w = require('@glint/window')
         assert(w == window and w.dt == 0.25 and type(Window) == 'table')
         assert(not pcall(function() w.dt = 2 end))
@@ -50,8 +50,8 @@ fn void? headless(Allocator* mem) @local
         assert(timer.new() ~= nil and require('@glint/time/Stopwatch') == Stopwatch)
         assert(not pcall(require, '@glint/time/TimerMode'))
         assert(not pcall(require, '@glint/input/Mouse'))
-    `, "=core")), "core globals and read-only window")!;
-    check(@ok(scripts.rt.lua.exec(`
+    `, "=core"), "core globals and read-only window")!;
+    check(scripts::run_chunk(service.rt, `
         local mouse = require('@glint/input').mouse
         mouse.offset_x, mouse.offset_y = 5, -2
         mouse.scale_x, mouse.scale_y = 2, 0.5
@@ -62,7 +62,7 @@ fn void? headless(Allocator* mem) @local
         mouse.x = 40
         mouse.y = mouse.y + 3
         assert(input.mouse.x == 40 and input.mouse.y == 2)
-    `, "=input")), "checked mouse properties and shared state")!;
+    `, "=input"), "checked mouse properties and shared state")!;
     check(devices.mouse.get_x() == 40 && devices.mouse.get_y() == 2, "native mouse sees script writes")!;
     delta = 1.0f;
     check(window.get_dt() == delta, "read the latest host time")!;
@@ -91,7 +91,7 @@ fn void? host_vm(Allocator* mem) @local
     defer script::destroy_runtime(mem, rt);
     check(runtime::import_module(mem, modules, math::descriptor()) && runtime::load(mem, modules), "load math")!;
     check(script::install_modules(rt, modules), "install math in host VM")!;
-    check(@ok(rt.lua.exec(`
+    check(scripts::run_chunk(rt, `
         local vector = Vec2
         Vec2 = nil
         assert(require('@glint/math/Vec2') == vector and vector.new(3, 4):length() == 5)
@@ -100,7 +100,7 @@ fn void? host_vm(Allocator* mem) @local
             local ok, err = pcall(require, name)
             assert(not ok and string.find(err, name, 1, true))
         end
-    `, "=math")), "import only published namespaces in a standalone VM")!;
+    `, "=math"), "import only published namespaces in a standalone VM")!;
     check(!world.find_context("glint.window") && !world.find_context("gscript_Service"),
         "math needs neither a window nor a managed VM")!;
 }

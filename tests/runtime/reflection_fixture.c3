@@ -1,5 +1,5 @@
 module glint::tests::declarations;
-import glint::ecs, glint::runtime, glint::meta, glint::modules::script, luau, luau::raw;
+import glint::ecs, glint::runtime, glint::meta, glint::modules::script, glint::tests::scripts;
 import glint::modules::time, glint::modules::ecs;
 import std::io, std::io::file;
 
@@ -96,25 +96,29 @@ fn void? exercise_vm(Allocator* allocator, World* world, runtime::Modules* impor
     Owner* owner) @local
 {
     int replacement = 9;
-    Runtime* rt = script::new_runtime(allocator);
+    script::Runtime* rt = script::new_runtime(allocator);
+    if (!rt)
+    {
+        return FAILED~;
+    }
     defer script::destroy_runtime(allocator, rt);
     if (!script::bind_world(rt, world) || !script::install_modules(rt, imported) ||
-        !@ok(rt.lua.exec(`
+        !scripts::run_chunk(rt, `
             assert(require('@glint/fixture/Panel') == Panel)
             assert(require('@glint/assets/Sprite') == Sprite)
             assert(require('@glint/assets/Atlas') == Atlas)
             assert(not pcall(require, '@glint/fixture/Display'))
-        `, "=native imports")) ||
-        !@ok(rt.lua.exec(SCRIPT, "=fixture")))
+        `, "=native imports") ||
+        !scripts::run_chunk(rt, SCRIPT, "=fixture"))
     {
-        io::eprintfn("reflection: %s", rt.lua.error_message("initialization failed"));
+        io::eprintfn("reflection: %s", script::error(rt));
         return FAILED~;
     }
-    if (owner.references != 2 || !@ok(rt.lua.exec_raw(&borrow_sprite, owner)) || owner.references != 3)
+    if (owner.references != 2 || !borrow_sprite(rt, owner) || owner.references != 3)
     {
         return FAILED~;
     }
-    if (!@ok(rt.lua.exec(`
+    if (!scripts::run_chunk(rt, `
         local T = Component.find("Shape")
         local e = ecs.spawn()
         assert(T.set(e, Tint.black).tint.y == 1)
@@ -122,16 +126,20 @@ fn void? exercise_vm(Allocator* allocator, World* world, runtime::Modules* impor
         assert(e:set(T, {x = 4}).tint.x == 4)
         e:destroy()
         weak_type = setmetatable({T}, {__mode = "v"})
-    `, "=component find")))
+    `, "=component find"))
     {
-        io::eprintfn("dynamic type: %s", rt.lua.error_message("initializer failed"));
+        io::eprintfn("dynamic type: %s", script::error(rt));
         return FAILED~;
     }
     // The native copy is unreachable, while the detached view still owns
     // its parent. Collection must release exactly the extra reference.
-    if (!@ok(rt.lua.exec("assert(borrowed.id == 42); borrowed = nil", "=borrowed"))) return FAILED~;
-    raw::lua_gc(rt.lua, raw::LUA_GCCOLLECT, 0);
-    if (owner.references != 2 || !@ok(rt.lua.exec("assert(kept.y == 8 and weak_type[1] == nil)", "=collected")))
+    if (!scripts::run_chunk(rt, "assert(borrowed.id == 42); borrowed = nil", "=borrowed"))
+    {
+        return FAILED~;
+    }
+    scripts::collect(rt);
+    if (owner.references != 2 ||
+        !scripts::run_chunk(rt, "assert(kept.y == 8 and weak_type[1] == nil)", "=collected"))
     {
         return FAILED~;
     }
@@ -139,30 +147,30 @@ fn void? exercise_vm(Allocator* allocator, World* world, runtime::Modules* impor
     World* other = glint::ecs::new_world(allocator);
     if (!other) return FAILED~;
     defer other.free();
-    if (script::bind_world(rt, other) || rt.lua.top() != 1) return FAILED~;
-    rt.lua.pop();
+    if (script::bind_world(rt, other) || !script::error(rt).str_view().contains("another world"))
+    {
+        return FAILED~;
+    }
     owner.alive = false;
     modules[0].user = &replacement;
     modules[1].user = owner;
-    if (!script::install_modules(rt, null, modules) || !@ok(rt.lua.exec(REBOUND, "=rebound")))
+    if (!script::install_modules(rt, null, modules) || !scripts::run_chunk(rt, REBOUND, "=rebound"))
     {
-        io::eprintfn("rebind: %s", rt.lua.error_message("initialization failed"));
+        io::eprintfn("rebind: %s", script::error(rt));
         return FAILED~;
     }
     if (!world.remove_context(world.find_context("fixture.mixer")) ||
-        !@ok(rt.lua.exec(STALE_DIAL, "=stale dial")))
+        !scripts::run_chunk(rt, STALE_DIAL, "=stale dial"))
     {
-        io::eprintfn("Luau stale object: %s", rt.lua.error_message("unload failed"));
+        io::eprintfn("Luau stale object: %s", script::error(rt));
         return FAILED~;
     }
 }
 
-fn int borrow_sprite(Lua* lua) @local
+fn bool borrow_sprite(script::Runtime* rt, Owner* owner) @local
 {
-    Sprite source = { lua.context(), 42 };
-    script::push_detached_component(lua, { meta::describe(Sprite), &source, Sprite::size, null });
-    lua.set_global("borrowed");
-    return 0;
+    Sprite source = { owner, 42 };
+    return scripts::borrow_component(rt, { meta::describe(Sprite), &source, Sprite::size, null });
 }
 
 fn void? export_fixture(Module[] modules) @local

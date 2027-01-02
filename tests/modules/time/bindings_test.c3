@@ -1,6 +1,6 @@
 module glint::tests::timers;
 import glint, glint::core, glint::ecs, glint::meta, glint::runtime;
-import glint::modules::time, glint::modules::script, luau;
+import glint::modules::time, glint::modules::script, glint::tests::scripts;
 
 fn int run_bindings(int argc, char** argv) @export("gtest_time_bindings_run")
 {
@@ -29,8 +29,7 @@ fn void? bindings() @local
     check(service && service.rt, "script service available")!;
     Runtime* rt = service.rt;
     Entity entity = world.spawn();
-    script::push_entity(rt.lua, entity);
-    rt.lua.set_global("e");
+    check(scripts::set_entity_global(rt, "e", entity), "publish timer entity")!;
 
     clocks(rt, world, entity)!;
     execute(rt, COMPONENTS)!;
@@ -55,8 +54,7 @@ fn void? example(ZString root) @local
     check(timer && timer.finished && timer.times_finished == 1, "frame delta completes one interval")!;
 
     Runtime* rt = glint::script(game);
-    script::push_entity(rt.lua, entity);
-    rt.lua.set_global("game_entity");
+    check(scripts::set_entity_global(rt, "game_entity", entity), "publish example entity")!;
     execute(rt, `
         destroy_calls = 0
         log_info = function() destroy_calls += 1 end
@@ -97,9 +95,7 @@ fn void? clocks(Runtime* rt, World* world, Entity entity) @local
     check(other != null, "create second world")!;
     defer other.free();
     check(!script::bind_world(rt, other), "reject rebinding a live runtime to another world")!;
-    rt.lua.pop();
-    script::push_entity(rt.lua, other.spawn());
-    rt.lua.set_global("foreign");
+    check(scripts::set_entity_global(rt, "foreign", other.spawn()), "publish foreign entity")!;
     delta = 0.125f;
     execute(rt, `
         assert(not pcall(function() Timer.set(foreign, detached) end))
@@ -143,9 +139,9 @@ fn float read_delta(void* user) @local => *(float*)user;
 
 fn void? execute(Runtime* rt, String source) @local
 {
-    if (!script::run(rt.allocator, rt, source.ptr, (usz)source.len, "time bindings"))
+    if (!scripts::run_chunk(rt, source, "time bindings"))
     {
-        check(false, rt.lua.error_message("Luau call failed").str_view())!;
+        check(false, script::error(rt).str_view())!;
     }
 }
 

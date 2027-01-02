@@ -11,4 +11,4 @@
 bool gtest_luau_run_chunk(lua_State* lua, const char* source);
 
 /// Install one module's reflected declarations in a standalone test runtime.
-bool gtest_luau_install_module(gscript_lua_Runtime* script, gmod_Module module);
+bool gtest_luau_install_module(gscript_Runtime* script, gmod_Module module);

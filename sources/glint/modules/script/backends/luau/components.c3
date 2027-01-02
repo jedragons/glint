@@ -290,10 +290,6 @@ fn int call_method(Lua* lua) @local
     {
         lua.raisef("invalid %s receiver for %s", self.type.name, method.name);
     }
-    if (self.is_entity() && method.name == "destroy" && lua.top() == 1)
-    {
-        return destroy_entity(lua, self, method);
-    }
     return dispatch(lua, self, method, 2);
 }
 
