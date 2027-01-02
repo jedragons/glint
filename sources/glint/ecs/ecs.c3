@@ -211,7 +211,7 @@ fn void World.clear_entities(World* self) @export("gecs_World_clear_entities")
         {
             Id id = make_entity((uint)i, self.slots[i].generation);
             Entity entity = { .id = id, .world = self };
-            entity.destroy();
+            destroy_entity(entity);
         }
     }
 }
@@ -286,7 +286,7 @@ fn void World.free(World* self) @export("gecs_World_free")
  @require self.slots.len() > 0 : "The world must reserve slot zero."
  @require self.free_head < (usz)self.slots.len() : "The free list points outside the slot array."
  @require !self.slots[(sz)self.free_head].alive : "A live entity cannot be on the free list."
- @ensure return.id == (Id)0 || return.alive() : "A successful spawn must return a live entity."
+ @ensure return.id == (Id)0 || entity_alive(return) : "A successful spawn must return a live entity."
 *>
 fn Entity World.spawn(World* self) @export("gecs_spawn")
 {
@@ -401,18 +401,6 @@ fn uint Id.index(self) => (uint)self;
 fn uint Id.generation(self) => (uint)((ulong)self >> 32);
 
 <*
- Check the world, slot and generation. Empty handles and stale IDs return false.
- An entity remains live while its pre-destroy observer runs.
-*>
-fn bool Entity.alive(self) meta::@Alive @export("gecs_Entity_alive")
-{
-    uint index = self.id.index();
-    if (!self.world || !index || index >= (usz)self.world.slots.len()) return false;
-    Slot* slot = &self.world.slots[(sz)index];
-    return slot.alive && slot.generation == self.id.generation();
-}
-
-<*
  Install the world's single pre-destroy observer. Keep user data alive until the observer is removed.
 
  @return "False if the callback is null or an observer is already registered."
@@ -444,42 +432,6 @@ fn void World.unobserve_destroy(&self, EntityPredestroyFn callback, void* user) 
     {
         self.predestroy = null;
         self.predestroy_user = null;
-    }
-}
-
-<*
- Notify the observer, remove components and invalidate the handle before recycling its slot.
- Stale handles and recursive calls for the same entity have no effect.
-*>
-fn void Entity.destroy(self) meta::@Method @export("gecs_Entity_destroy")
-{
-    World* w = self.world;
-    uint index = self.id.index();
-    if (!self.alive() || w.slots[(sz)index].destroying || mutating(self))
-    {
-        return;
-    }
-
-    w.slots[(sz)index].destroying = true;
-    w.destroying++;
-    if (w.predestroy) w.predestroy(self, w.predestroy_user);
-    for (sz i = 0; i < w.pools.len(); i++)
-    {
-        self.remove((Component)(i + 1));
-    }
-
-    // Callbacks can spawn entities and relocate the slot array.
-    Slot* slot = &w.slots[(sz)index];
-    slot.alive = false;
-    slot.destroying = false;
-    w.destroying--;
-
-    // Retire the slot permanently if its generation wraps.
-    slot.generation++;
-    if (slot.generation)
-    {
-        slot.next = w.free_head;
-        w.free_head = index;
     }
 }
 
@@ -603,7 +555,7 @@ fn CallStatus ComponentRef.invoke(self, Method* method, CallSlot* args, usz coun
 *>
 fn void* Entity.set(self, Component component, void* value) @export("gecs_Component_set")
 {
-    if (!self.alive() || self.world.frozen || self.world.slots[(sz)self.id.index()].destroying)
+    if (!entity_alive(self) || self.world.frozen || self.world.slots[(sz)self.id.index()].destroying)
     {
         return null;
     }
@@ -631,7 +583,10 @@ fn void* Entity.set(self, Component component, void* value) @export("gecs_Compon
 *>
 fn bool Entity.remove(self, Component component) @export("gecs_Component_remove")
 {
-    if (!self.alive()) return false;
+    if (!entity_alive(self))
+    {
+        return false;
+    }
     Pool* pool = self.world.pool(component);
     if (!pool) return false;
 
@@ -763,6 +718,52 @@ fn bool World.remove_context(&self, Component id) @export("gecs_context_remove")
     return true;
 }
 
+fn void destroy_entity(Entity entity) @private
+{
+    World* w = entity.world;
+    uint index = entity.id.index();
+    if (!entity_alive(entity) || w.slots[(sz)index].destroying || mutating(entity))
+    {
+        return;
+    }
+
+    w.slots[(sz)index].destroying = true;
+    w.destroying++;
+    if (w.predestroy)
+    {
+        w.predestroy(entity, w.predestroy_user);
+    }
+    for (sz i = 0; i < w.pools.len(); i++)
+    {
+        entity.remove((Component)(i + 1));
+    }
+
+    // Callbacks can spawn entities and relocate the slot array.
+    Slot* slot = &w.slots[(sz)index];
+    slot.alive = false;
+    slot.destroying = false;
+    w.destroying--;
+
+    // Retire the slot permanently if its generation wraps.
+    slot.generation++;
+    if (slot.generation)
+    {
+        slot.next = w.free_head;
+        w.free_head = index;
+    }
+}
+
+fn bool entity_alive(Entity entity) @private
+{
+    uint index = entity.id.index();
+    if (!entity.world || !index || index >= (usz)entity.world.slots.len())
+    {
+        return false;
+    }
+    Slot* slot = &entity.world.slots[(sz)index];
+    return slot.alive && slot.generation == entity.id.generation();
+}
+
 <*
  Grow a world registry or slot list before calling List.push so allocation failure is recoverable.
 
@@ -873,7 +874,10 @@ fn Pool* lookup_attachment(ComponentRef ref, sz* row) @private
 <* Find a live component in one sparse lookup. The dense row is valid only on success. *>
 fn Pool* lookup_component(Entity entity, Component component, sz* row) @private
 {
-    if (!entity.alive()) return null;
+    if (!entity_alive(entity))
+    {
+        return null;
+    }
     Pool* pool = entity.world.pool(component);
     if (!pool) return null;
     uint pos = pool.position(entity.id.index());

@@ -7,6 +7,10 @@ Use fully qualified component tags such as `meta::@Component("game.Health")`.
 List new built-ins in `sources/glint/modules/catalog.c3` for offline export. Run `bk definitions`
 to refresh the generated section for editors and `bk luau:check` to check examples.
 
+Declare all reflected methods of a type in one `.c3` file, in the intended API
+order. Include property accessors and `@Alive` in that file. C3 can enumerate
+methods from separate files in different orders, changing the generated definitions.
+
 Keep concrete VM imports, headers and API names in the matching
 `sources/glint/modules/script/backends/{lua,luau,quickjs}/` directory. Put direct
 VM tests in the corresponding `backends/` directory under `tests/modules/script/`
