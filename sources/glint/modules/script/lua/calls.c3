@@ -5,6 +5,11 @@ fn int globals(State* l) @private
 {
     ZString[] names = { "spawn", "log_trace", "log_debug", "log_info", "log_warn", "log_error", "log_fatal" };
     raw::lua_rawgeti(l, raw::LUA_REGISTRYINDEX, raw::LUA_RIDX_GLOBALS);
+    raw::lua_createtable(l, 0, 0);
+    raw::lua_setfield(l, raw::LUA_REGISTRYINDEX, IMPORTS);
+    raw::lua_pushstring(l, "require");
+    raw::lua_pushcfunction(l, &require_native);
+    raw::lua_rawset(l, -3);
     foreach (name : names)
     {
         raw::lua_pushstring(l, name);
@@ -40,6 +45,28 @@ fn int arithmetic(State* l) @private
 fn int host_error(State* l) @private
 {
     return raw::luaL_error(l, "%s", bridge::error(context(l).host));
+}
+
+fn int require_native(State* l) @local
+{
+    if (raw::lua_type(l, 1) != raw::LUA_TSTRING)
+    {
+        return raw::luaL_error(l, "expected a string module name");
+    }
+    usz length;
+    ZString path = raw::lua_tolstring(l, 1, &length);
+    if ((usz)path.len() != length)
+    {
+        return raw::luaL_error(l, "module name contains a zero byte");
+    }
+    ZString name = context(l).host.registry.import_name(path.str_view(), true);
+    if (!name)
+    {
+        return raw::luaL_error(l, "cannot resolve native module '%s'", path);
+    }
+    raw::lua_getfield(l, raw::LUA_REGISTRYINDEX, IMPORTS);
+    raw::lua_getfield(l, -1, name);
+    return 1;
 }
 
 fn int spawn(State* l) @local

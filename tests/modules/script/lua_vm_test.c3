@@ -121,7 +121,16 @@ fn Scalar Scalar.div(self, Scalar other) meta::@Div => { self.value / other.valu
 
 const String SCRIPT @local = `
     assert(_VERSION == "Lua 5.5" and io == nil and os == nil and debug == nil)
-    assert(package == nil and require == nil and load == nil and loadfile == nil and dofile == nil)
+    assert(package == nil and load == nil and loadfile == nil and dofile == nil)
+    local scalar = require("@glint/lua_fixture/Scalar")
+    assert(scalar == Scalar and require("@GLINT/lua_fixture/Utility") == Utility)
+    Scalar = nil
+    assert(require("@glint/lua_fixture/Scalar") == scalar)
+    Scalar = scalar
+    local ok, err = pcall(require, "@glint/missing/Scalar")
+    assert(not ok and err:find("@glint/missing/Scalar", 1, true))
+    assert(not pcall(require, "./file") and not pcall(require, 2))
+    assert(not pcall(require, "@glint/lua_fixture/Scalar\0more"))
     assert(math.sqrt(4) == 2 and utf8.len("abc") == 3 and table.concat({"a", "b"}) == "ab")
     assert(not pcall(spawn, {}) and not pcall(spawn, function() end))
     old_answer = utility.answer

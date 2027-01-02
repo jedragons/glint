@@ -54,6 +54,7 @@ fn void destroy(Vm* vm)
         raw::free_cstring(vm.ctx, vm.exception);
         raw::free_value(vm.ctx, vm.behaviors);
         raw::free_value(vm.ctx, vm.native.fields);
+        raw::free_value(vm.ctx, vm.native.imports);
         raw::set_context_opaque(vm.ctx, null);
         raw::free_context(vm.ctx);
     }

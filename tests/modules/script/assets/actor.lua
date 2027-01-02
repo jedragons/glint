@@ -1,4 +1,7 @@
-assert(Score.new(42).points == 42)
+local score = require("@glint/game/play/Score")
+assert(score == Score and score.new(42).points == 42)
+assert(require("@glint/time/Timer") == Timer and require("@glint/math/Vec2") == Vec2)
+assert(require("@glint/window") == window and require("@glint/input") == input)
 
 return {
     setup = function(entity)

@@ -57,7 +57,11 @@ fn bool exercise_vm(Allocator* memory) @local
     {
         return false;
     }
-    if (quickjs::load(vm, "export default 3", "bad.js") ||
+    if (quickjs::load(vm, "import '@glint/time/Timer'; export default {}", "missing.js") ||
+        !quickjs::error(vm).str_view().contains("@glint/time/Timer") ||
+        quickjs::load(vm, "import './unavailable.js'; export default {}", "file.js") ||
+        !quickjs::error(vm).str_view().contains("unavailable.js") ||
+        quickjs::load(vm, "export default 3", "bad.js") ||
         quickjs::load(vm, "throw Error('load failed')", "bad.js") ||
         !quickjs::error(vm).str_view().contains("load failed"))
     {

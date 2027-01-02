@@ -9,6 +9,7 @@ struct Native @private
     Host* host;
     uint class_id;
     JsValue fields;
+    JsValue imports;
 }
 
 fn bool open_bridge(Vm* vm, Host* host) @private
@@ -28,11 +29,19 @@ fn bool open_bridge(Vm* vm, Host* host) @private
     }
     vm.native.host = host;
     raw::set_context_opaque(vm.ctx, &vm.native);
+    raw::set_module_loader_func(vm.runtime, null, &load_native, null);
     return true;
 }
 
 fn bool publish(Vm* vm) @private
 {
+    raw::free_value(vm.ctx, vm.native.imports);
+    vm.native.imports = raw::new_object_proto(vm.ctx, raw::null_value());
+    if (raw::is_exception(vm.native.imports))
+    {
+        return false;
+    }
+
     ZString[] names = { "spawn", "log_trace", "log_debug", "log_info", "log_warn", "log_error", "log_fatal" };
     foreach (name : names)
     {
@@ -68,7 +77,63 @@ fn bool forget_entity(Vm* vm, Id id) @private
 
 fn bool publish_handle(void* ctx, ZString name, Handle* handle) @local
 {
-    return define_global(ctx, name, wrap(ctx, handle));
+    JsValue value = wrap(ctx, handle);
+    if (raw::is_exception(value))
+    {
+        return false;
+    }
+    if (raw::set_property_str(ctx, native_state(ctx).imports, name, raw::dup_value(ctx, value)) < 0)
+    {
+        raw::free_value(ctx, value);
+        return false;
+    }
+    return define_global(ctx, name, value);
+}
+
+// QuickJS links the export names before it asks the module to supply values.
+fn ModuleDef* load_native(Context* ctx, ZString path, void* opaque) @local
+{
+    ZString name = native_state(ctx).host.registry.import_name(path.str_view(), true);
+    if (!name)
+    {
+        raw::throw_type_error(ctx, "cannot resolve native module '%s'", path);
+        return null;
+    }
+    ModuleDef* mod = raw::new_c_module(ctx, path, &init_native);
+    if (!mod || raw::add_module_export(ctx, mod, "default") < 0 ||
+        (name != "default" && raw::add_module_export(ctx, mod, name) < 0))
+    {
+        return null;
+    }
+    JsValue key = raw::new_string_len(ctx, name, (usz)name.len());
+    if (raw::is_exception(key) || raw::set_module_private_value(ctx, mod, key) < 0)
+    {
+        return null;
+    }
+    return mod;
+}
+
+fn int init_native(Context* ctx, ModuleDef* mod) @local
+{
+    JsValue key = raw::get_module_private_value(ctx, mod);
+    defer raw::free_value(ctx, key);
+    ZString name = raw::to_cstring_len2(ctx, null, key, false);
+    if (!name)
+    {
+        return -1;
+    }
+    defer raw::free_cstring(ctx, name);
+    JsValue value = raw::get_property_str(ctx, native_state(ctx).imports, name);
+    if (raw::is_exception(value))
+    {
+        return -1;
+    }
+    if (name != "default" && raw::set_module_export(ctx, mod, name, raw::dup_value(ctx, value)) < 0)
+    {
+        raw::free_value(ctx, value);
+        return -1;
+    }
+    return raw::set_module_export(ctx, mod, "default", value);
 }
 
 fn bool define_global(Context* ctx, ZString name, JsValue value) @local
