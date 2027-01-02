@@ -6,13 +6,24 @@ const ZString ATLAS_TYPE = "glint.dim2.atlas";
 
 fn AtlasAsset* load_asset(Allocator* alloc, Dim2* dim, ZString path) @private
 {
-    return assets::load(alloc, dim.cache, ATLAS_TYPE, path);
+    AtlasAsset** entry = assets::load(alloc, dim.cache, ATLAS_TYPE, path);
+    return entry ? *entry : null;
+}
+
+<* Unloading releases the atlas data immediately. Detached values hold the invalidated owner until collection. *>
+fn void AtlasAsset.release(&self)
+{
+    self.refs -= 1;
+    if (!self.refs)
+    {
+        Allocator alloc = self.allocator;
+        core::free(&alloc, self);
+    }
 }
 
 fn bool cache_load(Allocator* alloc, void* instance, ZString path, void* user) @private
 {
     Dim2* dim = user;
-    AtlasAsset* asset = instance;
     ZString image = texture_path(alloc, path.str_view());
     if (!image)
     {
@@ -20,11 +31,15 @@ fn bool cache_load(Allocator* alloc, void* instance, ZString path, void* user) @
     }
     defer core::free(alloc, image);
     sz length = path.len() + 1;
-    asset.path = (ZString)core::alloc(alloc, (usz)length);
-    if (!asset.path)
+    AtlasAsset* asset = core::calloc(alloc, 1, AtlasAsset::size + (usz)length);
+    if (!asset)
     {
         return false;
     }
+    asset.allocator = *alloc;
+    asset.refs = 1;
+    asset.dim = dim;
+    asset.path = (ZString)(asset + 1);
     mem::copy(asset.path, path, length);
     if (read_atlas(alloc, dim.vfs, path, &asset.atlas))
     {
@@ -35,18 +50,19 @@ fn bool cache_load(Allocator* alloc, void* instance, ZString path, void* user) @
     if (!asset.texture || (native && !assets::watch(alloc, dim.cache, ATLAS_TYPE, path, native)))
     {
         destroy_atlas(alloc, &asset.atlas);
-        core::free(alloc, asset.path);
+        asset.release();
         return false;
     }
     asset.next = dim.assets;
     dim.assets = asset;
+    *(AtlasAsset**)instance = asset;
     return true;
 }
 
 fn void cache_unload(Allocator* alloc, void* instance, void* user) @private
 {
     Dim2* dim = user;
-    AtlasAsset* asset = instance;
+    AtlasAsset* asset = *(AtlasAsset**)instance;
     AtlasAsset** link = &dim.assets;
     while (*link && *link != asset)
     {
@@ -57,13 +73,14 @@ fn void cache_unload(Allocator* alloc, void* instance, void* user) @private
         *link = asset.next;
     }
     destroy_atlas(alloc, &asset.atlas);
-    core::free(alloc, asset.path);
+    asset.dim = null;
+    asset.release();
 }
 
 fn bool cache_reload(Allocator* alloc, void* instance, ZString path, void* user) @private
 {
     Dim2* dim = user;
-    AtlasAsset* asset = instance;
+    AtlasAsset* asset = *(AtlasAsset**)instance;
     Atlas next;
     asset.dirty = true;
     if (!read_atlas(alloc, dim.vfs, path, &next))

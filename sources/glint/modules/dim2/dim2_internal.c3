@@ -3,23 +3,14 @@ import glint::ecs, glint::modules::assets, glint::modules::texture, glint::vfs;
 
 struct AtlasAsset @private
 {
+    Allocator allocator;
+    usz refs;
+    Dim2* dim;
     AtlasAsset* next;
     ZString path;
     bool dirty;
     Atlas atlas;
     texture::Asset* texture;
-}
-
-struct Sprite @private
-{
-    AtlasAsset* asset;
-    Frame* frame;
-}
-
-struct AnimatedSprite @private
-{
-    AtlasAsset* asset;
-    Player player;
 }
 
 struct Dim2
@@ -34,5 +25,4 @@ struct Dim2
     bool owns_cache;
     Assets* textures;
     bool owns_textures;
-    Bindings* bindings;
 }

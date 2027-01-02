@@ -60,7 +60,7 @@ glint_add_test(audio modules/audio/audio_test.c MOCK AUDIO)
 glint_register_suite(atlas)
 add_test(NAME glint_atlas COMMAND glint_suites_test atlas)
 set(dim2_example "${PROJECT_SOURCE_DIR}/examples/2d/atlas")
-glint_add_test(dim2 modules/dim2/dim2_test.c MOCK RENDER ARGS "${dim2_example}" local)
+glint_add_test(dim2 modules/dim2/mock.c MOCK RENDER ARGS "${dim2_example}" local)
 add_test(NAME glint_dim2_shared COMMAND glint_suites_test dim2 "${dim2_example}" shared)
 # Both runs rewrite their own copies of the atlas fixtures.
 file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/dim2-local" "${CMAKE_CURRENT_BINARY_DIR}/dim2-shared")

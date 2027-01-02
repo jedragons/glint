@@ -26,7 +26,7 @@ typedef struct gdim2_Transform2D {
 /// # Ownership
 ///
 /// World, VFS and borrowed cache must outlive the instance. Destroy it before closing
-/// the graphics context. The world's allocator must outlive any Lua references.
+/// the graphics context. The world's allocator must outlive any detached atlas values.
 gdim2_Dim2* gdim2_new(gecs_World* world, gvfs_Vfs* vfs, gasset_Cache* assets);
 
 /// Returns false without teardown while its cache is busy; retry after the callback or poll returns.
