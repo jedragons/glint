@@ -15,11 +15,15 @@ struct TypeDesc
     LifetimeFn retain;
     LifetimeFn destroy;
     WorldCheck matches_world;
+    AttachFn on_attach;
+    DetachFn on_detach;
 }
 
 alias AliveFn = fn bool(void* data);
 alias LifetimeFn = fn void(void* data);
 alias WorldCheck = fn bool(void* data, World* world);
+alias AttachFn = fn bool(void* data, Entity entity);
+alias DetachFn = fn void(void* data, Entity entity);
 
 struct Constant
 {
@@ -153,7 +157,7 @@ fn Method* TypeDesc.constructor(&self, ConstructorKind role) @export("gmeta_Type
 // One constant per native type. References in method signatures take its
 // address, so e.g. Point.plus(Point) -> Point never expands recursively.
 module glint::meta::schema <Native>;
-import glint::meta, glint::ecs;
+import glint::ecs, glint::meta;
 
 const TypeDesc DESC = build(Native);
 
@@ -191,6 +195,8 @@ macro TypeDesc build($Type) @local
                 .alive = alive_of($Type),
                 .retain = lifetime_of($Type, "glint_retain"),
                 .destroy = lifetime_of($Type, "glint_destructor"),
+                .on_attach = attach_of($Type),
+                .on_detach = detach_of($Type),
             };
         $default:
             return {
@@ -233,6 +239,35 @@ macro LifetimeFn lifetime_of($Type, $tag) @local
     $foreach $name : $Type::methods:
         $if meta::reflect_method($Type, $name).has_tag($tag):
             return fn void(void* data) => (($Type*)data).$eval($name)();
+        $endif
+    $endforeach
+    return null;
+}
+
+macro AttachFn attach_of($Type) @local
+{
+    $foreach $name : $Type::methods:
+        var $method = meta::reflect_method($Type, $name);
+        $if $method.has_tag("glint_on_attach"):
+            var $Fn = $Typefrom($method.type);
+            $if $Fn::returns == void::typeid:
+                return fn bool(void* data, Entity entity) {
+                    (($Type*)data).$eval($name)(entity);
+                    return true;
+                };
+            $else
+                return fn bool(void* data, Entity entity) => @ok((($Type*)data).$eval($name)(entity));
+            $endif
+        $endif
+    $endforeach
+    return null;
+}
+
+macro DetachFn detach_of($Type) @local
+{
+    $foreach $name : $Type::methods:
+        $if meta::reflect_method($Type, $name).has_tag("glint_on_detach"):
+            return fn void(void* data, Entity entity) => (($Type*)data).$eval($name)(entity);
         $endif
     $endforeach
     return null;

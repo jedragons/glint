@@ -14,6 +14,8 @@ extern bool gtest_ecs_typed_access(gecs_World* world);
 extern bool gtest_ecs_typed_refs(gecs_World* world);
 extern bool gtest_ecs_typed_identity(gecs_World* world);
 extern bool gtest_ecs_typed_assignment(gecs_World* world);
+extern bool gtest_ecs_lifecycle(gecs_World* world);
+extern bool gtest_ecs_nested_hooks(gecs_World* world);
 
 typedef struct {
     int32_t x;
@@ -244,6 +246,14 @@ GUNIT_TEST(typed_component_operations,
 
     GUNIT_SECTION("ownership", {
         gunit_assert("self-assignment skips destruction", gtest_ecs_typed_assignment(context.world));
+    })
+
+    GUNIT_SECTION("component hooks", {
+        gunit_assert("attach, rollback, replacement and teardown", gtest_ecs_lifecycle(context.world));
+    })
+
+    GUNIT_SECTION("nested component hooks", {
+        gunit_assert("protect the active row while other rows move", gtest_ecs_nested_hooks(context.world));
     })
 )
 

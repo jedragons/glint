@@ -25,6 +25,10 @@ attrmacro @Destructor = @tag("glint_destructor", true);
 attrmacro @Alive = @tag("glint_alive", true);
 <* Acquire one independent reference for a bitwise copy of an owning component. *>
 attrmacro @Retain = @tag("glint_retain", true);
+<* Called on a provisional component with (&self, Entity). A void? fault rejects the write. *>
+attrmacro @OnAttach = @tag("glint_on_attach", true);
+<* Called with (&self, Entity) before releasing a replaced or removed component. *>
+attrmacro @OnDetach = @tag("glint_on_detach", true);
 attrmacro @Ignore = @tag("glint_ignore", true);
 attrmacro @ReadOnly = @tag("glint_readonly", true);
 <* Keep a nested value attached to its component owner on field access. *>

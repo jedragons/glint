@@ -61,6 +61,35 @@ fn void check_migration_roles()
     $assert meta::validation_error(NullHandle) == "NullHandle.make_null: @ZeroDefaults cannot supply a null string or handle";
 }
 
+fn void check_component_hooks()
+{
+    $assert meta::validation_error(ValueHook) != "";
+    $assert meta::validation_error(PublicHook) != "";
+    $assert meta::validation_error(DualHook) != "";
+    $assert meta::validation_error(WrongEntity) == "WrongEntity.attach: component hooks expect (&self, Entity)";
+    $assert meta::validation_error(FallibleDetach) != "";
+    $assert meta::validation_error(TwoHooks) == "TwoHooks.second: duplicate component lifecycle hook";
+}
+
+struct ValueHook meta::@Value("ValueHook") { int n; }
+fn void ValueHook.attach(&self, Entity owner) meta::@OnAttach {}
+
+struct PublicHook meta::@Component("test.PublicHook") { int n; }
+fn void PublicHook.attach(&self, Entity owner) meta::@OnAttach meta::@Method {}
+
+struct DualHook meta::@Component("test.DualHook") { int n; }
+fn void DualHook.both(&self, Entity owner) meta::@OnAttach meta::@OnDetach {}
+
+struct WrongEntity meta::@Component("test.WrongEntity") { int n; }
+fn void WrongEntity.attach(&self, World* world) meta::@OnAttach {}
+
+struct FallibleDetach meta::@Component("test.FallibleDetach") { int n; }
+fn void? FallibleDetach.detach(&self, Entity owner) meta::@OnDetach {}
+
+struct TwoHooks meta::@Component("test.TwoHooks") { int n; }
+fn void TwoHooks.first(&self, Entity owner) meta::@OnDetach {}
+fn void TwoHooks.second(&self, Entity owner) meta::@OnDetach {}
+
 fn void check_singletons()
 {
     meta::validate(Service);

@@ -108,5 +108,9 @@ fn Component typed_component(World* world) <ComponentType> @private
 fn bool matches_type(Pool* pool, TypeDesc* type) @private
 {
     if (pool.metadata) return pool.metadata == type;
+    if (type.on_attach || type.on_detach)
+    {
+        return false;
+    }
     return (usz)pool.size == type.size && (usz)pool.alignment == type.alignment;
 }

@@ -31,6 +31,8 @@ macro check_declaration($Type, $include_methods) @local
             return $Type::name +++ " must have a non-empty public name without NUL bytes";
         $case $Type::has_tag("glint_nil_on"):
             return $Type::name +++ ": @NilOn requires a fallible value result";
+        $case $Type::has_tag("glint_on_attach") || $Type::has_tag("glint_on_detach"):
+            return $Type::name +++ ": component hooks require an instance method";
         $case is_object($Type) || is_handle($Type):
             return check_methods($Type);
         $case is_singleton($Type):
@@ -59,6 +61,8 @@ macro check_fields($Type, $include_methods) @local
             $endif
         $endif
         $switch:
+            $case $field.has_tag("glint_on_attach") || $field.has_tag("glint_on_detach"):
+                return $path +++ ": component hooks require an instance method";
             $case $field.has_tag("glint_nil_on"):
                 return $path +++ ": @NilOn requires a fallible value result";
             $case operator_kind($field) != OperatorKind.NONE:
@@ -95,6 +99,8 @@ macro check_methods($Type) @local
     var $destructor = false;
     var $alive = false;
     var $retain = false;
+    var $attached = false;
+    var $detached = false;
     $foreach $i, $key : $Type::methods:
         var $method = reflect_method($Type, $key);
         var $path = $Type::name +++ "." +++ $key +++ ": ";
@@ -102,6 +108,31 @@ macro check_methods($Type) @local
         var $destroy = $method.has_tag("glint_destructor");
         var $check = $method.has_tag("glint_alive");
         var $copy = $method.has_tag("glint_retain");
+        var $attach = $method.has_tag("glint_on_attach");
+        var $detach = $method.has_tag("glint_on_detach");
+        $if $attach || $detach:
+            $if ($attach && $attached) || ($detach && $detached):
+                return $path +++ "duplicate component lifecycle hook";
+            $endif
+            $if !is_component($Type) || ($attach && $detach) || $check || $copy || $destroy || $init ||
+                $method.has_tag("glint_default_constructor") || $method.has_tag("glint_name") ||
+                !is_visible($method) || is_readonly($method) || method_kind($method) != MethodKind.HIDDEN:
+                return $path +++ "expected a private lifecycle role on a @Component";
+            $endif
+            $if !$defined($method.type) ||| $method.type.kind != FUNC:
+                return $path +++ "component hooks require an instance method";
+            $endif
+            var $Fn = $Typefrom($method.type);
+            $if $Fn::params.len != 2 ||| $Fn::params[0].type != $Type*::typeid |||
+                $Fn::params[1].type != Entity::typeid:
+                return $path +++ "component hooks expect (&self, Entity)";
+            $endif
+            $if $Fn::returns != void::typeid && (!$attach || !fallible_void($Typefrom($Fn::returns))):
+                return $path +++ "@OnAttach returns void or void? and @OnDetach returns void";
+            $endif
+            $attached = $attached || $attach;
+            $detached = $detached || $detach;
+        $endif
         $if $check || $copy || ($destroy && !is_singleton($Type)):
             $if (!is_resource($Type) && !is_component($Type) && !(is_handle($Type) && $check)) ||
                 ($copy && !is_component($Type)) ||
@@ -255,6 +286,7 @@ macro check_statics($Type) @local
             $case method_kind($method) != MethodKind.HIDDEN || $method.has_tag("glint_constructor") ||
                   $method.has_tag("glint_default_constructor") || $method.has_tag("glint_field_constructor") ||
                   $method.has_tag("glint_destructor") || $method.has_tag("glint_retain") ||
+                  $method.has_tag("glint_on_attach") || $method.has_tag("glint_on_detach") ||
                   $method.has_tag("glint_alive") || !is_visible($method) || is_readonly($method):
                 return $path +++ "static functions cannot have instance roles, @Ignore or @ReadOnly";
             $case !valid_name($name):
