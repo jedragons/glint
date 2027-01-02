@@ -278,8 +278,13 @@ const String DETACHED = `
     assert(attached ~= s and attached.add == savedAdd and attached.revision == 9)
     s.health = 0
     assert(savedAdd(attached, 2) == attached and find.get(e).total == 23 and not s.positive)
-    local newOther = Component.find("Other").new
+    local Other = Component.find("Other")
+    local newOther = Other.new
     assert(not pcall(newOther) and not pcall(newOther, -1))
+    assert(not pcall(e.set, e, Other) and not e:has(Other))
+    local previous = e:set(Other, 7)
+    assert(not pcall(e.set, e, Other, -1) and not pcall(Other.set, e, -1))
+    assert(e:get(Other).count == 7 and previous.count == 7)
     local other = newOther(1)
     assert(other.add ~= savedAdd and not pcall(savedAdd, other, 2) and other.count == 1)
     assert(not pcall(Stats.set, e, other))
