@@ -1,13 +1,18 @@
 include(${PROJECT_SOURCE_DIR}/cmake/GlintTests.cmake)
 
+add_test(NAME glint_vm_boundary
+    COMMAND "${CMAKE_COMMAND}" -P "${CMAKE_CURRENT_SOURCE_DIR}/modules/script/vm_boundary.cmake")
+add_test(NAME glint_vm_boundary_examples
+    COMMAND "${CMAKE_COMMAND}" -P "${CMAKE_CURRENT_SOURCE_DIR}/modules/script/vm_boundary_examples.cmake")
+
 glint_register_suite(lua_raw)
 add_test(NAME glint_lua_raw COMMAND glint_suites_test lua_raw)
 glint_register_suite(lua_vm)
 add_test(NAME glint_lua_vm COMMAND glint_suites_test lua_vm)
 glint_register_suite(vm_imports)
 add_test(NAME glint_vm_imports COMMAND glint_suites_test vm_imports)
-glint_add_test(luau modules/script/luau_test.c)
-glint_add_test(quickjs modules/script/quickjs_test.c)
+glint_add_test(luau modules/script/backends/luau/luau_test.c)
+glint_add_test(quickjs modules/script/backends/quickjs/quickjs_test.c)
 add_test(NAME glint_luau_exports
     COMMAND "${CMAKE_COMMAND}" -P "${CMAKE_CURRENT_SOURCE_DIR}/modules/script/luau_exports.cmake"
 )

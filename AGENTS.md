@@ -7,6 +7,12 @@ Use fully qualified component tags such as `meta::@Component("game.Health")`.
 List new built-ins in `sources/glint/modules/catalog.c3` for offline export. Run `bk definitions`
 to refresh the generated section for editors and `bk luau:check` to check examples.
 
+Keep concrete VM imports, headers and API names in the matching
+`sources/glint/modules/script/backends/{lua,luau,quickjs}/` directory. Put direct
+VM tests in the corresponding `backends/` directory under `tests/modules/script/`
+or `tests/packaging/`. Use the scripting runtime elsewhere. `glint_vm_boundary`
+checks `sources/`, `tools/` and `tests/` in CI.
+
 ## Working with C3
 
 When changing a system implemented in C, migrate it to C3. There is no requirement
