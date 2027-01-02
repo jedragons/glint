@@ -8,7 +8,7 @@ fn int globals(State* l) @private
     raw::lua_createtable(l, 0, 0);
     raw::lua_setfield(l, raw::LUA_REGISTRYINDEX, IMPORTS);
     raw::lua_pushstring(l, "require");
-    raw::lua_pushcfunction(l, &require_native);
+    raw::lua_pushcfunction(l, &require_module);
     raw::lua_rawset(l, -3);
     foreach (name : names)
     {
@@ -18,6 +18,24 @@ fn int globals(State* l) @private
         raw::lua_rawset(l, -3);
     }
     return 0;
+}
+
+// Keep the importer alive for later callbacks and tail calls. All other global
+// reads and writes still go through the shared globals table.
+fn void bind_require(State* l, ZString path) @private
+{
+    raw::lua_createtable(l, 0, 1);
+    raw::lua_pushstring(l, path);
+    raw::lua_pushcclosure(l, &require_module, 1);
+    raw::lua_setfield(l, -2, "require");
+
+    raw::lua_createtable(l, 0, 2);
+    raw::lua_rawgeti(l, raw::LUA_REGISTRYINDEX, raw::LUA_RIDX_GLOBALS);
+    raw::lua_setfield(l, -2, "__index");
+    raw::lua_rawgeti(l, raw::LUA_REGISTRYINDEX, raw::LUA_RIDX_GLOBALS);
+    raw::lua_setfield(l, -2, "__newindex");
+    raw::lua_setmetatable(l, -2);
+    raw::lua_setupvalue(l, -2, 1);
 }
 
 fn int call_method(State* l) @private
@@ -47,7 +65,7 @@ fn int host_error(State* l) @private
     return raw::luaL_error(l, "%s", bridge::error(context(l).host));
 }
 
-fn int require_native(State* l) @local
+fn int require_module(State* l) @local
 {
     if (raw::lua_type(l, 1) != raw::LUA_TSTRING)
     {
@@ -59,7 +77,26 @@ fn int require_native(State* l) @local
     {
         return raw::luaL_error(l, "module name contains a zero byte");
     }
-    ZString name = context(l).host.import_name(path.str_view(), true);
+    Vm* vm = context(l);
+    Host* host = vm.host;
+    String specifier = path.str_view();
+    ZString from = raw::lua_tolstring(l, raw::lua_upvalueindex(1), null);
+    bool native = specifier.len >= 7 && specifier[:7].compare_to_ignore_case("@glint/") == 0;
+    if (!native && from && host.import_script)
+    {
+        // Nested loads must use the active coroutine's stack.
+        State* previous = vm.state;
+        vm.state = l;
+        int ref = host.import_script(host.loader, from.str_view(), specifier);
+        vm.state = previous;
+        if (ref <= 0)
+        {
+            return host_error(l);
+        }
+        raw::lua_rawgeti(l, raw::LUA_REGISTRYINDEX, ref);
+        return 1;
+    }
+    ZString name = host.import_name(specifier, true);
     if (!name)
     {
         return raw::luaL_error(l, "cannot resolve native module '%s'", path);

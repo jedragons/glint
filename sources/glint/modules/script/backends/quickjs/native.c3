@@ -1,8 +1,9 @@
 module glint::modules::script::quickjs;
-import glint::ecs, glint::modules::script::bridge, quickjs::raw;
+import glint::ecs, glint::modules::script::bridge, quickjs::raw, libc;
 import std::core::mem, std::io;
 
 alias JsValue @local = raw::Value;
+const String SCRIPT_KEY @local = "glint-ref:";
 
 struct Native @private
 {
@@ -29,7 +30,7 @@ fn bool open_bridge(Vm* vm, Host* host) @private
     }
     vm.native.host = host;
     raw::set_context_opaque(vm.ctx, &vm.native);
-    raw::set_module_loader_func(vm.runtime, null, &load_native, null);
+    raw::set_module_loader_func(vm.runtime, &normalize_module, &load_module, vm);
     return true;
 }
 
@@ -90,10 +91,54 @@ fn bool publish_handle(void* ctx, ZString name, Handle* handle) @local
     return define_global(ctx, name, value);
 }
 
-// QuickJS links the export names before it asks the module to supply values.
-fn ModuleDef* load_native(Context* ctx, ZString path, void* opaque) @local
+// Normalization runs before QuickJS checks its cache. Resolve every game edge
+// here, then use a key distinct from the VFS filename of any old generation.
+fn ZString normalize_module(Context* ctx, ZString base, ZString path, void* opaque) @local
 {
-    ZString name = native_state(ctx).host.import_name(path.str_view(), true);
+    String specifier = path.str_view();
+    if (specifier.len >= 7 && specifier[:7].compare_to_ignore_case("@glint/") == 0)
+    {
+        return raw::js_strdup(ctx, path);
+    }
+
+    Host* host = native_state(ctx).host;
+    if (!host || !host.import_script)
+    {
+        raw::throw_type_error(ctx, "cannot resolve script module '%s'", path);
+        return null;
+    }
+    int ref = host.import_script(host.loader, base.str_view(), specifier);
+    if (ref <= 0)
+    {
+        bridge_error(ctx);
+        return null;
+    }
+    char[SCRIPT_KEY.len + 11] key;
+    libc::snprintf(&key[0], key.len, "%s%d", SCRIPT_KEY.ptr, ref);
+    return raw::js_strdup(ctx, (ZString)&key[0]);
+}
+
+fn ModuleDef* load_module(Context* ctx, ZString path, void* opaque) @local
+{
+    if (path.str_view().starts_with(SCRIPT_KEY))
+    {
+        Vm* vm = opaque;
+        JsValue compiled = raw::get_property_str(ctx, vm.modules, (ZString)(path + SCRIPT_KEY.len));
+        defer raw::free_value(ctx, compiled);
+        if (raw::tag(compiled) == raw::TAG_MODULE)
+        {
+            return raw::pointer(compiled);
+        }
+        if (!raw::is_exception(compiled))
+        {
+            raw::throw_type_error(ctx, "invalid JavaScript module reference");
+        }
+        return null;
+    }
+
+    // QuickJS links native export names before it asks for their values.
+    Host* host = native_state(ctx).host;
+    ZString name = host ? host.import_name(path.str_view(), true) : null;
     if (!name)
     {
         raw::throw_type_error(ctx, "cannot resolve native module '%s'", path);

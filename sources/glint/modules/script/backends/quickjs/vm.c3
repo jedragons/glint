@@ -8,7 +8,7 @@ struct Vm
     raw::Runtime* runtime;
     Context* ctx;
     Native native;
-    Value behaviors;
+    Value modules;
     int last_ref;
     ZString message;
     ZString exception;
@@ -34,8 +34,8 @@ fn Vm* create(Allocator* allocator, void* host)
         destroy(vm);
         return null;
     }
-    vm.behaviors = raw::new_object_proto(vm.ctx, raw::null_value());
-    if (raw::is_exception(vm.behaviors) || !open_bridge(vm, host))
+    vm.modules = raw::new_object_proto(vm.ctx, raw::null_value());
+    if (raw::is_exception(vm.modules) || !open_bridge(vm, host))
     {
         destroy(vm);
         return null;
@@ -52,7 +52,7 @@ fn void destroy(Vm* vm)
     if (vm.ctx)
     {
         raw::free_cstring(vm.ctx, vm.exception);
-        raw::free_value(vm.ctx, vm.behaviors);
+        raw::free_value(vm.ctx, vm.modules);
         raw::free_value(vm.ctx, vm.native.fields);
         raw::free_value(vm.ctx, vm.native.imports);
         raw::set_context_opaque(vm.ctx, null);
@@ -77,13 +77,20 @@ fn bool run(Vm* vm, String source, ZString path)
     return !raw::is_exception(result) || capture(vm);
 }
 
-<*
- Evaluate a fresh ES module and index its default export until release.
- QuickJS also keeps evaluated modules in the context's own module cache.
- @require vm != null
-*>
 fn int load(Vm* vm, String source, ZString path)
 {
+    bool callable;
+    return load_export(vm, source, path, true, &callable);
+}
+
+<*
+ The caller owns a reference to the full ES module, including live bindings.
+ Only modules exporting a default object can also serve as behaviors.
+ @require vm != null && callable != null
+*>
+fn int load_export(Vm* vm, String source, ZString path, bool behavior, bool* callable)
+{
+    *callable = false;
     Context* ctx = vm.ctx;
     Value compiled = evaluate(vm, source, path, raw::EVAL_MODULE | raw::EVAL_COMPILE_ONLY);
     if (raw::is_exception(compiled))
@@ -92,58 +99,64 @@ fn int load(Vm* vm, String source, ZString path)
         return 0;
     }
 
-    // The context keeps the module alive after JS_EvalFunction consumes it.
-    ModuleDef* mod = raw::pointer(compiled);
-    Value promise = raw::eval_function(ctx, compiled);
+    defer raw::free_value(ctx, compiled);
+    // Finish dependencies synchronously before publishing their references.
+    // QuickJS skips their evaluation when linking the importing module.
+    Value promise = raw::eval_function(ctx, raw::dup_value(ctx, compiled));
     defer raw::free_value(ctx, promise);
     if (!completed(vm, promise))
     {
         return 0;
     }
-    Value exports = raw::get_module_namespace(ctx, mod);
-    if (raw::is_exception(exports))
+    Value exported = default_export(ctx, compiled);
+    defer raw::free_value(ctx, exported);
+    if (raw::is_exception(exported))
     {
         capture(vm);
         return 0;
     }
-    defer raw::free_value(ctx, exports);
-    Value behavior = raw::get_property_str(ctx, exports, "default");
-    if (raw::is_exception(behavior))
+    bool object = raw::tag(exported) == raw::TAG_OBJECT && !raw::is_function(ctx, exported);
+    if (behavior && !object)
     {
-        capture(vm);
-        return 0;
-    }
-    if (raw::tag(behavior) != raw::TAG_OBJECT || raw::is_function(ctx, behavior))
-    {
-        raw::free_value(ctx, behavior);
         vm.message = "behavior must export a default object";
         return 0;
     }
     if (vm.last_ref == int::max)
     {
-        raw::free_value(ctx, behavior);
-        vm.message = "too many JavaScript behaviors";
+        vm.message = "too many JavaScript modules";
         return 0;
     }
     vm.last_ref += 1;
-    if (raw::set_property_uint32(ctx, vm.behaviors, (uint)vm.last_ref, behavior) < 0)
+    if (raw::set_property_uint32(ctx, vm.modules, (uint)vm.last_ref, raw::dup_value(ctx, compiled)) < 0)
     {
         capture(vm);
         return 0;
     }
+    *callable = object;
     return vm.last_ref;
 }
 
 fn bool call(Vm* vm, int ref, ZString callback, Entity entity)
 {
     Context* ctx = vm.ctx;
-    Value behavior = raw::get_property_uint32(ctx, vm.behaviors, (uint)ref);
+    Value compiled = raw::get_property_uint32(ctx, vm.modules, (uint)ref);
+    defer raw::free_value(ctx, compiled);
+    if (raw::is_exception(compiled))
+    {
+        return capture(vm);
+    }
+    if (raw::tag(compiled) != raw::TAG_MODULE)
+    {
+        vm.message = "invalid JavaScript behavior reference";
+        return false;
+    }
+    Value behavior = default_export(ctx, compiled);
     defer raw::free_value(ctx, behavior);
     if (raw::is_exception(behavior))
     {
         return capture(vm);
     }
-    if (raw::is_nullish(behavior))
+    if (raw::tag(behavior) != raw::TAG_OBJECT || raw::is_function(ctx, behavior))
     {
         vm.message = "invalid JavaScript behavior reference";
         return false;
@@ -177,7 +190,7 @@ fn bool call(Vm* vm, int ref, ZString callback, Entity entity)
 fn void release(Vm* vm, int ref)
 {
     uint atom = raw::new_atom_uint32(vm.ctx, (uint)ref);
-    if (!atom || raw::delete_property(vm.ctx, vm.behaviors, atom, 0) < 0)
+    if (!atom || raw::delete_property(vm.ctx, vm.modules, atom, 0) < 0)
     {
         capture(vm);
     }
@@ -193,6 +206,17 @@ fn void forget(Vm* vm, Id id)
 }
 
 fn ZString error(Vm* vm) => vm.message;
+
+fn Value default_export(Context* ctx, Value compiled) @local
+{
+    Value exports = raw::get_module_namespace(ctx, raw::pointer(compiled));
+    if (raw::is_exception(exports))
+    {
+        return exports;
+    }
+    defer raw::free_value(ctx, exports);
+    return raw::get_property_str(ctx, exports, "default");
+}
 
 fn Value evaluate(Vm* vm, String source, ZString path, int flags) @local
 {
