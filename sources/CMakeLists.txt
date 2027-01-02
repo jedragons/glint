@@ -65,10 +65,8 @@ install(TARGETS glint
 
 install(DIRECTORY glint/ DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/glint"
     FILES_MATCHING PATTERN "*.h"
-    PATTERN "dim2_internal.h" EXCLUDE
     PATTERN "names_internal.h" EXCLUDE
     PATTERN "raylib_internal.h" EXCLUDE
-    PATTERN "asset.h" EXCLUDE
     PATTERN "win32.h" EXCLUDE
 )
 

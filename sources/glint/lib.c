@@ -1,7 +1,6 @@
 #include "./modules/assets/lib.c"
 #include "./json/json.c"
 #include "./modules/audio/lib.c"
-#include "./modules/dim2/lib.c"
 #include "./modules/names/lib.c"
 #include "./modules/render/lib.c"
 #include "./modules/texture/lib.c"

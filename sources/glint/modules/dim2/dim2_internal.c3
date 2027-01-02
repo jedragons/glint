@@ -36,5 +36,3 @@ struct Dim2
     bool owns_textures;
     Bindings* bindings;
 }
-
-extern fn AtlasAsset* load_asset(Allocator* alloc, Dim2* dim2, ZString path) @private @cname("gdim2__load_asset");
