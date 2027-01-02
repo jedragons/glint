@@ -184,7 +184,7 @@ fn void? export_fixture(Module[] modules) @local
         io::eprintfn("export: %s %s\n%s", forward.error, reverse.error, a.str_view());
         return FAILED~;
     }
-    test_typescript(&forward, &reverse)!;
+    test_typescript(modules[0])!;
     test_lua(&forward)!;
     test_luau_definitions(&forward)!;
     // Include the real ECS declarations so the editor checks component overloads

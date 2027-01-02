@@ -2,8 +2,12 @@ module glint::tests::declarations;
 import glint::runtime, glint::meta, glint::modules::script;
 import std::io, std::io::file;
 
-fn void? test_typescript(Registry* forward, Registry* reverse)
+fn void? test_typescript(Module fixture)
 {
+    Registry forward = { .allocator = mem };
+    Registry reverse = { .allocator = mem };
+    defer forward.free();
+    defer reverse.free();
     Module extra = {
         .abi_version = runtime::ABI_VERSION, .struct_size = Module::size, .name = "extra",
         .bind = &bind_typescript,
@@ -14,9 +18,9 @@ fn void? test_typescript(Registry* forward, Registry* reverse)
     defer a.free();
     defer b.free();
 
-    if (!forward.bind(&extra) || !reverse.bind(&extra) ||
-        !script::typescript_definitions(forward, &a, "// handwritten") ||
-        !script::typescript_definitions(reverse, &b, "// handwritten\n") || a.str_view() != b.str_view())
+    if (!forward.bind(&fixture) || !forward.bind(&extra) || !reverse.bind(&extra) ||
+        !reverse.bind(&fixture) || !script::typescript_definitions(&forward, &a, "// handwritten") ||
+        !script::typescript_definitions(&reverse, &b, "// handwritten\n") || a.str_view() != b.str_view())
     {
         io::eprintfn("TypeScript export order: %s %s\n%s", forward.error, reverse.error, a.str_view());
         return FAILED~;
@@ -32,7 +36,7 @@ fn void? test_typescript(Registry* forward, Registry* reverse)
         !source.contains("declare const Badge: {") || !source.contains("find(code: number): Badge;") ||
         !source.contains("try_find(code: number): Badge | null;") ||
         !source.contains("tick(dt?: number | null): number;") || source.contains("__add") ||
-        !script::typescript_definitions(forward, &b, source) || source != b.str_view())
+        !script::typescript_definitions(&forward, &b, source) || source != b.str_view())
     {
         io::eprintfn("TypeScript regeneration:\n%s", source);
         return FAILED~;
@@ -90,6 +94,11 @@ fn void bind_typescript(Binder* binder, void* user) @local
         binder.declare_type(entry.name, entry.type, entry.global_name);
         return;
     }
+    // tsc loads both the fixture and the engine catalog into the same global scope.
+    binder.@declare(Atlas, "FixtureAtlas");
+    binder.@declare(Sprite, "FixtureSprite");
+    binder.@declare(Ticket);
+    binder.@declare(Badge);
     binder.@declare(Options, "FixtureOptions");
 }
 
