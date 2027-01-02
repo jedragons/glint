@@ -7,7 +7,7 @@ foreach(var CMAKE_GENERATOR_PLATFORM CMAKE_GENERATOR_TOOLSET CMAKE_VS_PLATFORM_N
 endforeach()
 find_package(Glint CONFIG REQUIRED)
 # Exercise both languages in the same target, including Visual Studio generators.
-add_executable(consumer main.c luau.cpp)
+add_executable(consumer main.c backends/luau/luau.cpp backends/lua/version.c backends/quickjs/runtime.c)
 target_link_libraries(consumer PRIVATE Glint::glint)
 add_executable(entry_consumer entry.c)
 target_link_libraries(entry_consumer PRIVATE Glint::main)
