@@ -23,17 +23,6 @@ fn void register_entity(Allocator* allocator, Lua* lua)
     lua.set_registry_value_by_ptr(&entity_operations);
 }
 
-<* Install the global logging functions under VM protection. *>
-fn void register_logging(Lua* lua)
-{
-    foreach (name : bridge::log_names())
-    {
-        lua.pack(name);
-        lua.create_c_function(name, &write_log, 1);
-        lua.set_global(name);
-    }
-}
-
 <* Push a generation-checked handle. The world must outlive the VM. *>
 fn void push_entity(Lua* lua, Entity entity)
 {
@@ -168,19 +157,4 @@ fn void push_data(Lua* lua, Entity entity) @local
         lua.raw_set(-4);
     }
     lua.remove(-2);
-}
-
-fn int write_log(Lua* lua) @local
-{
-    ZString key = lua.check_zstring(luau::upvalue());
-    lua.join_args();
-    String message = lua.check_string(-1);
-    Value[] args = { { .kind = STRING, .text = (ZString)message.ptr, .length = (usz)message.len } };
-    Host* host = script_host(lua);
-    Value result;
-    if (!host.global(key, args, &result))
-    {
-        lua.raise(bridge::error(host));
-    }
-    return 0;
 }

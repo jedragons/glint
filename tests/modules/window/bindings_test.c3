@@ -25,7 +25,7 @@ fn void? exercise(ZString root) @local
     Runtime* rt = script::new_runtime(mem);
     check(rt != null, "create host VM")!;
     defer script::destroy_runtime(mem, rt);
-    execute(rt, "loggers = {log_trace, log_debug, log_info, log_warn, log_error, log_fatal}")!;
+    execute(rt, "assert(log_fatal == nil)")!;
     check(script::bind_world(rt, world), "bind world")!;
     Vfs* files = vfs::create(mem);
     check(files != null, "create VFS")!;
@@ -51,8 +51,7 @@ fn void? exercise(ZString root) @local
     check(script::install_modules(rt, modules), "publish reflected window")!;
     check((world.@singleton(window::Window) ?? null) == instance, "publication reuses the loaded singleton")!;
     execute(rt, `
-        local current = {log_trace, log_debug, log_info, log_warn, log_error, log_fatal}
-        for i = 1, 6 do assert(current[i] == loggers[i]) end
+        assert(log_fatal == nil)
         assert(require('@glint/window') == window and require('@game/glint/window') == 42)
         assert(type(Window) == 'table' and window.dt == 0.5)
         assert(window.width == 800 and window.height == 600 and window.time == 123.5)

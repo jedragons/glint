@@ -88,7 +88,6 @@ fn int open_libraries(Lua* lua) @local
     lua.set_registry_value_by_ptr(&runtime_key);
     register_entity(rt.allocator, lua);
     lua.load_std_libs({ BASE, STRING, MATH, TABLE, DEBUG });
-    register_logging(lua);
     lua.push_light_userdata(rt);
     lua.create_c_function("require", &require_module, 1);
     lua.set_global("require");

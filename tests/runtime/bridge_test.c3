@@ -38,6 +38,12 @@ fn void? exercise_bridge(World* world, runtime::Modules* imported)
     defer bridge::dispose(&host, &attached);
     defer bridge::dispose(&host, &view);
     defer bridge::dispose(&host, &result);
+    Value message = { .kind = STRING, .text = "test", .length = 4 };
+    if (bridge::call(&host, null, "log_info", &message, 1, &result) ||
+        bridge::error(&host) != "invalid receiver")
+    {
+        return FAILED~;
+    }
     if (!bridge::call(&host, globals.utility, "answer", null, 0, &result) || result.number != 42 ||
         !bridge::get(globals.tint, "black", &value) ||
         !bridge::call(&host, globals.shape, "new", &value, 1, &shape) ||

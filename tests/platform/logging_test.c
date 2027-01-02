@@ -1,4 +1,7 @@
-#include <glint/modules/script/script.h>
+#include "../modules/script/runtime_test.h"
+
+#include <glint/modules/script/bindings.h>
+#include <glint/modules/script/module.h>
 #include <glint/platform/logging.h>
 #include <glint/unit/unit.h>
 
@@ -19,6 +22,7 @@ typedef struct glog_test__Context {
     glog_test__Sink sink;
     glog_Level previous_level;
     galloc_Allocator* alloc;
+    gecs_World* world;
     gscript_Runtime* script;
 } glog_test__Context;
 
@@ -99,7 +103,7 @@ GUNIT_TEST(logging_threshold,
     })
 )
 
-GUNIT_TEST(logging_lua_helpers,
+GUNIT_TEST(logging_singleton,
     glog_test__Context context = {0};
 
     GUNIT_SETUP({
@@ -108,37 +112,27 @@ GUNIT_TEST(logging_lua_helpers,
     })
 
     GUNIT_SECTION("trace forwards trace severity", {
-        gunit_assert("call Lua logger", glog_test__lua(&context, "log_trace('trace')"));
+        gunit_assert("call Lua logger", glog_test__lua(&context, "log.trace('trace')"));
         gunit_assert("sink receives the log entry", glog_test__received(&context.sink, GLOG_TRACE, "trace"));
     })
 
     GUNIT_SECTION("debug forwards debug severity", {
-        gunit_assert("call Lua logger", glog_test__lua(&context, "log_debug('debug')"));
+        gunit_assert("call Lua logger", glog_test__lua(&context, "log.debug('debug')"));
         gunit_assert("sink receives the log entry", glog_test__received(&context.sink, GLOG_DEBUG, "debug"));
     })
 
-    GUNIT_SECTION("info converts values to strings and preserves percent signs", {
-        gunit_assert(
-            "call Lua logger with mixed value types",
-            glog_test__lua(
-                &context,
-                "local custom = setmetatable({}, {__tostring = function() return 'custom' end})\n"
-                "log_info('100% safe', 42, true, nil, custom)"
-            )
-        );
-        gunit_assert(
-            "sink receives the log entry",
-            glog_test__received(&context.sink, GLOG_INFO, "100% safe 42 true nil custom")
-        );
+    GUNIT_SECTION("info preserves percent signs", {
+        gunit_assert("call Lua logger", glog_test__lua(&context, "log.info('100% safe')"));
+        gunit_assert("sink receives the log entry", glog_test__received(&context.sink, GLOG_INFO, "100% safe"));
     })
 
     GUNIT_SECTION("warn forwards warning severity", {
-        gunit_assert("call Lua logger", glog_test__lua(&context, "log_warn('warning')"));
+        gunit_assert("call Lua logger", glog_test__lua(&context, "log.warn('warning')"));
         gunit_assert("sink receives the log entry", glog_test__received(&context.sink, GLOG_WARN, "warning"));
     })
 
     GUNIT_SECTION("error forwards error severity", {
-        gunit_assert("call Lua logger", glog_test__lua(&context, "log_error('error')"));
+        gunit_assert("call Lua logger", glog_test__lua(&context, "log.error('error')"));
         gunit_assert("sink receives the log entry", glog_test__received(&context.sink, GLOG_ERROR, "error"));
     })
 
@@ -147,15 +141,15 @@ GUNIT_TEST(logging_lua_helpers,
             "Lua fatal logger raises the expected error",
             glog_test__lua(
                 &context,
-                "local ok, err = pcall(log_fatal, 'fatal')\n"
-                "assert(not ok and err:find('log_fatal called'))"
+                "local ok, err = pcall(log.fatal, 'fatal')\n"
+                "assert(not ok and err:find('LOG_FATAL'))"
             )
         );
         gunit_assert("sink receives the log entry", glog_test__received(&context.sink, GLOG_ERROR, "fatal"));
     })
 
     GUNIT_SECTION("the callback receives the full length of a long Lua message", {
-        gunit_assert("call Lua logger", glog_test__lua(&context, "log_info(string.rep('x', 16384), '100%')"));
+        gunit_assert("call Lua logger", glog_test__lua(&context, "log.info(string.rep('x', 16384) .. ' 100%')"));
         gunit_assert("sink receives one Lua message", context.sink.count == 1);
         gunit_assert("Lua message has info severity", context.sink.level == GLOG_INFO);
         gunit_assert("Lua buffering preserves full message", context.sink.length == 16389);
@@ -180,10 +174,16 @@ static bool glog_test__create(glog_test__Context* context, bool script) {
     glog_set_callback(glog_test__capture, &context->sink);
     glog_set_level(GLOG_TRACE);
     if (script) {
+        context->world = gecs_World_new(context->alloc);
+        if (!gunit_check("create world", context->world != NULL)) {
+            return false;
+        }
         context->script = gscript_new(context->alloc);
         if (!gunit_check("create script runtime", context->script != NULL)) {
             return false;
         }
+        return gunit_check("bind world", gscript_bindings_bind_world(context->script, context->world)) &&
+               gunit_check("publish Log", gtest_luau_install_module(context->script, gscript_module()));
     }
     return true;
 }
@@ -192,6 +192,9 @@ static void glog_test__free(void* user) {
     glog_test__Context* context = user;
     if (context->script != NULL) {
         gscript_destroy(context->alloc, context->script);
+    }
+    if (context->world != NULL) {
+        gecs_World_free(context->world);
     }
     glog_set_callback(NULL, NULL);
     glog_set_level(context->previous_level);

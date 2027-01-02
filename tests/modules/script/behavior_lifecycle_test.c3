@@ -55,6 +55,10 @@ fn void? logging(Context* c) @local
     {
         c.write(0, "glint-log.js", `
             import logger from "@glint/log";
+            for (const level of ["trace", "debug", "info", "warn", "error", "fatal"]) {
+                if (("log_" + level) in globalThis) throw Error("unexpected global log_" + level);
+                if (typeof logger[level] !== "function") throw Error("missing logger." + level);
+            }
             logger.debug("100% safe");
             let failed = false;
             try { logger.fatal("test"); } catch (e) { failed = String(e).includes("LOG_FATAL"); }
@@ -66,6 +70,10 @@ fn void? logging(Context* c) @local
     }
     c.eval(`
         local logger = require("@glint/log")
+        for _, level in ipairs({"trace", "debug", "info", "warn", "error", "fatal"}) do
+            assert(_G["log_" .. level] == nil)
+            assert(type(logger[level]) == "function")
+        end
         logger.debug("100% safe")
         local ok, err = pcall(logger.fatal, "test")
         assert(not ok and string.find(err, "LOG_FATAL", 1, true))

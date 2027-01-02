@@ -1,6 +1,6 @@
 module glint::modules::script::quickjs;
 import glint::ecs, glint::modules::script::bridge, quickjs::raw, libc;
-import std::core::mem, std::io;
+import std::io;
 
 alias JsValue @local = raw::Value;
 const String SCRIPT_KEY @local = "glint-ref:";
@@ -43,14 +43,6 @@ fn bool publish(Vm* vm) @private
         return false;
     }
 
-    foreach (name : bridge::log_names())
-    {
-        JsValue func = bind(vm.ctx, raw::undefined_value(), name, true);
-        if (!define_global(vm.ctx, name, func))
-        {
-            return false;
-        }
-    }
     if (bridge::publish(vm.native.host, vm.ctx, &publish_handle))
     {
         return true;
@@ -344,7 +336,7 @@ fn uint entity_key(Context* ctx, Id id) @local
     return raw::new_atom_len(ctx, (ZString)key.ptr, key.len);
 }
 
-fn JsValue bind(Context* ctx, JsValue obj, ZString key, bool logging = false) @local
+fn JsValue bind(Context* ctx, JsValue obj, ZString key) @local
 {
     // QuickJS retains both the receiver and name for detached calls.
     JsValue name = raw::new_string_len(ctx, key, (usz)key.len());
@@ -354,10 +346,10 @@ fn JsValue bind(Context* ctx, JsValue obj, ZString key, bool logging = false) @l
     }
     defer raw::free_value(ctx, name);
     JsValue[2] data = { obj, name };
-    return raw::new_c_function_data2(ctx, &invoke, key, 0, (int)logging, data.len, &data[0]);
+    return raw::new_c_function_data2(ctx, &invoke, key, 0, 0, data.len, &data[0]);
 }
 
-fn JsValue invoke(Context* ctx, JsValue receiver, int argc, JsValue* argv, int logging, JsValue* data) @local
+fn JsValue invoke(Context* ctx, JsValue receiver, int argc, JsValue* argv, int magic, JsValue* data) @local
 {
     ZString key = raw::to_cstring_len2(ctx, null, data[1], false);
     if (key == null)
@@ -387,14 +379,6 @@ fn JsValue invoke(Context* ctx, JsValue receiver, int argc, JsValue* argv, int l
 
     foreach (i, &arg : args)
     {
-        if (logging != 0)
-        {
-            if (!log_part(ctx, argv[i], arg))
-            {
-                return raw::exception_value();
-            }
-            continue;
-        }
         if (!input(ctx, argv[i], arg))
         {
             return raw::exception_value();
@@ -404,16 +388,7 @@ fn JsValue invoke(Context* ctx, JsValue receiver, int argc, JsValue* argv, int l
             return raw::throw_type_error(ctx, "unsupported argument %d to %s", (int)i + 1, key);
         }
     }
-    if (logging != 0)
-    {
-        return log_message(ctx, key, args);
-    }
     Handle* handle = raw::get_opaque(data[0], native_state(ctx).class_id);
-    return dispatch(ctx, handle, key, args);
-}
-
-fn JsValue dispatch(Context* ctx, Handle* handle, ZString key, bridge::Value[] args) @local
-{
     Host* host = native_state(ctx).host;
     bridge::Value out;
     defer bridge::dispose(host, &out);
@@ -422,57 +397,6 @@ fn JsValue dispatch(Context* ctx, Handle* handle, ZString key, bridge::Value[] a
         return bridge_error(ctx);
     }
     return output(ctx, &out);
-}
-
-fn bool log_part(Context* ctx, JsValue value, bridge::Value* part) @local
-{
-    if (raw::get_opaque(value, native_state(ctx).class_id) != null)
-    {
-        const String LABEL = "[object Glint]";
-        JsValue label = raw::new_string_len(ctx, (ZString)LABEL.ptr, LABEL.len);
-        if (raw::is_exception(label))
-        {
-            return false;
-        }
-        defer raw::free_value(ctx, label);
-        return input(ctx, label, part);
-    }
-    part.text = raw::to_cstring_len2(ctx, &part.length, value, false);
-    return part.text != null;
-}
-
-fn JsValue log_message(Context* ctx, ZString key, bridge::Value[] parts) @local
-{
-    // One byte per separator and a trailing NUL.
-    usz size = parts.len > 0 ? parts.len : 1;
-    foreach (part : parts)
-    {
-        if (part.length > (usz)sz::max - size)
-        {
-            return raw::throw_out_of_memory(ctx);
-        }
-        size += part.length;
-    }
-    char* message = raw::js_malloc(ctx, size);
-    if (message == null)
-    {
-        return raw::exception_value();
-    }
-    defer raw::js_free(ctx, message);
-    usz length;
-    foreach (i, part : parts)
-    {
-        if (i > 0)
-        {
-            message[length] = ' ';
-            length += 1;
-        }
-        mem::copy(message + length, part.text, (sz)part.length);
-        length += part.length;
-    }
-    message[length] = 0;
-    bridge::Value[] args = { { .kind = STRING, .text = (ZString)message, .length = length } };
-    return dispatch(ctx, null, key, args);
 }
 
 fn bool input(Context* ctx, JsValue value, bridge::Value* arg) @local
