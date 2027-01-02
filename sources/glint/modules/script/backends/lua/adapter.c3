@@ -3,7 +3,12 @@ import glint::ecs, glint::modules::script::lua;
 
 fn Backend lua_backend() @private
 {
-    return { &open, &close, &install, &run_chunk, &load_export, &call_export, &release_export, &forget };
+    static String[1] files = { ".lua" };
+    static String[1] packages = { "/init.lua" };
+    return {
+        &open, &close, &install, &run_chunk, &load_export, &call_export, &release_export, &forget,
+        { files[..], packages[..], true },
+    };
 }
 
 fn bool open(Runtime* rt) @local

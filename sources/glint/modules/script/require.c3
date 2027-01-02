@@ -1,6 +1,8 @@
 module glint::modules::script;
 import glint::core, glint::modules::assets, glint::platform::log, glint::vfs, glint::modules::script::bridge;
 
+const ZString SCRIPT_ASSET = "glint.script";
+
 struct ScriptAsset
 {
     ZString path;
@@ -30,7 +32,8 @@ struct Dependency @local
 
 fn bool register_scripts(Behaviors* b) @private
 {
-    return assets::register(b.allocator, b.cache, "lua", ScriptAsset::size, &watch_script, &mark_changed, &unload_script, b);
+    return assets::register(b.allocator, b.cache, SCRIPT_ASSET, ScriptAsset::size,
+        &watch_script, &mark_changed, &unload_script, b);
 }
 
 <* Behavior attachments and require share one evaluation per virtual path. *>
@@ -215,6 +218,7 @@ fn void release_exports(Behaviors* b, Exports* exports) @local
 <* Expand aliases before normalization so all spellings share one cache entry and watcher. *>
 fn ScriptAsset* resolve_script(Behaviors* b, String from, String name) @local
 {
+    ModulePaths paths = b.rt.backend.paths;
     String base = dirname(from);
     sz root = 0;
     if (name.starts_with("@"))
@@ -240,13 +244,22 @@ fn ScriptAsset* resolve_script(Behaviors* b, String from, String name) @local
     else
     {
         if (!name.starts_with("./") && !name.starts_with("../")) return null;
-        // In init.luau, ./ addresses package siblings and @self/ addresses children.
-        if (b.rt.language != QUICKJS && (from.ends_with("/init.luau") || from.ends_with("/init.lua"))) base = dirname(base);
+        if (paths.package_siblings && matches_suffix(from, paths.packages)) base = dirname(base);
     }
     if (!name.len || name.ends_with("/") || name.contains_char('\\') || name.contains_char(':')) return null;
 
-    usz capacity = (usz)base.len + (usz)name.len + 13;
-    if (capacity > (usz)sz::max) return null;
+    sz longest = 0;
+    foreach (suffix : paths.files)
+    {
+        if (suffix.len > longest) longest = suffix.len;
+    }
+    foreach (suffix : paths.packages)
+    {
+        if (suffix.len > longest) longest = suffix.len;
+    }
+    // Include a separating slash and the trailing NUL.
+    if (name.len > sz::max - longest - 2 - base.len) return null;
+    usz capacity = (usz)(base.len + name.len + longest + 2);
     char* buffer = core::alloc(b.allocator, capacity);
     if (!buffer) return null;
     defer core::free(b.allocator, buffer);
@@ -271,25 +284,31 @@ fn ScriptAsset* resolve_script(Behaviors* b, String from, String name) @local
         length += part.len;
     }
 
-    String target = (String)path[:length];
-    String[] suffixes;
-    switch (b.rt.language)
+    if (matches_suffix((String)path[:length], paths.files))
     {
-        case LUAU:
-            suffixes = { ".luau", ".lua", "/init.luau", "/init.lua" };
-            if (target.ends_with(".luau") || target.ends_with(".lua")) suffixes = { "" };
-        case LUA:
-            suffixes = { ".lua", "/init.lua" };
-            if (target.ends_with(".lua")) suffixes = { "" };
-        case QUICKJS:
-            suffixes = { ".js", ".mjs", "/index.js", "/index.mjs" };
-            if (target.ends_with(".js") || target.ends_with(".mjs")) suffixes = { "" };
+        path[length] = 0;
+        return find_script(b, (ZString)buffer);
     }
+    if (ScriptAsset* file = try_suffixes(b, path, length, paths.files)) return file;
+    return try_suffixes(b, path, length, paths.packages);
+}
+
+fn bool matches_suffix(String path, String[] suffixes) @local
+{
+    foreach (suffix : suffixes)
+    {
+        if (path.ends_with(suffix)) return true;
+    }
+    return false;
+}
+
+fn ScriptAsset* try_suffixes(Behaviors* b, char[] path, sz length, String[] suffixes) @local
+{
     foreach (suffix : suffixes)
     {
         path[length:suffix.len] = suffix[..];
         path[length + suffix.len] = 0;
-        ScriptAsset* asset = find_script(b, (ZString)buffer);
+        ScriptAsset* asset = find_script(b, (ZString)path.ptr);
         if (asset) return asset;
     }
     return null;
@@ -299,11 +318,11 @@ fn String dirname(String path) @local => path[:path.rindex_of_char('/') ?? 0];
 
 fn ScriptAsset* find_script(Behaviors* b, ZString path) @local
 {
-    ScriptAsset* asset = assets::get(b.cache, "lua", path);
+    ScriptAsset* asset = assets::get(b.cache, SCRIPT_ASSET, path);
     if (asset) return asset;
     // A missing file has no native path to watch. Wait for a successful lookup.
     if (!vfs::exists(b.allocator, b.vfs, path)) return null;
-    return assets::load(b.allocator, b.cache, "lua", path);
+    return assets::load(b.allocator, b.cache, SCRIPT_ASSET, path);
 }
 
 <* Cache entries own the path and outlive all import edges, including failed evaluations. *>
@@ -315,7 +334,7 @@ fn bool watch_script(Allocator* allocator, void* instance, ZString path, void* u
     if (native)
     {
         defer core::free(allocator, native);
-        if (!assets::watch(allocator, b.cache, "lua", path, native)) return false;
+        if (!assets::watch(allocator, b.cache, SCRIPT_ASSET, path, native)) return false;
     }
     asset.path = path;
     asset.next = b.scripts;

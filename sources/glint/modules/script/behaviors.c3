@@ -223,7 +223,7 @@ fn bool behavior_destroy(Allocator* allocator, Behaviors* b) @export("gscript_be
             return false;
         }
     }
-    if (!assets::unregister(allocator, b.cache, "lua"))
+    if (!assets::unregister(allocator, b.cache, SCRIPT_ASSET))
     {
         b.shutting_down = false;
         return false;

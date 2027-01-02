@@ -34,6 +34,16 @@ struct Backend @private
     CallExport call;
     ReleaseExport release;
     ForgetEntity forget;
+    ModulePaths paths;
+}
+
+<* Try file suffixes before package entry points. A package initializer
+   can resolve ./ relative to its containing package's parent. *>
+struct ModulePaths @private
+{
+    String[] files;
+    String[] packages;
+    bool package_siblings;
 }
 
 fn Backend backend_for(Language language) @private
