@@ -1,5 +1,6 @@
 local tickMessage = require("@game/tickMessage")
 local gameWindow = require("@glint/window")
+local Timer = require("@glint/time/Timer")
 
 local game: Behavior = {}
 

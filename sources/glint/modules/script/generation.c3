@@ -37,9 +37,14 @@ fn void quoted_member(DString* out, ZString name) @private
 <* Headless entry point. Only descriptor factories and declaration hooks run here. *>
 fn int export_definitions(int argc, ZString* argv) @export("gscript_export_definitions")
 {
+    if (argc >= 2 && argv[1] == "--luau-imports")
+    {
+        return list_imports(argv[2:argc - 2]) ? 0 : 1;
+    }
     if (argc < 3)
     {
         io::eprintfn("usage: glint_definitions OUTPUT HANDWRITTEN|- [MODULE ...]");
+        io::eprintfn("       glint_definitions --luau-imports [MODULE ...]");
         return 2;
     }
 
@@ -65,6 +70,34 @@ fn int export_definitions(int argc, ZString* argv) @export("gscript_export_defin
     }
     io::eprintfn("Unsupported definition output: %s", output);
     return 2;
+}
+
+// Emit dotted paths and the globals returned by their editor modules.
+fn bool list_imports(ZString[] names) @local
+{
+    Registry registry = { .allocator = mem };
+    defer registry.free();
+    if (!bind_selection(&registry, names) || !registry.resolve())
+    {
+        io::eprintfn("%s", registry.error);
+        return false;
+    }
+
+    foreach (&entry : registry.entries())
+    {
+        if (entry.type.kind == ENUM || entry.type.kind == OBJECT)
+        {
+            continue;
+        }
+        String owner = entry.module_name.str_view().strip_prefix("glint.");
+        io::printfn("%s.%s=%s", owner, entry.name, entry.name);
+        if (entry.global_name && entry.type.name.str_view().starts_with("glint."))
+        {
+            // luau-lsp resolves a directory before a same-named sibling file.
+            io::printfn("%s.init=%s", entry.type.name.str_view()[6..], entry.global_name);
+        }
+    }
+    return true;
 }
 
 fn bool generate(DefinitionFormat format, String output, String input, ZString[] names) @local
