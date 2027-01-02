@@ -31,6 +31,17 @@ const String INITIAL @local = `
         throw Error("expected exception");
     }
     const actor = spawn();
+    const timer = Component.find("glint.time.Timer");
+    check(!actor.has(timer) && actor.try_get(timer) === null);
+    check(actor.set(timer, 2, "once").duration === 2 && Timer.has(actor));
+    check(actor.get(Component.find("glint.time.Timer")).duration === 2);
+    actor.remove(timer);
+    check(!timer.has(actor));
+    for (const name of ["Timer", "other.Transform", "glint.time.Timer\0more", "", 123]) {
+        rejects(() => Component.find(name));
+    }
+    rejects(() => Component.find());
+    rejects(() => Component.find("glint.time.Timer", 1));
     const T = Panel;
     check(!actor.has(T) && actor.try_get(T) === null);
     rejects(() => actor.get(T));

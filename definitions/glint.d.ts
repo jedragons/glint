@@ -14,6 +14,18 @@ declare const Entity: {
     try_find(name: string): Entity | null;
 };
 
+interface ComponentType {
+    get(entity: Entity): object;
+    set(entity: Entity, ...args: unknown[]): object;
+    has(entity: Entity): boolean;
+    remove(entity: Entity): void;
+}
+
+declare const Component: {
+    /** Throws unless the qualified ECS name identifies a registered component namespace. */
+    find(name: string): ComponentType;
+};
+
 declare function spawn(scriptPath?: string | null): Entity;
 
 declare function log_trace(...args: unknown[]): void;

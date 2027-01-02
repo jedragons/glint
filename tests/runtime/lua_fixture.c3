@@ -14,7 +14,9 @@ fn void? exercise_lua(World* world, runtime::Modules* imported, Module[] modules
     if (!vm) return FAILED~;
     defer lua::destroy(vm);
     defer owner.alive = true;
-    if (!lua::install(vm) || !lua::run(vm, initial, "=fixture") || owner.references != 2)
+    if (!lua::install(vm) || !lua::run(vm, initial, "=fixture") || owner.references != 2 ||
+        !lua::run(vm, `assert(not pcall(Component.find, "other.Transform"))
+            assert(not pcall(Component.find, "glint.time.Timer", 1))`, "=component lookup"))
     {
         io::eprintfn("Lua fixture: %s (%d references)", lua::error(vm), owner.references);
         return FAILED~;

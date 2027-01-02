@@ -172,6 +172,22 @@ fn bool Host.attach_script(&self, Entity target, ZString path)
 
 fn bool Value.is_name(&self) => self.kind == STRING && self.text && (usz)self.text.len() == self.length;
 
+fn bool Host.find_component(&self, ZString key, Value[] args, Value* out) @private
+{
+    if (key != "find" || args.len != 1 || !args[0].is_name() || !args[0].length)
+    {
+        return self.fail("Component.find expects one non-empty component name");
+    }
+    // Resolve the ECS name, then require a namespace in this host's selection.
+    ZString name = args[0].text;
+    TypeDesc* type = self.world ? self.world.component_meta(self.world.find_component(name)) : null;
+    if (!type || type.kind != COMPONENT || !self.registry.find(type))
+    {
+        return self.fail("no reflected component named '%s'", name);
+    }
+    return out.object(self.create(NAMESPACE, type));
+}
+
 fn ComponentType Handle.component_type(&self)
 {
     if (self.role != NAMESPACE || !self.type || self.type.kind != COMPONENT || !self.host.world)
