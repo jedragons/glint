@@ -197,6 +197,7 @@ fn void bind_assets(Binder* binder, void* user) @local
 {
     binder.@declare(Atlas);
     binder.@declare(Sprite);
+    binder.@declare(Ticket);
 }
 
 fn void bind_fixture(Binder* binder, void* user) @local
@@ -218,6 +219,17 @@ const String SCRIPT @local = `
     panel.multiplier = nil
     assert(panel.multiplier == nil)
     assert(not pcall(function() panel.multiplier = false end))
+    assert(Ticket == nil)
+    ticket = Atlas.ticket()
+    ticket_copy = Atlas.duplicate(ticket)
+    serial_number = ticket.number
+    valid_ticket = ticket.valid
+    assert(ticket:valid() and ticket_copy:valid() and ticket_copy:number() == 7)
+    assert(not pcall(function() return ticket.serial end))
+    assert(not pcall(function() ticket.serial = 9 end))
+    assert(not pcall(Atlas.duplicate, {}) and not pcall(Atlas.duplicate, Tint.black))
+    assert(not pcall(valid_ticket, ticket, true))
+    assert(not pcall(valid_ticket, Tint.black))
     assert(Dial == nil)
     dial = mixer.dial
     adjust = dial.adjust
@@ -300,6 +312,10 @@ const String SCRIPT @local = `
 `;
 
 const String REBOUND @local = `
+    assert(not ticket:valid() and not valid_ticket(ticket_copy))
+    assert(not pcall(serial_number, ticket))
+    assert(not pcall(function() return ticket.number end))
+    assert(not pcall(Atlas.duplicate, ticket) and not pcall(Atlas.ticket))
     assert(dial.level == 7)
     assert(timer:tick() == 4)
     assert(attached:tick() == 4)
@@ -371,12 +387,33 @@ struct Owner
     int references;
 }
 
+struct Ticket meta::@Handle("fixture.assets.Ticket")
+{
+    World* world;
+    Owner* owner;
+    int serial;
+}
+
+fn bool Ticket.alive(self) meta::@Alive => self.owner.alive && self.serial > 0;
+
+fn int Ticket.number(self) meta::@Method => self.serial;
+
+fn Ticket* Ticket.cancel(&self) meta::@Method
+{
+    self.serial = 0;
+    return self;
+}
+
+fn Ticket ticket(CallContext context) => { context.world, context.user, 7 };
+
+fn Ticket duplicate(Ticket source) => source;
+
 struct Atlas meta::@Resource("Atlas")
 {
     Owner* owner meta::@Ignore;
 }
 
-macro Atlas.statics(Atlas* $unused = null) => meta::@statics(load_atlas, inspect);
+macro Atlas.statics(Atlas* $unused = null) => meta::@statics(load_atlas, inspect, ticket, duplicate);
 
 fn Atlas load_atlas(CallContext context, ZString path) meta::@Name("load")
 {

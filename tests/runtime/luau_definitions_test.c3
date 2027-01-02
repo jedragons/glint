@@ -18,6 +18,9 @@ fn void? test_luau_definitions(Registry* registry)
     String output = text.str_view();
     String[] signatures = {
         "declare extern type Dial with",
+        "declare extern type Ticket with",
+        "function valid(self): boolean",
+        "duplicate: (source: Ticket) -> Ticket",
         "read dial: Dial,",
         "function adjust(self, amount: number): number",
         "set: ((entity: Entity, value: Shape) -> Shape)\n        & ((entity: Entity, tint: Tint) -> Shape)",
@@ -43,6 +46,7 @@ fn void? test_luau_definitions(Registry* registry)
         expect(output.contains(signature), signature)!;
     }
     expect(!output.contains("declare Dial:"), "borrowed objects have no global namespace")!;
+    expect(!output.contains("declare Ticket:") && !output.contains("serial:"), "opaque copied handles")!;
     expect(!output.contains("CallContext") && !output.contains("NativeOptions") &&
         !output.contains("internal") && !output.contains("release"), "omit native details and lifecycle hooks")!;
     test_prefix(output)!;

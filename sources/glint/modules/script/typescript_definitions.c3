@@ -96,7 +96,7 @@ fn void TypeScriptWriter.declaration(&self, Declaration* entry)
         }
     }
     out.append_string("}\n");
-    if (type.kind == OBJECT)
+    if (type.instance_only())
     {
         return;
     }

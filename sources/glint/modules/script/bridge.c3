@@ -85,7 +85,7 @@ fn bool publish(Host* host, void* vm, Publish install) @export("gbridge_publish"
     }
     foreach (&entry : host.registry.entries())
     {
-        if (entry.type.kind == ENUM || entry.type.kind == OBJECT)
+        if (entry.type.kind == ENUM || entry.type.instance_only())
         {
             continue;
         }
@@ -213,6 +213,11 @@ fn Member TypeDesc.member(&self, ZString key)
 fn bool Handle.read_member(&self, Member member, Value* out)
 {
     if (member.getter) return self.invoke(member.getter, {}, out);
+    if (self.is_validity_probe(member.key) && self.type.method(member.key, METHOD))
+    {
+        out.kind = METHOD;
+        return true;
+    }
     char* data = self.resolve();
     if (!data) return false;
     Field* field = member.field;
@@ -235,6 +240,30 @@ fn bool Handle.read_member(&self, Member member, Value* out)
     }
     out.kind = self.role == SINGLETON ? Tag.STATIC : Tag.METHOD;
     return true;
+}
+
+// Only this generated method can inspect a stale token. Never dispatch a
+// user method on the unchecked storage, even for hand-built descriptors.
+fn bool Handle.is_validity_probe(&self, ZString key)
+{
+    return self.role == OWNED && self.type.kind == HANDLE && key == "valid";
+}
+
+fn bool Handle.alive(&self, void* data)
+{
+    TypeDesc* type = self.type;
+    if (type.kind == HANDLE)
+    {
+        if (self.role != OWNED || !type.alive)
+        {
+            return false;
+        }
+        if (type.matches_world && !type.matches_world(data, self.host.world))
+        {
+            return false;
+        }
+    }
+    return !type.alive || type.alive(data);
 }
 
 // Adapters that accept structured literals need the selected parameter types
@@ -376,7 +405,7 @@ fn void* Handle.resolve(&self)
             host.fail("expected an instance");
             return null;
     }
-    if (type.alive && !type.alive(data))
+    if (!self.alive(data))
     {
         host.fail("%s is no longer alive", type.name);
         return null;

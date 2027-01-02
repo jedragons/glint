@@ -19,8 +19,9 @@ struct OptionalArg <Type> @tag("glint_optional", true)
  Borrowed storage for one native value. Strings and handle arguments are
  borrowed for the call. Copy strings before storing them. Returned strings
  must remain readable until the backend copies them. Component and resource
- results transfer one owned reference. An @Object getter writes a borrowed
- pointer to pointer-sized storage. Resolve it again before each use.
+ results transfer one owned reference. @Handle results are non-owning copies.
+ An @Object getter writes a borrowed pointer to pointer-sized storage.
+ Resolve it again before each use.
 *>
 struct CallSlot
 {

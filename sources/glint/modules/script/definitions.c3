@@ -186,7 +186,7 @@ fn void Writer.declaration(&self, Declaration* entry)
     {
         self.member(type, method);
     }
-    if (type.kind == OBJECT)
+    if (type.instance_only())
     {
         out.append_string("end\n");
         return;

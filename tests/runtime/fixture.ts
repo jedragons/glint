@@ -25,6 +25,12 @@ function exerciseBindings(): void {
     Dial.new();
 
     const atlas: Atlas = Atlas.load("image");
+    const ticket: Ticket = Atlas.duplicate(Atlas.ticket());
+    log_debug(ticket.valid(), ticket.number());
+    // @ts-expect-error Tickets have no script constructor.
+    Ticket.new();
+    // @ts-expect-error The native serial is private.
+    ticket.serial;
     const sprite: Sprite = atlas.sprite("frame");
     Sprite.set(entity, sprite);
     const present: boolean = Sprite.has(entity);

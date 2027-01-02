@@ -197,7 +197,7 @@ fn bool Binder.declare_type(&self, ZString name, TypeDesc* type, ZString global_
     {
         return registry.fail("%s: missing public name or type descriptor", self.name);
     }
-    if (type.kind < Kind.ENUM || (type.kind > Kind.SINGLETON && type.kind != Kind.OBJECT))
+    if (type.kind < Kind.ENUM || (type.kind > Kind.SINGLETON && !type.instance_only()))
     {
         return registry.fail("%s: invalid type for %s", self.name, name);
     }
@@ -322,7 +322,7 @@ fn ZString Registry.import_name(&self, String path, bool singletons = false)
     String owner = path[7..slash - 1];
     foreach (&entry : self.entries())
     {
-        if (entry.name.str_view() != name || entry.type.kind == ENUM || entry.type.kind == OBJECT)
+        if (entry.name.str_view() != name || entry.type.kind == ENUM || entry.type.instance_only())
         {
             continue;
         }
@@ -417,6 +417,10 @@ fn bool check_references(Registry* self, Declaration* entry) @local
     {
         return self.fail("%s.%s: missing members", entry.module_name, entry.name);
     }
+    if (type.kind == HANDLE && (!type.alive || type.retain || type.destroy || type.fields.len))
+    {
+        return self.fail("%s.%s: expected an opaque non-owning handle with @Alive", entry.module_name, entry.name);
+    }
 
     foreach (item : type.constants)
     {
@@ -439,6 +443,10 @@ fn bool check_references(Registry* self, Declaration* entry) @local
         if (!named(method.name) || (method.parameters.len && !method.parameters.ptr))
         {
             return self.fail("%s.%s: invalid method", entry.module_name, entry.name);
+        }
+        if (type.kind == HANDLE && (method.kind == STATIC || method.constructor != NONE))
+        {
+            return self.fail("%s.%s: handles require instance methods", entry.module_name, entry.name);
         }
 
         foreach (&param : method.parameters)

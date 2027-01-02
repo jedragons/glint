@@ -61,6 +61,7 @@ macro type_name($Type)
         $case is_value($Type): return $Type::get_tag("glint_value");
         $case is_singleton($Type): return $Type::get_tag("glint_singleton");
         $case is_object($Type): return $Type::get_tag("glint_object");
+        $case is_handle($Type): return $Type::get_tag("glint_handle");
         $default: $error $Type::name +++ " has no Glint type attribute";
     $endswitch
 }
@@ -191,6 +192,8 @@ macro is_value($Type)
 macro is_singleton($Type) => $Type::has_tag("glint_singleton");
 
 macro is_object($Type) => $Type::has_tag("glint_object");
+
+macro is_handle($Type) => $Type::has_tag("glint_handle");
 
 macro is_object_pointer($Type) => $Type::kind == POINTER &&& $Type::inner.kind == STRUCT &&&
     is_object($Typefrom($Type::inner));

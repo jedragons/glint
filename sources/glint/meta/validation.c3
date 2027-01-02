@@ -24,13 +24,14 @@ macro check_declaration($Type, $include_methods) @local
         $case $Type::kind != STRUCT &&& !(is_stateless($Type) && is_singleton($Type)):
             return $Type::name +++ " must be a struct or a Stateless singleton";
         $case (int)is_component($Type) + (int)is_resource($Type) + (int)is_value($Type) +
-            (int)is_singleton($Type) + (int)is_object($Type) != 1:
-            return $Type::name +++ " must have exactly one of @Component, @Resource, @Value, @Singleton or @Object";
+            (int)is_singleton($Type) + (int)is_object($Type) + (int)is_handle($Type) != 1:
+            return $Type::name +++ " must have exactly one of @Component, @Resource, @Value, " +++
+                "@Singleton, @Object or @Handle";
         $case !valid_name(type_name($Type)):
             return $Type::name +++ " must have a non-empty public name without NUL bytes";
         $case $Type::has_tag("glint_nil_on"):
             return $Type::name +++ ": @NilOn requires a fallible value result";
-        $case is_object($Type):
+        $case is_object($Type) || is_handle($Type):
             return check_methods($Type);
         $case is_singleton($Type):
             $if !valid_path(type_name($Type)):
@@ -102,7 +103,8 @@ macro check_methods($Type) @local
         var $check = $method.has_tag("glint_alive");
         var $copy = $method.has_tag("glint_retain");
         $if $check || $copy || ($destroy && !is_singleton($Type)):
-            $if (!is_resource($Type) && !is_component($Type)) || ($copy && !is_component($Type)) ||
+            $if (!is_resource($Type) && !is_component($Type) && !(is_handle($Type) && $check)) ||
+                ($copy && !is_component($Type)) ||
                 (int)$check + (int)$copy + (int)$destroy != 1 || $init || $method.has_tag("glint_default_constructor") ||
                 $method.has_tag("glint_name") || method_kind($method) != MethodKind.HIDDEN:
                 return $path +++ "invalid handle lifecycle role";
@@ -111,9 +113,15 @@ macro check_methods($Type) @local
                 return $path +++ "duplicate handle lifecycle hook";
             $endif
             var $Fn = $Typefrom($method.type);
-            $if $Fn::params.len != 1 ||| $Fn::params[0].type != $Type*::typeid |||
+            $if $Fn::params.len != 1 |||
+                ($Fn::params[0].type != $Type*::typeid &&
+                    !(is_handle($Type) && $Fn::params[0].type == $Type::typeid)) |||
                 ($check ? $Fn::returns != bool::typeid : $Fn::returns != void::typeid):
-                return $path +++ "expected &self and a bool for @Alive or void for @Retain and @Destructor";
+                $if is_handle($Type):
+                    return $path +++ "@Handle requires a bool @Alive with self or &self";
+                $else
+                    return $path +++ "expected &self and a bool for @Alive or void for @Retain and @Destructor";
+                $endif
             $endif
             $alive = $alive || $check;
             $retain = $retain || $copy;
@@ -149,6 +157,9 @@ macro check_methods($Type) @local
             $endif
         $endif
     $endforeach
+    $if is_handle($Type) && !$alive:
+        return $Type::name +++ ": @Handle requires @Alive";
+    $endif
     $if is_component($Type) && $retain != $destructor:
         return $Type::name +++ ": owning components require both @Retain and @Destructor";
     $endif
@@ -241,6 +252,8 @@ macro check_statics($Type) @local
                 return $path +++ "singletons require instance methods";
             $case is_object($Type):
                 return $path +++ "objects require instance methods";
+            $case is_handle($Type):
+                return $path +++ "handles require instance methods";
             $case method_kind($method) != MethodKind.HIDDEN || $method.has_tag("glint_constructor") ||
                   $method.has_tag("glint_default_constructor") || $method.has_tag("glint_field_constructor") ||
                   $method.has_tag("glint_destructor") || $method.has_tag("glint_retain") ||
@@ -402,7 +415,7 @@ macro check_signature($Type, $method, $kind) @local
                 $case $optional:
                     return "required parameter after optional argument";
                 $case $method.has_tag("glint_zero_defaults") &&&
-                    ($Arg == ZString || is_component($Arg) || is_resource($Arg)):
+                    ($Arg == ZString || is_component($Arg) || is_resource($Arg) || is_handle($Arg)):
                     return "@ZeroDefaults cannot supply a null string or handle";
                 $default:
                     var $problem = check_data_type($Arg, false, "parameter '" +++ $param.name +++ "'");
@@ -431,7 +444,10 @@ macro check_method_name($Type, $method, $index) @local
     var $name = method_name($method);
     var $kind = method_kind($method);
     var $op = operator_kind($method);
-    $if !is_singleton($Type) && !is_object($Type):
+    $if is_handle($Type) && $name == "valid":
+        return "'valid' is reserved for @Alive";
+    $endif
+    $if !is_singleton($Type) && !is_object($Type) && !is_handle($Type):
         $foreach $field : $Type::members:
             $if is_visible($field) &&& field_name($field) == $name:
                 return "public name '" +++ $name +++ "' already used by field " +++ $field.name;
@@ -474,8 +490,9 @@ macro check_data_type($Field, $include_methods, $role) @local
         $case is_scalar($Field): return "";
         $case $role != "field" && ($Field == String || $Field == ZString):
             return "";
-        $case $role != "field" &&& $Field::kind == STRUCT &&& (is_resource($Field) || is_component($Field)):
-            // Handle arguments are borrowed. A returned handle transfers one owned reference.
+        $case $role != "field" &&& $Field::kind == STRUCT &&&
+            (is_resource($Field) || is_component($Field) || is_handle($Field)):
+            // Arguments are borrowed. Only owning results transfer a reference.
             return "";
         $case $Field::kind == STRUCT &&& is_value($Field):
             return check_declaration($Field, $include_methods);

@@ -38,6 +38,8 @@ fn bool Host.encode(&self, TypeDesc* type, void* data, Value* out, bool borrowed
         case VALUE:
         case COMPONENT:
         case RESOURCE:
+        case HANDLE:
+            // OWNED refers to the copy's storage. A handle never retains or destroys its target.
             Handle* copy = self.create(OWNED, type);
             if (!copy)
             {
@@ -118,6 +120,7 @@ fn bool Host.decode(&self, Value* value, TypeDesc* type, void* data)
         case VALUE:
         case COMPONENT:
         case RESOURCE:
+        case HANDLE:
             Handle* handle = value.handle;
             if (value.kind == OBJECT && handle && handle.host == self && handle.type == type)
             {
