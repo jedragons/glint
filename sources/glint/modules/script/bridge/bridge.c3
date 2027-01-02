@@ -11,8 +11,11 @@ struct Host
     Registry registry;
     char[512] diagnostic;
     Allocator* allocator;
+    void* loader;
+    ImportFn import_script;
 }
 
+alias ImportFn = fn int(void* loader, String from, String name);
 alias Publish = fn bool(void* vm, ZString name, Handle* handle);
 
 enum Tag : uint

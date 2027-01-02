@@ -154,6 +154,8 @@ extern fn void* js_calloc(Context* ctx, usz count, usz size) @cname("js_calloc")
 
 extern fn void* js_malloc(Context* ctx, usz size) @cname("js_malloc");
 
+extern fn ZString js_strdup(Context* ctx, ZString text) @cname("js_strdup");
+
 extern fn void js_free(Context* ctx, void* ptr) @cname("js_free");
 
 extern fn uint new_class_id(Runtime* rt, uint* class_id) @cname("JS_NewClassID");

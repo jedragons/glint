@@ -107,6 +107,10 @@ extern fn int lua_getfield(State* l, int idx, ZString key) @cname("glint_lua_get
 
 extern fn void lua_setfield(State* l, int idx, ZString key) @cname("glint_lua_setfield");
 
+extern fn int lua_setmetatable(State* l, int idx) @cname("glint_lua_setmetatable");
+
+extern fn ZString lua_setupvalue(State* l, int func, int n) @cname("glint_lua_setupvalue");
+
 extern fn int lua_rawgeti(State* l, int idx, long key) @cname("glint_lua_rawgeti");
 
 extern fn void lua_rawseti(State* l, int idx, long key) @cname("glint_lua_rawseti");

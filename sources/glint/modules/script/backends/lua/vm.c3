@@ -14,6 +14,7 @@ struct Chunk @local
     String source;
     ZString path;
     bool behavior;
+    bool* callable;
     int ref;
 }
 
@@ -87,7 +88,18 @@ fn bool run(Vm* vm, String source, ZString path)
 
 fn int load(Vm* vm, String source, ZString path)
 {
-    Chunk chunk = { .source = source, .path = path, .behavior = true };
+    bool callable;
+    return load_export(vm, source, path, true, &callable);
+}
+
+<*
+ The caller owns the returned registry reference. Only tables can serve as behaviors.
+ @require callable != null
+*>
+fn int load_export(Vm* vm, String source, ZString path, bool behavior, bool* callable)
+{
+    *callable = false;
+    Chunk chunk = { .source = source, .path = path, .behavior = behavior, .callable = callable };
     return protect(vm, &execute, &chunk) ? chunk.ref : 0;
 }
 
@@ -185,14 +197,25 @@ fn int execute(State* l) @local
     {
         return raw::lua_error(l);
     }
-    raw::lua_call(l, 0, chunk.behavior ? 1 : 0);
-    if (chunk.behavior)
+    Host* host = context(l).host;
+    if (host && host.import_script)
     {
-        if (raw::lua_type(l, -1) != raw::LUA_TTABLE)
+        bind_require(l, path);
+    }
+    raw::lua_call(l, 0, chunk.callable ? 1 : 0);
+    if (chunk.callable)
+    {
+        int type = raw::lua_type(l, -1);
+        if (chunk.behavior && type != raw::LUA_TTABLE)
         {
             return raw::luaL_error(l, "Lua behavior must return a table");
         }
+        if (type == raw::LUA_TNIL)
+        {
+            return raw::luaL_error(l, "Lua module must return a non-nil value");
+        }
         chunk.ref = raw::luaL_ref(l, raw::LUA_REGISTRYINDEX);
+        *chunk.callable = type == raw::LUA_TTABLE;
     }
     return 0;
 }
