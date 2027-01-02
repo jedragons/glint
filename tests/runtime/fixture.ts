@@ -1,9 +1,11 @@
 function exerciseBindings(): void {
     const entity: Entity = spawn();
     entity.name = "fixture";
-    entity.attach_module("fixture");
+    Behavior.set(entity, "fixture.js");
     const found: Entity | null = Entity.try_find(entity.name);
-    log_debug(Entity.find("fixture").valid(), found, spawn(null));
+    log_debug(Entity.find("fixture").valid(), found, spawn());
+    // @ts-expect-error spawn takes no arguments.
+    spawn(null);
 
     const tint: Tint = Tint.new(1, 2).add(Tint.black);
     const normalized: Tint | null = Tint.new().normalize();

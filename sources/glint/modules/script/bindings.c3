@@ -155,18 +155,6 @@ fn int EntityHandle.set(&self, Lua* lua) luau::@Raw => entity_component(lua, sel
 
 fn int EntityHandle.remove(&self, Lua* lua) luau::@Raw => entity_component(lua, self.entity, REMOVE);
 
-fn void EntityHandle.attach_module(&self, Lua* lua, ZString path) luau::@Method
-{
-    if (!self.entity.alive())
-    {
-        lua.raise("cannot attach a script to an invalid entity");
-    }
-    if (!attach(lua, self.entity, path))
-    {
-        lua.rethrow();
-    }
-}
-
 fn void EntityHandle.destroy(&self, Lua* lua) luau::@Method
 {
     Entity entity = self.entity;
@@ -281,8 +269,11 @@ fn Opt{EntityHandle} entity_try_find(Ctx{World} ctx, ZString name) @local
 
 fn int spawn(Lua* lua) @local
 {
-    World* world  = lua.capture();
-    ZString path  = lua.opt_zstring(1);
+    if (lua.top() != 0)
+    {
+        lua.raise("spawn expects no arguments");
+    }
+    World* world = lua.capture();
     // Allocate the userdata first so a VM allocation failure cannot orphan a native entity.
     Entity* value = &lua.create_userdata(EntityHandle).entity;
     *value = world.spawn();
@@ -290,33 +281,7 @@ fn int spawn(Lua* lua) @local
     {
         lua.raise("could not create entity");
     }
-    if (path && !attach(lua, *value, path))
-    {
-        forget_entity(runtime(lua), *value);
-        value.destroy();
-        lua.rethrow();
-    }
     return 1;
-}
-
-fn bool attach(Lua* lua, Entity entity, ZString path) @local
-{
-    Runtime* rt = runtime(lua);
-    if (!rt || !rt.attach_callback)
-    {
-        return fail(lua, "script attachment is not configured");
-    }
-    int top = lua.top();
-    if (!rt.attach_callback(entity, path, rt.attach_user))
-    {
-        if (lua.top() <= top)
-        {
-            return fail(lua, "could not attach script");
-        }
-        return false;
-    }
-    lua.set_top(top);
-    return true;
 }
 
 fn int destroy_protected(Lua* lua) @local

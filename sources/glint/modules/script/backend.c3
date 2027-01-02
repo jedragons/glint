@@ -26,7 +26,7 @@ fn bool start_backend(Behaviors* b, runtime::Modules* source, ZString path) @pri
     }
 
     Backend* backend = &b.backend;
-    backend.host = { .world = b.world, .attach = &attach_script, .user = b };
+    backend.host = { .world = b.world };
     if (!backend.host.prepare(source))
     {
         return fail(b.rt.lua, bridge::error(&backend.host));
@@ -99,12 +99,4 @@ fn void Backend.forget(&self, Id id)
 {
     if (self.js) quickjs::forget(self.js, id);
     if (self.native) lua::forget(self.native, id);
-}
-
-fn bool attach_script(Entity entity, ZString path, void* user) @local
-{
-    Behaviors* b = user;
-    int top = b.rt.lua.top();
-    defer b.rt.lua.set_top(top);
-    return behavior_attach(b, entity, path);
 }

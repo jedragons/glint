@@ -11,8 +11,6 @@ declare extern type Entity with
     function valid(self): boolean
     -- Runs the destroy hook once. A rejected destroy leaves the entity alive.
     function destroy(self): ()
-    -- Replaces the behavior and runs setup, preserving the entity's fields.
-    function attach_module(self, path: string): ()
 end
 
 -- The engine calls each supplied hook with the entity that owns the behavior.
@@ -28,8 +26,7 @@ declare Entity: {
     try_find: (name: string) -> Entity?,
 }
 
--- Failed behavior attachment destroys the new entity and raises an error.
-declare function spawn(scriptPath: string?): Entity
+declare function spawn(): Entity
 
 -- A detached value owns its data. A live attachment survives replacement but not removal.
 -- Nested values are table copies. Assign a table back to update a nested field.

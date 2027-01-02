@@ -29,7 +29,7 @@ return {
         Stopwatch.set(entity, Stopwatch.new())
         local child = Behavior.new("/child.lua")
         entity.child = spawn()
-        Behavior.set(entity.child, child)
+        entity.child:set(Behavior, "/child.lua")
         local target = spawn()
         target.name = "native"
         local payload = { setups = 0, destroys = 0 }

@@ -40,7 +40,7 @@ export default {
         Stopwatch.set(entity, Stopwatch.new());
         const child = Behavior.new("/child.js");
         entity.child = spawn();
-        Behavior.set(entity.child, child);
+        entity.child.set(Behavior, "/child.js");
         const target = spawn();
         target.name = "native";
         const payload = { setups: 0, destroys: 0 };

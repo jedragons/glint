@@ -5,7 +5,6 @@
 ---@field name string?
 ---@field valid fun(self: Entity): boolean
 ---@field destroy fun(self: Entity) Runs the destroy hook once.
----@field attach_module fun(self: Entity, path: string) Replaces the behavior and runs setup, preserving entity fields.
 ---@field [string] any
 
 ---@class BehaviorScript
@@ -37,10 +36,8 @@ Component = {}
 ---@return ComponentType
 function Component.find(name) end
 
----Failed behavior attachment destroys the new entity and raises an error.
----@param scriptPath? string
 ---@return Entity
-function spawn(scriptPath) end
+function spawn() end
 
 -- Logging converts arguments to strings and separates them with spaces.
 ---@param ... any

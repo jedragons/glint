@@ -9,12 +9,9 @@ struct Host
     World* world;
     Registry registry;
     char[512] diagnostic;
-    Attach attach;
-    void* user;
     Allocator* allocator;
 }
 
-alias Attach = fn bool(Entity entity, ZString path, void* user);
 alias Publish = fn bool(void* vm, ZString name, Handle* handle);
 
 enum Tag : uint
