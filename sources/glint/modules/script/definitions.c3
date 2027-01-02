@@ -235,15 +235,16 @@ fn void Writer.member(&self, TypeDesc* type, Method* method)
     {
         case GETTER:
             // A nullable getter can have a setter that still requires a concrete value.
-            bool separate = method.nullable || type.method(method.name, SETTER) == null;
+            Method* setter = type.method(method.name, SETTER);
+            bool separate = !setter || method.nullable != setter.parameters[0].optional;
             self.key(method.name, separate ? "read " : "");
             out.appendfn("%s%s%s", self.name(method.result), nullable, separator);
         case SETTER:
             Method* getter = type.method(method.name, GETTER);
-            if (getter == null || getter.nullable)
+            if (!getter || getter.nullable != method.parameters[0].optional)
             {
                 self.key(method.name, "write ");
-                out.appendfn("%s%s", self.name(method.parameters[0].type), separator);
+                out.appendfn("%s%s%s", self.name(method.parameters[0].type), method.parameters[0].optional ? "?" : "", separator);
             }
         case METHOD:
             if (type.kind == SINGLETON)

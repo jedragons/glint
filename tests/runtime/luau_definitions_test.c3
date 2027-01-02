@@ -29,6 +29,7 @@ fn void? test_luau_definitions(Registry* registry)
         "read enabled: boolean?",
         "write enabled: boolean",
         "write reset: boolean",
+        "    multiplier: number?\n",
         `["display-brightness"]: number`,
         "function refresh(self): Panel",
         "function apply(self, options: Settings): ()",
@@ -152,6 +153,17 @@ fn bool? Display.enabled(self) meta::@Get("enabled") meta::@NilOn(meta::NIL)
         return meta::NIL~;
     }
     return self.options.enabled;
+}
+
+fn float? Display.get_multiplier(self) meta::@Get("multiplier") meta::@NilOn(meta::NIL)
+{
+    if (!self.options.scale) return meta::NIL~;
+    return self.options.scale;
+}
+
+fn void Display.set_multiplier(&self, OptionalArg{float} value) meta::@Set("multiplier")
+{
+    self.options.scale = value.present ? value.value : 0;
 }
 
 fn void Display.enable(&self, bool value) meta::@Set("enabled")
