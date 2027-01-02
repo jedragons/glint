@@ -29,6 +29,8 @@ fn void? test_typescript(Registry* forward, Registry* reverse)
         source.contains("declare const Dial:") ||
         !source.contains("interface Ticket {") || !source.contains("valid(): boolean;") ||
         !source.contains("duplicate(source: Ticket): Ticket;") || source.contains("declare const Ticket:") ||
+        !source.contains("declare const Badge: {") || !source.contains("find(code: number): Badge;") ||
+        !source.contains("try_find(code: number): Badge | null;") ||
         !source.contains("tick(dt?: number | null): number;") || source.contains("__add") ||
         !script::typescript_definitions(forward, &b, source) || source != b.str_view())
     {

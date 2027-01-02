@@ -203,6 +203,7 @@ fn void bind_assets(Binder* binder, void* user) @local
     binder.@declare(Atlas);
     binder.@declare(Sprite);
     binder.@declare(Ticket);
+    binder.@declare(Badge);
 }
 
 fn void bind_fixture(Binder* binder, void* user) @local
@@ -225,6 +226,10 @@ const String SCRIPT @local = `
     assert(panel.multiplier == nil)
     assert(not pcall(function() panel.multiplier = false end))
     assert(Ticket == nil)
+    local badge = Badge.find(7)
+    assert(badge:valid() and Badge.try_find(7):valid() and Badge.try_find(0) == nil)
+    assert(not pcall(function() return badge.code end))
+    assert(not pcall(function() return Badge.new() end))
     ticket = Atlas.ticket()
     ticket_copy = Atlas.duplicate(ticket)
     serial_number = ticket.number
@@ -420,6 +425,28 @@ fn Ticket* Ticket.cancel(&self) meta::@Method
 fn Ticket ticket(CallContext context) => { context.world, context.user, 7 };
 
 fn Ticket duplicate(Ticket source) => source;
+
+struct Badge meta::@Handle("fixture.assets.Badge")
+{
+    World* world;
+    int code;
+}
+
+macro Badge.statics(Badge* $unused = null) => meta::@statics(find_badge, try_find_badge);
+
+fn bool Badge.alive(self) meta::@Alive => self.code == 7;
+
+fn Badge find_badge(CallContext context, int code) meta::@Name("find") => { context.world, code };
+
+fn Badge? try_find_badge(CallContext context, int code) meta::@Name("try_find") meta::@NilOn(meta::NIL)
+{
+    Badge badge = find_badge(context, code);
+    if (!badge.alive())
+    {
+        return meta::NIL~;
+    }
+    return badge;
+}
 
 struct Atlas meta::@Resource("Atlas")
 {

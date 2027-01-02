@@ -62,13 +62,12 @@ fn int install_declarations(Lua* lua) @local
     foreach (&entry : registry.entries())
     {
         TypeDesc* type = entry.type;
+        if (type.kind == ENUM || type.instance_only())
+        {
+            continue;
+        }
         switch (type.kind)
         {
-            case ENUM:
-            case OBJECT:
-            case HANDLE:
-                // Enum strings, borrowed objects and copied handles have no public type table.
-                continue;
             case COMPONENT:
                 push_component_type(lua, world, world.find_component(type.name), true);
             case SINGLETON:
