@@ -1,6 +1,7 @@
 module glint::tests::timers;
 import glint, glint::core, glint::ecs, glint::meta, glint::runtime;
 import glint::modules::time, glint::modules::script, glint::tests::scripts;
+import glint::platform::log;
 
 fn int run_bindings(int argc, char** argv) @export("gtest_time_bindings_run")
 {
@@ -55,16 +56,27 @@ fn void? example(ZString root) @local
 
     Runtime* rt = glint::script(game);
     check(scripts::set_entity_global(rt, "game_entity", entity), "publish example entity")!;
+    int destroy_calls;
+    log::Level previous = log::get_level();
+    log::set_level(INFO);
+    defer log::set_level(previous);
+    log::set_callback(&count_messages, &destroy_calls);
+    defer log::set_callback(null, null);
     execute(rt, `
-        destroy_calls = 0
-        log_info = function() destroy_calls += 1 end
         local timer = Timer.get(game_entity)
         game_entity:destroy()
-        assert(destroy_calls == 1 and not game_entity:valid())
+        assert(not game_entity:valid())
         assert(not pcall(function() timer:tick() end))
     `)!;
+    check(destroy_calls == 1, "destroy logs once")!;
     check(glint::frame(mem, game, 0.1f), "run frame after destruction")!;
-    execute(rt, "assert(destroy_calls == 1)")!;
+    check(destroy_calls == 1, "next frame does not repeat destroy")!;
+}
+
+fn void count_messages(log::Level level, ZString format, log::VaList args, void* user) @local
+{
+    int* count = user;
+    if (level == INFO) (*count)++;
 }
 
 fn void? clocks(Runtime* rt, World* world, Entity entity) @local

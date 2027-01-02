@@ -39,9 +39,8 @@ bool gbridge_publish(gbridge_Host* host, void* vm, gbridge_Publish publish);
 /// Keys are NUL-terminated and must have no embedded NULs.
 bool gbridge_get(gbridge_Handle* self, const char* key, gbridge_Value* out);
 bool gbridge_set(gbridge_Handle* self, const char* key, const gbridge_Value* value, bool* dynamic);
-/// For globals use NULL self. Arguments are borrowed and exclude the receiver.
+/// The receiver is required. Arguments are borrowed and exclude the receiver.
 /// BOOL uses number 0 or 1. Input strings have a trailing NUL beyond length.
-/// For logging, pass one string containing the formatted message.
 bool gbridge_call(gbridge_Host* host, gbridge_Handle* self, const char* key, const gbridge_Value* args,
                   size_t count, gbridge_Value* out);
 /// Read immediately after failure. The returned message is borrowed.

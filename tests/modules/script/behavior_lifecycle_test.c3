@@ -3,7 +3,12 @@ import glint::ecs, glint::modules::script, glint::tests::runtime_fixture, glint:
 
 fn int run(int argc, char** argv) @export("gtest_behaviors_run")
 {
-    int status = run_cases({ { "Lua VFS reload", &lua_reload, false } }, LUA);
+    int status;
+    foreach (language : Language::values)
+    {
+        status |= run_cases({ { "reflected logging", &logging, false } }, language);
+    }
+    status |= run_cases({ { "Lua VFS reload", &lua_reload, false } }, LUA);
     status |= run_cases({ { "JavaScript VFS reload", &js_reload, false } }, QUICKJS);
     return status | run_cases({
         { "spawned behavior lifecycle", &spawned, false },
@@ -42,6 +47,37 @@ fn int run(int argc, char** argv) @export("gtest_behaviors_run")
         { "reenable after reload", &recover_callback, false },
         { "consume shared destroy error", &destroy_error, false },
     });
+}
+
+fn void? logging(Context* c) @local
+{
+    if (c.rt.language == QUICKJS)
+    {
+        c.write(0, "glint-log.js", `
+            import logger from "@glint/log";
+            for (const level of ["trace", "debug", "info", "warn", "error", "fatal"]) {
+                if (("log_" + level) in globalThis) throw Error("unexpected global log_" + level);
+                if (typeof logger[level] !== "function") throw Error("missing logger." + level);
+            }
+            logger.debug("100% safe");
+            let failed = false;
+            try { logger.fatal("test"); } catch (e) { failed = String(e).includes("LOG_FATAL"); }
+            if (!failed) throw Error("fatal must raise a script error");
+            export default {};
+        `)!;
+        c.attach("/glint-log.js", "a")!;
+        return;
+    }
+    c.eval(`
+        local logger = require("@glint/log")
+        for _, level in ipairs({"trace", "debug", "info", "warn", "error", "fatal"}) do
+            assert(_G["log_" .. level] == nil)
+            assert(type(logger[level]) == "function")
+        end
+        logger.debug("100% safe")
+        local ok, err = pcall(logger.fatal, "test")
+        assert(not ok and string.find(err, "LOG_FATAL", 1, true))
+    `)!;
 }
 
 fn void? parent(Context* c) @local

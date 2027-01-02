@@ -55,8 +55,7 @@ fn bool exercise_vm(Allocator* memory) @local
         rejects(() => ecs.spawn(null), "spawn expects 0 arguments");
         rejects(() => ecs.spawn(undefined), "spawn expects 0 arguments");
         rejects(() => ecs.spawn("actor.js"), "spawn expects 0 arguments");
-        rejects(() => log_fatal("handle:", actor, 42, true), "handle: [object Glint] 42 true");
-        rejects(() => log_debug("first", { toString() { throw TypeError("conversion"); } }), "conversion");
+        if ("log_fatal" in globalThis) throw Error("unexpected global log_fatal");
         actor.destroy();
         if (valid()) throw Error("stale handle");
     `;

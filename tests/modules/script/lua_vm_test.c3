@@ -148,8 +148,7 @@ const String SCRIPT @local = `
     assert(not pcall(entity.valid) and not pcall(function() return entity["name\0more"] end))
     assert(not pcall(function() return entity[1] end))
     assert(not pcall(function() entity.name = {} end))
-    local ok, message = pcall(log_fatal, "hello", true, 123, nil)
-    assert(not ok and message:find("hello true 123 nil", 1, true))
+    assert(log_fatal == nil)
     collectgarbage("collect")
 `;
 

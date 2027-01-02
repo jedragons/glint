@@ -1,5 +1,5 @@
 module glint::modules::script::bridge;
-import glint::core, glint::ecs, glint::meta, glint::platform::log;
+import glint::core, glint::ecs, glint::meta;
 import std::core::mem, std::core::mem::alloc;
 
 enum Operation : int (ZString key)
@@ -39,24 +39,6 @@ fn Handle* entity(Host* host, Entity target) @export("gbridge_entity")
 fn bool Handle.is_entity(&self) => self.role == OWNED && self.type == meta::describe(Entity);
 
 fn Id id(Handle* handle) @export("gbridge_id") => handle.is_entity() ? ((Entity*)handle.storage()).id : 0;
-
-fn bool Host.global(&self, ZString key, Value[] args, Value* out)
-{
-    if (args.len == 1 && args[0].kind == STRING)
-    {
-        ZString[] keys = { "log_trace", "log_debug", "log_info", "log_warn", "log_error", "log_fatal" };
-        log::Level[] levels = { TRACE, DEBUG, INFO, WARN, ERROR, ERROR };
-        foreach (i, name : keys)
-        {
-            if (key == name)
-            {
-                log::log(levels[i], "%s", args[0].text);
-                return key != "log_fatal" || self.fail("%s", args[0].text);
-            }
-        }
-    }
-    return self.fail("invalid global call: %s", key);
-}
 
 fn bool Handle.entity_component(&self, Operation op, Value[] args, Value* out) @private
 {

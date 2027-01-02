@@ -202,11 +202,7 @@ fn bool call(Host* host, Handle* self, ZString key, Value* args, usz count, Valu
 {
     *out = {};
     Value[] inputs = count ? args[:(sz)count] : (Value[]){};
-    if (!self)
-    {
-        return host.global(key, inputs, out);
-    }
-    if (self.host != host)
+    if (!self || self.host != host)
     {
         return host.fail("invalid receiver");
     }

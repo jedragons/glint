@@ -3,20 +3,12 @@ import glint::modules::script::bridge, lua::raw;
 
 fn int globals(State* l) @private
 {
-    ZString[] names = { "log_trace", "log_debug", "log_info", "log_warn", "log_error", "log_fatal" };
     raw::lua_rawgeti(l, raw::LUA_REGISTRYINDEX, raw::LUA_RIDX_GLOBALS);
     raw::lua_createtable(l, 0, 0);
     raw::lua_setfield(l, raw::LUA_REGISTRYINDEX, IMPORTS);
     raw::lua_pushstring(l, "require");
     raw::lua_pushcfunction(l, &require_module);
     raw::lua_rawset(l, -3);
-    foreach (name : names)
-    {
-        raw::lua_pushstring(l, name);
-        raw::lua_pushvalue(l, -1);
-        raw::lua_pushcclosure(l, &log_message, 1);
-        raw::lua_rawset(l, -3);
-    }
     return 0;
 }
 
@@ -106,23 +98,6 @@ fn int require_module(State* l) @local
     return 1;
 }
 
-fn int log_message(State* l) @local
-{
-    int count = raw::lua_gettop(l);
-    raw::luaL_checkstack(l, count * 2 + 4, "too many log arguments");
-    for (int i = 1; i <= count; i++)
-    {
-        if (i > 1)
-        {
-            raw::lua_pushstring(l, " ");
-        }
-        raw::luaL_tolstring(l, i, null);
-    }
-    raw::lua_concat(l, count == 0 ? 0 : count * 2 - 1);
-    Value message = input(l, -1);
-    return send(l, null, name(l), &message, 1);
-}
-
 fn ZString name(State* l) @local
 {
     return raw::lua_tolstring(l, raw::lua_upvalueindex(1), null);
@@ -141,13 +116,8 @@ fn int dispatch(State* l, Handle* self, ZString key, int first) @local
             return raw::luaL_error(l, "unsupported argument type for %s at position %d", key, i + 1);
         }
     }
-    return send(l, self, key, args, (usz)count);
-}
-
-fn int send(State* l, Handle* self, ZString key, Value* args, usz count) @local
-{
     Value result;
-    if (!bridge::call(context(l).host, self, key, args, count, &result))
+    if (!bridge::call(context(l).host, self, key, args, (usz)count, &result))
     {
         return host_error(l);
     }
