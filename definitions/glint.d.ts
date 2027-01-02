@@ -176,6 +176,7 @@ interface Stopwatch {
 declare const Stopwatch: {
     "new"(): Stopwatch;
     set(entity: Entity, value: Stopwatch): Stopwatch;
+    set(entity: Entity): Stopwatch;
     get(entity: Entity): Stopwatch;
     has(entity: Entity): boolean;
     remove(entity: Entity): void;
@@ -204,6 +205,8 @@ declare const Timer: {
     "new"(): Timer;
     "new"(duration: number, mode: TimerMode): Timer;
     set(entity: Entity, value: Timer): Timer;
+    set(entity: Entity): Timer;
+    set(entity: Entity, duration: number, mode: TimerMode): Timer;
     get(entity: Entity): Timer;
     has(entity: Entity): boolean;
     remove(entity: Entity): void;

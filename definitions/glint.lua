@@ -289,6 +289,7 @@ Stopwatch = {}
 ---@return Stopwatch
 function Stopwatch.new() end
 
+---@overload fun(entity: Entity): Stopwatch
 ---@param entity Entity
 ---@param value Stopwatch
 ---@return Stopwatch
@@ -330,6 +331,8 @@ Timer = {}
 ---@return Timer
 function Timer.new(duration, mode) end
 
+---@overload fun(entity: Entity): Timer
+---@overload fun(entity: Entity, duration: number, mode: TimerMode): Timer
 ---@param entity Entity
 ---@param value Timer
 ---@return Timer

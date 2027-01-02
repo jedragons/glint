@@ -155,6 +155,24 @@ enum Operation : int (ZString key)
     REMOVE { "remove" },
 }
 
+// A namespace identifies a descriptor in one host. Never infer a component
+// from a script-visible name or from an instance of the same type.
+struct ComponentType
+{
+    Host* host;
+    TypeDesc* type;
+    Component id;
+}
+
+fn ComponentType Handle.component_type(&self)
+{
+    if (self.role != NAMESPACE || !self.type || self.type.kind != COMPONENT || !self.host.world)
+    {
+        return {};
+    }
+    return { self.host, self.type, self.host.world.find_component(self.type.name) };
+}
+
 fn Operation component_operation(TypeDesc* type, ZString key) @private
 {
     if (type.kind != COMPONENT) return NONE;
@@ -168,21 +186,30 @@ fn Operation component_operation(TypeDesc* type, ZString key) @private
 fn bool Handle.component(&self, Operation op, Value[] args, Value* out)
 {
     Host* host = self.host;
-    TypeDesc* type = self.type;
-    if (args.len != (op == SET ? 2 : 1) || args[0].kind != OBJECT || !args[0].handle ||
+    if (!args.len || args[0].kind != OBJECT || !args[0].handle ||
         args[0].handle.role != ENTITY || args[0].handle.host != host)
     {
-        return host.fail("%s.%s expects a live entity%s", type.name, op.key, op == SET ? " and a component" : "");
+        return host.fail("%s.%s expects a live entity", self.type.name, op.key);
     }
-    Component index = host.world.find_component(type.name);
-    return host.apply_component(op, type, index, args[0].handle.entity, op == SET ? &args[1] : null, out);
+    return host.apply_component(op, self.component_type(), args[0].handle.entity, args[1..], out);
 }
 
-fn bool Host.apply_component(&self, Operation op, TypeDesc* type, Component index, Entity target, Value* value, Value* out)
+fn bool Host.apply_component(&self, Operation op, ComponentType component, Entity target, Value[] args, Value* out)
 {
+    TypeDesc* type = component.type;
+    Component index = component.id;
+    if (component.host != self || !type || type.kind != COMPONENT || !self.world ||
+        self.world.component_meta(index) != type)
+    {
+        return self.fail("expected a registered reflected component type");
+    }
     if (target.world != self.world || !target.alive())
     {
         return self.fail("%s.%s expects a live entity", type.name, op.key);
+    }
+    if (op != SET && args.len)
+    {
+        return self.fail("invalid arguments for %s.%s", type.name, op.key);
     }
     if (op == HAS)
     {
@@ -194,7 +221,7 @@ fn bool Host.apply_component(&self, Operation op, TypeDesc* type, Component inde
         target.remove(index);
         return true;
     }
-    if (op == SET && !self.replace(target, index, type, value))
+    if (op == SET && !self.replace(target, index, type, args))
     {
         return false;
     }
@@ -216,8 +243,31 @@ fn bool Host.apply_component(&self, Operation op, TypeDesc* type, Component inde
     return out.object(handle);
 }
 
-fn bool Host.replace(&self, Entity target, Component index, TypeDesc* type, Value* value)
+fn bool Value.is_instance(&self, TypeDesc* type)
 {
+    return self.kind == OBJECT && self.handle && self.handle.type == type && self.handle.role != NAMESPACE;
+}
+
+fn bool Host.replace(&self, Entity target, Component index, TypeDesc* type, Value[] args) @local
+{
+    Value constructed;
+    defer dispose(self, &constructed);
+    Value* value = args.ptr;
+    if (args.len != 1 || !args[0].is_instance(type))
+    {
+        Method* constructor = type.constructor(args.len ? ConstructorKind.GENERAL : ConstructorKind.DEFAULT);
+        if (!constructor)
+        {
+            return self.fail("no matching constructor for %s", type.name);
+        }
+        Handle receiver = self.borrow(NAMESPACE, type);
+        if (!receiver.invoke(constructor, args, &constructed))
+        {
+            return false;
+        }
+        value = &constructed;
+    }
+
     // Take a copy before growing the pool or destroying the old value, even
     // for self-assignment. A failed replacement leaves ownership here.
     Allocator allocator = *self.world.mem();

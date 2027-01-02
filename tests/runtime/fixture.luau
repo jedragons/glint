@@ -1,7 +1,7 @@
 --!strict
 local tint: Tint = Tint.new(1, 2) + Tint.black
 local normalized: Tint? = Tint.new():normalize()
-local shape = Shape.set(spawn(), Shape.new(normalized or tint))
+local shape: Shape = Shape.set(spawn(), normalized or tint)
 local mode: FixtureMode = shape.mode
 local ticks: number = shape:tick() + shape:tick(0)
 local atlas: Atlas = Atlas.load("image")
