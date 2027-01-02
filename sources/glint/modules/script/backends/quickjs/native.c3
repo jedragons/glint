@@ -43,8 +43,7 @@ fn bool publish(Vm* vm) @private
         return false;
     }
 
-    ZString[] names = { "log_trace", "log_debug", "log_info", "log_warn", "log_error", "log_fatal" };
-    foreach (name : names)
+    foreach (name : bridge::log_names())
     {
         JsValue func = bind(vm.ctx, raw::undefined_value(), name, true);
         if (!define_global(vm.ctx, name, func))

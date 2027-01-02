@@ -28,6 +28,7 @@ fn runtime::Module script_module() @export("gscript_module")
 fn void bind(Binder* binder, void* user) @local
 {
     binder.@declare(Behavior);
+    binder.@declare(Log, "Log", "log");
 }
 
 fn bool import_assets(runtime::Modules* modules, World* world, void* user) @local

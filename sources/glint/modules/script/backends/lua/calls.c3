@@ -3,14 +3,13 @@ import glint::modules::script::bridge, lua::raw;
 
 fn int globals(State* l) @private
 {
-    ZString[] names = { "log_trace", "log_debug", "log_info", "log_warn", "log_error", "log_fatal" };
     raw::lua_rawgeti(l, raw::LUA_REGISTRYINDEX, raw::LUA_RIDX_GLOBALS);
     raw::lua_createtable(l, 0, 0);
     raw::lua_setfield(l, raw::LUA_REGISTRYINDEX, IMPORTS);
     raw::lua_pushstring(l, "require");
     raw::lua_pushcfunction(l, &require_module);
     raw::lua_rawset(l, -3);
-    foreach (name : names)
+    foreach (name : bridge::log_names())
     {
         raw::lua_pushstring(l, name);
         raw::lua_pushvalue(l, -1);

@@ -1,5 +1,5 @@
 module glint::modules::script;
-import glint::ecs, glint::meta, glint::modules::ecs, glint::modules::script::bridge, glint::platform::log;
+import glint::ecs, glint::meta, glint::modules::ecs, glint::modules::script::bridge;
 import luau, luau::raw;
 
 char runtime_key @private;
@@ -26,12 +26,12 @@ fn void register_entity(Allocator* allocator, Lua* lua)
 <* Install the global logging functions under VM protection. *>
 fn void register_logging(Lua* lua)
 {
-    logger(lua, "log_trace", log::Level.TRACE, false);
-    logger(lua, "log_debug", log::Level.DEBUG, false);
-    logger(lua, "log_info", log::Level.INFO, false);
-    logger(lua, "log_warn", log::Level.WARN, false);
-    logger(lua, "log_error", log::Level.ERROR, false);
-    logger(lua, "log_fatal", log::Level.ERROR, true);
+    foreach (name : bridge::log_names())
+    {
+        lua.pack(name);
+        lua.create_c_function(name, &write_log, 1);
+        lua.set_global(name);
+    }
 }
 
 <* Push a generation-checked handle. The world must outlive the VM. *>
@@ -170,22 +170,17 @@ fn void push_data(Lua* lua, Entity entity) @local
     lua.remove(-2);
 }
 
-fn void logger(Lua* lua, ZString name, log::Level level, bool fatal) @local
-{
-    lua.pack((int)level);
-    lua.pack(fatal);
-    lua.create_c_function(name, &write_log, 2);
-    lua.set_global(name);
-}
-
 fn int write_log(Lua* lua) @local
 {
-    log::Level level = (log::Level)lua.check_int(luau::upvalue());
+    ZString key = lua.check_zstring(luau::upvalue());
     lua.join_args();
-    log::log(level, "%s", lua.check_zstring(-1));
-    if (lua.boolean(luau::upvalue(2)))
+    String message = lua.check_string(-1);
+    Value[] args = { { .kind = STRING, .text = (ZString)message.ptr, .length = (usz)message.len } };
+    Host* host = script_host(lua);
+    Value result;
+    if (!host.global(key, args, &result))
     {
-        lua.raise("log_fatal called");
+        lua.raise(bridge::error(host));
     }
     return 0;
 }
