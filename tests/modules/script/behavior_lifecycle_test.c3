@@ -6,7 +6,10 @@ fn int run(int argc, char** argv) @export("gtest_behaviors_run")
     int status;
     foreach (language : Language::values)
     {
-        status |= run_cases({ { "reflected logging", &logging, false } }, language);
+        status |= run_cases({
+            { "reflected logging", &logging, false },
+            { "package entry and canonical asset path", &package_paths, false },
+        }, language);
     }
     status |= run_cases({ { "Lua VFS reload", &lua_reload, false } }, LUA);
     status |= run_cases({ { "JavaScript VFS reload", &js_reload, false } }, QUICKJS);

@@ -17,7 +17,12 @@ struct LuauCall @local
 
 fn Backend luau_backend() @private
 {
-    return { &open, &close, &install, &run_chunk, &load_export, &call_export, &release_export, &forget };
+    static String[2] files = { ".luau", ".lua" };
+    static String[2] packages = { "/init.luau", "/init.lua" };
+    return {
+        &open, &close, &install, &run_chunk, &load_export, &call_export, &release_export, &forget,
+        { files[..], packages[..], true },
+    };
 }
 
 fn bool open(Runtime* rt) @local

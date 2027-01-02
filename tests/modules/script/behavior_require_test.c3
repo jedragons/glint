@@ -1,5 +1,28 @@
 module glint::tests::behaviors;
+import glint::modules::assets, glint::modules::script;
 import std::io::file;
+
+fn void? package_paths(Context* c) @private
+{
+    c.mount("/pkg")!;
+    if (c.rt.language == QUICKJS)
+    {
+        c.write(0, "index.mjs", "export { n } from './glint-leaf';")!;
+        c.write(1, "glint-leaf.js", "export const n = 42;")!;
+        c.write(2, "glint-entry.js", `
+            import { n } from './pkg';
+            if (n !== 42) throw Error("missing package");
+            export default {};
+        `)!;
+        c.attach("/glint-entry.js", "a")!;
+        check(assets::contains(c.cache, script::SCRIPT_ASSET, "/pkg/glint-leaf.js"), "index imports inside package")!;
+        return;
+    }
+    c.write(0, "init.lua", "return require('./glint-leaf')")!;
+    c.write(1, "glint-leaf.lua", "return 42")!;
+    c.eval("assert(require('@game/pkg') == 42)")!;
+    check(assets::contains(c.cache, script::SCRIPT_ASSET, "/glint-leaf.lua"), "init imports package sibling")!;
+}
 
 fn void? lua_reload(Context* c) @private
 {

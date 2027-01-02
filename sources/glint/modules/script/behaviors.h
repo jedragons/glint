@@ -21,7 +21,7 @@ typedef struct gscript_behavior_Behavior {
     struct gscript_behavior_Path* path;
 } gscript_behavior_Behavior;
 
-/// Create the world's behavior manager and register the "lua" asset type.
+/// Create the world's behavior manager and register the "glint.script" asset type.
 /// Enables relative script imports through the VFS for this runtime.
 ///
 /// # Ownership

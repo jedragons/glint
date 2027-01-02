@@ -3,7 +3,12 @@ import glint::ecs, glint::modules::script::quickjs;
 
 fn Backend quickjs_backend() @private
 {
-    return { &open, &close, &install, &run_chunk, &load_export, &call_export, &release_export, &forget };
+    static String[2] files = { ".js", ".mjs" };
+    static String[2] packages = { "/index.js", "/index.mjs" };
+    return {
+        &open, &close, &install, &run_chunk, &load_export, &call_export, &release_export, &forget,
+        { files[..], packages[..], false },
+    };
 }
 
 fn bool open(Runtime* rt) @local
